@@ -10,6 +10,7 @@ A portrait motocross time trial for Chrome on Android. Eagle Pass descends 320 m
 - Pull down to brake, or swipe up to jump.
 - Flick left across the open ridge to launch off the course.
 - Tap the camera to switch between helmet and chase views. Settings lets you change steering sensitivity and the automatic chase camera for launches.
+- Leave **Graphics** on **Auto** to tune detail during the countdown. Restarts reuse the last measured resolution for the current session.
 - Open the PWA in Chrome and use **Install game** when available. Choose **Update** on the start screen to apply a new release. Your best time and preferences stay on your device.
 
 ## Development
@@ -29,6 +30,8 @@ Serve the contents of `dist/` at the site root. Use HTTPS or localhost for WebGP
 The browser renderer uses Three.js r188, WebGPURenderer and composable TSL nodes. Chrome can use WebGL 2 with the same materials. A custom WebAssembly rasterizer uses the same course and frame snapshot on devices without GPU rendering. Physics runs in fixed 1/120 s steps.
 
 - `src/course.js` and `src/physics.js` define the playable heightfield and bike simulation. The outer mountain terrain is visual only.
+- `src/track.js` prepares all 33 sections during loading. If a browser blocks module workers, it finishes any remaining sections locally before the countdown.
+- `src/pace.js` adjusts Auto graphics using completed frames. The software renderer counts finished worker draws even when the display refreshes faster.
 - `src/world.js` coordinates scene preparation and rendering. `src/atmosphere.js` and `src/cloud-light.js` model daylight, cloud density and shadows.
 - `src/basin.js`, `src/water.js` and `src/tarn.js` define the valley, runoff, isolated puddles and waterfalls.
 - `src/software.js` and `engine/` implement the portable renderer. Rebuild the WebAssembly binary with `sh scripts/compile.sh` after editing C sources.

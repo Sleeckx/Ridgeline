@@ -104,15 +104,19 @@ export function createStands(scene,mats,portable){
   if(!portable)for(const mesh of all)if(!mesh.castShadow)mesh.receiveShadow=true
   scene.add(group)
   group.userData.stands=true
-  function update(groups,camera,quality,station=0,forest=0){
+  function update(groups,camera,quality,station=0,forest=0,pressure=0){
     camera.updateMatrixWorld()
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(vp,camera.coordinateSystem)
-    const level=portable?.46:quality==='Speed'?.64:quality==='High'?1.13:.83
-    const far=(portable?229:quality==='Speed'?275:359)*(1-.26*forest)
+    // At low Auto resolutions even a distant spruce can cost more triangles
+    // than it covers pixels. Fade the outer rows using the same continuous
+    // branch weights as the full view. Keep the nearby trees and rock shapes.
+    const level=portable?mix(.46,.31,pressure):quality==='Speed'?.64:quality==='High'?1.13:mix(.83,.62,pressure)
+    const far=(portable?mix(229,143,pressure):quality==='Speed'?275:mix(359,258,pressure))*(1-.26*forest)
     const extent=far*1.36
     const stoneRange=portable?392:610
     const stoneExtent=stoneRange*1.28
+    const stoneLimit=mix(Math.sqrt(840000),portable?328:605,pressure)**2
     horizon.update(camera,vp,station,extent)
     // Narrow portrait frusta intersect many broad bounding spheres whose
     // actual trunks and crowns are off screen. Test tighter vertical boxes.
@@ -138,7 +142,7 @@ export function createStands(scene,mats,portable){
         const range=abs(row.station-station)
         if(range>=(tree?extent:stoneExtent))continue
         const dist2=sphere.center.distanceToSquared(camera.position)
-        if(dist2>(tree?far*far:stoneRange*stoneRange)||(!tree&&dist2>radius*radius*840000))continue
+        if(dist2>(tree?far*far:stoneRange*stoneRange)||(!tree&&dist2>radius*radius*stoneLimit))continue
         const dist=sqrt(dist2)
         if(!portable&&quality!=='Speed'&&dist<33+radius&&radius>.16){
           for(const caster of (tree?treeShadow:rockShadow)[variant]){

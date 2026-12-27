@@ -76,6 +76,9 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 .revs{width:22cqw;height:6px;background:#fffc;mask-image:repeating-linear-gradient(110deg,black 0 7px,transparent 7px 9px)}
 .revs i{display:block;background:var(--hot);transform:scaleX(.2);transform-origin:left;height:100%}
 #hint,#message,#brake{position:absolute;left:50%;top:63%;transform:translate(-50%,-50%);white-space:nowrap;display:flex;align-items:center;gap:8px;padding:10px 18px;font-size:clamp(15px,3.65cqw,20px);border:1px solid #fff3;background:#0a1018c7;box-shadow:0 5px 18px #0001;backdrop-filter:blur(9px);border-radius:8px}
+/* Keep the moving canvas out of live backdrop blur passes. */
+#game:is([data-mode=count],[data-mode=race],[data-mode=coast]) :is(#pauseBtn,#cameraBtn,#hint,#brake){backdrop-filter:none}
+#game:is([data-mode=count],[data-mode=race],[data-mode=coast]) :is(#pauseBtn,#cameraBtn:not([data-view=chase])){background:#08152388}
 #hint:empty,#count:empty{display:none}
 #brake{top:auto;bottom:var(--btm);left:auto;right:var(--pad);transform:none;background:var(--hot);color:#111;text-shadow:none;text-transform:uppercase;font-weight:800;opacity:0}
 #count{position:absolute;top:39%;left:0;right:0;font:var(--display);font-size:29cqw;text-align:center;text-shadow:0 3px 32px #0006}
