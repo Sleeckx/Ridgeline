@@ -67,6 +67,7 @@ function mount(){
   return worldTask
 }
 function ratio(){
+  if(world?.renderer.software)return data.quality==='Detail'?1.18:data.quality==='Speed'?.62:.87
   return data.quality==='Detail'?2.35:data.quality==='Speed'?1.05:Math.min(devicePixelRatio<1.2?1.35:devicePixelRatio,1.78)
 }
 function home(){
@@ -193,7 +194,7 @@ function loop(t){
     const fps=frames/perfTime
     if(data.fps)$('fps').textContent=world.backend+' · '+Math.round(fps)+' FPS'
     if(data.quality==='Auto'&&mode==='race'){
-      const q=clamp(quality+(fps<39?-.18:fps<50?-.08:fps>57?.05:0),.78,ratio())
+      const q=clamp(quality+(fps<39?-.18:fps<50?-.08:fps>57?.05:0),world.renderer.software?.58:.78,ratio())
       if(Math.abs(q-quality)>.038)world.resize(quality=q)
     }
     frames=0;perfTime=0

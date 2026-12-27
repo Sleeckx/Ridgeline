@@ -1,1 +1,1 @@
-0.1.0 Eagle Pass · First playable mountain time trial
+0.1.1 Portable multi-backend 3D rendering for Chrome without graphics acceleration

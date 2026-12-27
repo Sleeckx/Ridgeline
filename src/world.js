@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import {makeRaster} from './software.js'
 import {texture,uv,attribute,vec2,vec3,mix as blend,smoothstep,float} from 'three/tsl'
 import {random,clamp,smooth,mix,line,verge,pos,LENGTH,GATES} from './course.js'
 const {cos,sin,abs,min,max,PI,sqrt,floor}=Math
@@ -40,7 +41,7 @@ function makeSky(img){
     b.quad(at(u,-1.7),at(x,-1.7),at(x,2),at(u,2),[1,1,1],[u,-1.7,x,2])
   }
   const m=b.mesh(mat(img,{depthWrite:false,fog:false}))
-  m.renderOrder=-10;m.frustumCulled=false
+  m.material.name='sky';m.renderOrder=-10;m.frustumCulled=false
   return m
 }
 function art(){
@@ -110,6 +111,7 @@ function shadeMap(pine){
 }
 function roadMat(tex,shade){
   const m=new T.MeshBasicNodeMaterial({side:T.DoubleSide})
+  m.map=tex;m.userData.shadow=shade
   const base=texture(tex,uv()).rgb,detail=texture(tex,uv().mul(vec2(3.11,2.77)).add(vec2(.12,1.31))).rgb
   const factor=attribute('color','vec3')
   const x=uv().x.sub(.5).abs().mul(2)
@@ -250,13 +252,23 @@ function makeSlab(m,s){
   buildTerrain(geom,s)
   vegetation(geom,s,random(17087+s))
   decor(geom,s)
-  for(let k in geom)if(geom[k].xyz.length)g.add(geom[k].mesh(m[k]))
+  for(let k in geom)if(geom[k].xyz.length){m[k].name=k;g.add(geom[k].mesh(m[k]))}
   g.userData.station=s
   return g
 }
-export async function makeWorld(canvasElement,onStatus){
-  const renderer=new T.WebGPURenderer({canvas:canvasElement,antialias:false,alpha:false,powerPreference:'high-performance',outputBufferType:T.UnsignedByteType})
-  const init=renderer.init()
+async function platform(target,options){
+  if(options.software)return makeRaster(target,options.wasm)
+  try{
+    if(navigator.gpu||document.createElement('canvas').getContext('webgl2')){
+      const renderer=new T.WebGPURenderer({canvas:target,antialias:false,alpha:false,powerPreference:'high-performance',outputBufferType:T.UnsignedByteType})
+      await renderer.init()
+      return renderer
+    }
+  }catch{}
+  return makeRaster(target,options.wasm)
+}
+export async function makeWorld(canvasElement,onStatus,options={}){
+  const init=platform(canvasElement,options)
   const tex={},loader=new T.TextureLoader()
   const names=['sky','pine','rock','dirt']
   await Promise.all([init,document.fonts.load('italic 800 32px Charge'),...names.map(async name=>{
@@ -265,12 +277,13 @@ export async function makeWorld(canvasElement,onStatus){
     if(name==='dirt'||name==='rock'){t.wrapT=t.wrapS=T.RepeatWrapping;t.anisotropy=4}
     tex[name]=t
   })])
-  const backend=renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
+  const renderer=await init
+  const backend=renderer.software?'WebAssembly':renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
   onStatus(backend)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(88,.48,.12,950)
   camera.rotation.order='YXZ'
   scene.background=new T.Color(0x507baa)
-  scene.fog=new T.FogExp2(0xf4debc,.0068)
+  scene.fog=new T.FogExp2(0x98b1c6,.0068)
   const sky=makeSky(tex.sky)
   scene.add(sky)
   const mats=materials({...tex,...art()})
@@ -285,7 +298,7 @@ export async function makeWorld(canvasElement,onStatus){
     const ratio=min(quality,Math.sqrt(1230000/(w*h)))
     renderer.setSize(Math.round(w*ratio),Math.round(h*ratio),false)
     camera.aspect=w/h;camera.updateProjectionMatrix();lastScale=ratio
-    distance=quality<1?149:206
+    distance=renderer.software?152:206
   }
   function draw(p,steady=false){
     const r=line(p.s),v=p.v,boost=clamp((v-9)/29),impulse=steady?0:1
@@ -300,17 +313,18 @@ export async function makeWorld(canvasElement,onStatus){
       const delta=g.userData.station-p.s
       g.visible=delta>-SLAB-15&&delta<distance+SLAB*.3
     }
-    scene.fog.density=mix(1.41/distance,.012,r.f)
+    scene.fog.color.setRGB(.29+.27*r.f,.43+.09*r.f,.545-.17*r.f)
+    scene.fog.density=mix(1.21/distance,.011,r.f)
     renderer.render(scene,camera)
   }
   resize()
   let next=SLAB*4
   function buildNext(){
     if(next>LENGTH+SLAB)return
-    create(next);next+=SLAB
+    create(next);next+=SLAB;renderer.prepare?.(groups.at(-1))
     schedule()
   }
-  function schedule(){if('requestIdleCallback' in window)requestIdleCallback(buildNext,{timeout:245});else setTimeout(buildNext,120)}
+  function schedule(){if(options.sync){buildNext();return}if('requestIdleCallback' in window)requestIdleCallback(buildNext,{timeout:245});else setTimeout(buildNext,120)}
   schedule()
   return {backend,draw,resize,renderer,get scale(){return lastScale}}
 }
