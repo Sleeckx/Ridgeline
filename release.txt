@@ -1,1 +1,1 @@
-0.1.1 Portable multi-backend 3D rendering for Chrome without graphics acceleration
+0.1.2 Cache canonical navigation for Chrome and lock portrait viewport
