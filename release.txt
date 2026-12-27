@@ -1,1 +1,1 @@
-0.2.1 Open ridge launches, swipe-up jumps, quicker lean controls and automatic trail recovery
+0.2.2 Branching spruce trees, eroded granite outcrops, projected prop shadows and manual update checks

@@ -122,7 +122,9 @@ function options(paused=false){
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Drag to steer. Pull down to brake. Swipe up to jump. Hold a hard left on the open ridge to ride off the edge. Release to let the bike straighten.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>',actions,back)
+    '<p class="note">Drag to steer. Pull down to brake. Swipe up to jump. Hold a hard left on the open ridge to ride off the edge. Release to let the bike straighten.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>'+
+    (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
+  if(!paused)$('checkVersion').onclick=()=>{if(release.ready)release.apply();else release.check(true)}
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
 }
 async function install(){

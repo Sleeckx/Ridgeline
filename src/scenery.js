@@ -43,12 +43,28 @@ export function setDress(start){
     const w=.08+rand()**2*1.69
     block(r,side*(r.w+.21+w+3.99*rand()),w,w*sample(.43,1.18),w*sample(.8,1.5))
   }
-  for(let i=0;i<27;i++){
-    const r=line(start+rand()*SLAB)
-    if(r.f<.65&&sin(r.s*.031+.38)>.012){
-      const w=2+rand()*4.6
-      block(r,r.w+2+w,w,3+rand()*7,w*.6+2)
+  // Broken bands of tilted gneiss rather than isolated pillars. Each face
+  // has an eroded foot, one offset cap, and talus below the exposed joint.
+  for(let i=0;i<9;i++){
+    const s=start+rand()*SLAB,r=line(s)
+    if(r.f<.65&&sin(s*.031+.38)>.012){
+      const w=2.3+rand()*3.6,height=sample(2.1,6.26)
+      const yaw=r.a+sample(-.37,.37),depth=w*sample(.86,1.48)
+      for(let j=0;j<3;j++){
+        const station=line(s+j*sample(1.85,4.7))
+        const size=w*(1-.18*j),u=station.w+size+sample(1.93,2.68)+j*.66
+        stones.push({r:station,u,w:size,h:height*(1.02-.21*j),d:depth*(1-.17*j),yaw:yaw+sample(-.25,.25),tone:sample(.71,1.02)})
+      }
+      for(let j=0;j<5;j++){
+        const station=line(s+sample(-4.6,6)),a=sample(.26,.9)
+        block(station,station.w+sample(.9,2.1)+a,a,a*sample(.59,.86),a*sample(.69,1.43))
+      }
     }
+  }
+  for(let i=0;i<105;i++){
+    const r=line(start+rand()*SLAB),side=rand()<.5?-1:1
+    const a=sample(.024,.102),u=side*(r.w+sample(-.46,.81))
+    block(r,u,a,a*sample(.36,.72),a*sample(.71,1.53))
   }
   for(let d=start;d<start+SLAB;d++){
     if(d<0||d>LENGTH)continue

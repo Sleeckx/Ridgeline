@@ -77,6 +77,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
   float footprint=MAX((ABS(du-dz*u0)+ABS(uz-zz*u0))*m->level[0].w,(ABS(dv-dz*v0)+ABS(vz-zz*v0))*m->level[0].h)*az*2.7f;
   int lod=0;
   while(footprint>2.0f&&lod<m->count-1){lod++;footprint*=.5f;}
+  if(m->type==6&&lod>0)lod--;
   Mip level=m->level[lod];
   int yStart=ceiling(MAX(0,a.y)),yEnd=ceiling(MIN(H,c.y)),yMid=ceiling(b.y);
   float slope1=(b.x-a.x)/MAX(.00001f,b.y-a.y),slope2=(c.x-b.x)/MAX(.00001f,c.y-b.y);
@@ -103,7 +104,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
         color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
       }else{
         u32 value=level.data?sample(level,u,v,m->repeat):0xffffffff;
-        if(m->alpha&&(value>>24)<104)continue;
+        if(m->alpha&&(value>>24)<(m->type==6?112:102))continue;
         color=(Vec){(value&255)*red*z,((value>>8)&255)*green*z,((value>>16)&255)*blue*z};
       }
       color=aerial(color,ray,z);
@@ -122,11 +123,28 @@ static void clipped(Point a,Point b,Point c,Material *m){
   if(n>2)triangle(out[0],out[1],out[2],m);
   if(n>3)triangle(out[0],out[2],out[3],m);
 }
-API void batch(Vertex* verts,int count,u32* index,int total,int material){
+static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,float *model,Vec *normals,Vec tint){
   if(count>28672)return;
   Material *m=materials+material;
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
+    if(model){
+      float x=a.x*model[0]+a.z*model[8]+model[12],z=a.x*model[2]+a.z*model[10]+model[14];
+      a.y=a.y*model[5]+model[13];a.x=x;a.z=z;
+      Vec n=normals[i];
+      n=unit((Vec){n.x*model[0]+n.z*model[8],n.y*model[5],n.x*model[2]+n.z*model[10]});
+      float sun=MAX(0,solar(n));
+      if(m->type==8){
+        a.u=(ABS(n.x)>.71f?a.z:a.x)*.346f;
+        a.v=(ABS(n.y)>.68f?a.z:a.y)*.346f;
+        a.r*=.43f+sun*.86f;a.g*=.48f+sun*.71f;a.b*=.57f+sun*.53f;
+      }else if(m->type==9){
+        a.r*=.66f+.65f*sun;a.g*=.7f+.46f*sun;a.b*=.77f+.32f*sun;
+      }else{
+        a.r*=.77f+sun*.73f;a.g*=.76f+sun*.43f;a.b*=.78f+sun*.24f;
+      }
+      a.r*=tint.x;a.g*=tint.y;a.b*=tint.z;
+    }
     if((m->type==3||m->type==6||m->type==7)&&a.lat>.001f){
       float phase=a.x*.28f+a.z*.207f+env[20]*1.87f;
       float gust=sinfFast(phase)+sinfFast(phase*.57f+env[20]*1.3f)*.48f;
@@ -153,4 +171,11 @@ API void batch(Vertex* verts,int count,u32* index,int total,int material){
     if((a.clip|b.clip|c.clip)&16)clipped(a,b,c,m);
     else{project(&a);project(&b);project(&c);triangle(a,b,c,m);}
   }
+}
+
+API void batch(Vertex* verts,int count,u32* index,int total,int material){
+  drawBatch(verts,count,index,total,material,0,0,gray(1));
+}
+API void instances(Vertex* verts,int count,u32* index,int total,int material,float* model,Vec* colors,Vec* normals,int instances){
+  for(int i=0;i<instances;i++)drawBatch(verts,count,index,total,material,model+16*i,normals,colors[i]);
 }

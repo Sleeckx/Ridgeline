@@ -83,11 +83,28 @@ static inline Vec skyColor(Vec ray,int cloud){
   return (Vec){srgb(tone.x+shine),srgb(tone.y+.71f*shine),srgb(tone.z+.378f*shine)};
 }
 API void sky(void){
-  for(int y=0;y<H;y++)for(int x=0;x<W;x++){
-    int i=y*W+x;
-    if(Z[i]>0)continue;
-    Vec color=skyColor(unit(screenRay(x,y)),1);
-    rgba[i]=pack(color.x,color.y,color.z);
+  // Procedural atmosphere changes smoothly across several adjacent rays.
+  // Interpolate spans only inside the uncovered sky, preserving every pixel
+  // of the geometric ridgeline and fine needle silhouettes.
+  for(int y=0;y<H;y++){
+    int i=y*W,x=0;
+    while(x<W){
+      if(Z[i+x]>0){x++;continue;}
+      int end=x+1;
+      while(end<W&&Z[i+end]<=0)end++;
+      Vec last=skyColor(unit(screenRay(x,y)),1);
+      rgba[i+x]=pack(last.x,last.y,last.z);
+      x++;
+      while(x<end){
+        const int run=(int)MIN(5,end-x);
+        Vec next=skyColor(unit(screenRay(x+run-1,y)),1);
+        for(int j=0;j<run;j++){
+          Vec c=blend(last,next,(j+1.f)/run);
+          rgba[i+x+j]=pack(c.x,c.y,c.z);
+        }
+        last=next;x+=run;
+      }
+    }
   }
 }
 // Match the GPU's exponential optical depth, including thinning at altitude.

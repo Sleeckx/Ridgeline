@@ -1,4 +1,5 @@
-import {createCanvas,loadImage} from '@napi-rs/canvas'
+import {solarMask} from './cast.mjs'
+import {createCanvas} from '@napi-rs/canvas'
 import {writeFileSync as write} from 'node:fs'
 import {setDress,SLAB} from '../src/scenery.js'
 import {random,clamp,verge} from '../src/course.js'
@@ -9,13 +10,6 @@ const ppm=8,w=192,h=656,H=32*640+16
 const mask=createCanvas(72*ppm,H),ctx=mask.getContext('2d')
 const atlas=createCanvas(w*8,h*4),out=atlas.getContext('2d')
 const rand=random(995),slope=Math.tan(SUN_ELEVATION)
-const [pine,spruce]=await Promise.all(['pine','spruce'].map(k=>loadImage('dist/assets/'+k+'.webp')))
-const species=[[pine,0,.525],[pine,.535,.462],[spruce,.008,.496],[spruce,.512,.486]].map(([img,x,d])=>{
-  const c=createCanvas(165,512),cx=c.getContext('2d')
-  cx.drawImage(img,x*img.width,0,d*img.width,img.height,0,0,c.width,c.height)
-  cx.globalCompositeOperation='source-in';cx.fillStyle='#0ff';cx.fillRect(0,0,c.width,c.height)
-  return c
-})
 function soft(color,core){
   const disk=createCanvas(96,96),dx=disk.getContext('2d')
   const grad=dx.createRadialGradient(48,48,0,48,48,47)
@@ -41,24 +35,12 @@ function project(r){
   const a=r.a-sun
   return 1/clamp(slope+Math.sin(a)*r.bank-Math.cos(a)*r.gr,.203,.85)
 }
+const shadows=solarMask(mask.width,H,ppm,project)
 for(let slot=0;slot<32;slot++){
   const start=(slot-1)*SLAB,{trees,stones,plants,signs}=setDress(start)
-  for(const {r,u,w,h,species:sp} of trees){
-    const dh=verge(r,u)-r.h-u*r.bank
-    const scale=project(r),length=h*scale,angle=r.a-sun,shift=dh*scale
-    ctx.save()
-    ctx.translate(u,r.s);ctx.rotate(angle)
-    ctx.globalAlpha=(.83+.17*rand())*(r.f>.5&&rand()<.52?.07:1)
-    ctx.drawImage(species[sp],-w*.56,-length-shift,w*1.12,length)
-    ctx.restore()
-    contact(u,r.s,.53+h*.077,.51+h*.07)
-  }
-  for(const {r,u,w,h,d} of stones){
-    const arc=r.a-sun
-    const reach=project(r)*h*.77
-    contact(u,r.s,w*1.54,d*1.4)
-    shade(direct,u+.49*reach*Math.sin(arc),r.s-.49*reach*Math.cos(arc),arc,w*1.38,d+reach*.67,.98)
-  }
+  shadows.cast(trees,stones)
+  for(const {r,u,h} of trees)contact(u,r.s,.53+h*.077,.51+h*.07)
+  for(const {r,u,w,d} of stones)contact(u,r.s,w*1.54,d*1.4)
   for(const {r,u,w,h} of plants)shade(direct,u+.33*h*Math.sin(r.a-sun),r.s-.33*h*Math.cos(r.a-sun),r.a-sun,w*.57,h*1.26,.45)
   for(const {r,u,h,type,side} of signs){
     const arc=r.a-sun,k=project(r)
@@ -79,6 +61,7 @@ for(let slot=0;slot<32;slot++){
     ctx.restore()
   }
 }
+shadows.composite(ctx)
 // 132 central samples resolve stake shadows. Each 30-sample shoulder reaches
 // the last tree trunk, including the downhill half of a switchback.
 for(let id=0;id<32;id++){

@@ -103,3 +103,6 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 
 #flight{position:absolute;left:var(--pad);top:calc(var(--top) + clamp(94px,21cqw,135px));font:var(--display);font-size:clamp(22px,6.2cqw,36px);color:#fff;padding-left:.53em;border-left:4px solid var(--hot);white-space:pre}
 #recover{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;background:#070c12;font:var(--display);font-size:clamp(34px,10.4cqw,61px);text-transform:uppercase}
+#checkVersion{padding:9px 0;min-height:44px;font-size:16px;font-weight:800;color:#ff904c;text-decoration:underline;text-underline-offset:4px}
+#modal:has(#checkVersion) .stack{margin-top:1.75cqh}
+#modal:has(#checkVersion) .row{padding-block:1.38cqh}

@@ -18,6 +18,7 @@ export async function makeRaster(canvas,wasm){
   }
   const cap=660000,rgba=buffer(cap*4),z=buffer(cap*4)
   const ids=new Map(),parts=new WeakMap()
+  const matrices=buffer(16*512*4),tints=buffer(3*512*4)
   function register(t,id,type,alpha){
     const img=t?.image
     if(!img){engine.tex(id,0,1,1,0,0,0,type);return}
@@ -44,7 +45,7 @@ export async function makeRaster(canvas,wasm){
   function upload(mesh){
     const g=mesh.geometry,mat=mesh.material
     const name=mat.name,road=name==='road',massif=name==='massif',slope=name==='slope'
-    const type={road:2,grass:3,massif:4,slope:5,pine:6,spruce:6,flag:7,rock:8}[name]||0
+    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9}[name]||0
     let id=ids.get(mat)
     if(id===undefined){
       id=ids.size
@@ -79,13 +80,23 @@ export async function makeRaster(canvas,wasm){
       }
     }
     new Uint32Array(mem.buffer,index,g.index.count).set(g.index.array)
-    const entry={v,n,index,count:g.index.count,id}
+    let normals=0
+    if(mesh.isInstancedMesh){
+      normals=buffer(norm.byteLength)
+      new Float32Array(mem.buffer,normals,norm.length).set(norm)
+    }
+    const entry={v,n,index,count:g.index.count,id,normals}
     parts.set(mesh,entry)
     return entry
   }
   function drawObject(obj){
-    const {v,n,index,count,id}=parts.get(obj)||upload(obj)
-    engine.batch(v,n,index,count,id)
+    if(!obj.visible)return
+    const {v,n,index,count,id,normals}=parts.get(obj)||upload(obj)
+    if(normals){
+      new Float32Array(mem.buffer,matrices,obj.count*16).set(obj.instanceMatrix.array.subarray(0,obj.count*16))
+      new Float32Array(mem.buffer,tints,obj.count*3).set(obj.instanceColor.array.subarray(0,obj.count*3))
+      engine.instances(v,n,index,count,id,matrices,tints,normals,obj.count)
+    }else engine.batch(v,n,index,count,id)
   }
   function weather(noise){
     const ptr=buffer(noise.byteLength)

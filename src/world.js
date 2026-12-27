@@ -3,6 +3,7 @@ import {makeRaster} from './software.js'
 import {createAtmosphere} from './atmosphere.js'
 import {createReflections} from './reflection.js'
 import {gpuMaterials} from './materials.js'
+import {localInstances,createStands} from './stands.js'
 import {createCockpit} from './cockpit.js'
 import {weatherNoise} from './weather.js'
 import {outerRange,skirt} from './massif.js'
@@ -34,7 +35,7 @@ class Batch{
       g.setAttribute('drain',new T.Float32BufferAttribute(this.drain,4))
       g.setAttribute('chart',new T.Float32BufferAttribute(this.chart,3))
     }
-    if(['pine','spruce','grass','flag'].includes(mat.name))g.setAttribute('bend',new T.Float32BufferAttribute(this.bend,1))
+    if(['bough','bark','grass','flag'].includes(mat.name))g.setAttribute('bend',new T.Float32BufferAttribute(this.bend,1))
     g.setIndex(this.idx);g.computeVertexNormals();g.computeBoundingSphere()
     return new T.Mesh(g,mat)
   }
@@ -105,29 +106,6 @@ function buildTerrain(o,s,reduced){
     }
   }
 }
-const stoneGeo=new T.DodecahedronGeometry(1,0)
-const stonePositions=stoneGeo.attributes.position.array
-function rock(b,{r,u,w,h,d,yaw:a,tone}){
-  const p=pos(r,u),ca=cos(a),sa=sin(a)
-
-  for(let i=0;i<stonePositions.length;i+=9){
-    const pts=[]
-    for(let k=0;k<3;k++){
-      let m=i+k*3,xx=stonePositions[m],yy=stonePositions[m+1],zz=stonePositions[m+2]
-      const noise=1+.17*sin(xx*5+yy*4+zz*6+a)
-      let x=xx*w*noise,y=yy*h*noise,z=zz*d*noise
-      pts.push([p[0]+x*ca-z*sa,p[1]+y-.15*h,p[2]+x*sa+z*ca])
-    }
-    const a0=new T.Vector3(...pts[0]),a1=new T.Vector3(...pts[1]),a2=new T.Vector3(...pts[2])
-    const norm=a1.sub(a0).cross(a2.sub(a0)).normalize()
-    const l=max(0,norm.x*SUN[0]+norm.y*SUN[1]+norm.z*SUN[2])
-    for(let q of pts){
-      const f=clamp(.65+.83*(q[1]-p[1])/h,.19,1)*tone
-      const id=b.point(q,(abs(norm.x)>.62?q[2]:q[0])*.28,(abs(norm.y)>.68?q[2]:q[1])*.28,[f*(.77+.47*l),f*(.82+.31*l),f*(.91+.14*l)])
-      b.idx.push(id)
-    }
-  }
-}
 function billboard(b,r,u,w,h,base,light,st,angle=0,high=light){
   const p=pos(r,u),dx=cos(angle)*w/2,dz=sin(angle)*w/2
   const [x,y,z]=p
@@ -135,12 +113,6 @@ function billboard(b,r,u,w,h,base,light,st,angle=0,high=light){
 }
 const floraCoords=[[.001,.506,.49,.996],[.502,.506,.999,.996],[.001,.047,.494,.498],[.502,.047,.998,.498]]
 function vegetation(o,items,reduced){
-  for(const {r,u,w,h,species,yaw,light,offset} of items.trees){
-    const t=species>1?o.spruce:o.pine
-    const m=[[.001,0,.524,.999],[.532,0,.999,.999],[.003,.004,.501,.998],[.513,.004,.999,.998]][species]
-    const b=.39-.19*r.f
-    billboard(t,r,u,w,h,offset,[light*b,light*b*1.06,light*b*1.25],m,yaw,[light*1.32,light*1.09,light*.93])
-  }
   let n=0
   for(const {r,u,w,h,type,light:l,yaw} of items.plants){
     if(reduced&&n++%3===0)continue
@@ -148,7 +120,6 @@ function vegetation(o,items,reduced){
     const sun=1+.22*cos(r.s*.89+u)-r.f*.14
     billboard(o.grass,r,u,w,h,lo,[l*.32,l*.32,l*.26],floraCoords[type],yaw,[l*sun*1.55,l*sun*1.24,l*sun])
   }
-  for(const item of items.stones)rock(o.rock,item)
 }
 function pole(b,r,u,radius,start,end,light){
   const [x,y,z]=pos(r,u),n=6
@@ -204,13 +175,14 @@ function makeSlab(m,s,reduced){
     g.add(mesh)
   }
   g.userData.station=s
+  g.userData.instances=localInstances(items)
   return g
 }
 function portableMaterials(tex){
   const table={}
-  for(const name of ['road','rock','pine','spruce','grass','flag','board','post','gate','finish','massif','slope']){
-    const source={road:'dirt',grass:'flora',slope:'floor'}[name]||name
-    table[name]={name,map:tex[source],alphaTest:['pine','spruce','grass','flag'].includes(name),userData:{}}
+  for(const name of ['road','rock','bough','bark','grass','flag','board','post','gate','finish','massif','slope']){
+    const source={road:'dirt',grass:'flora',slope:'floor',rock:'gneiss'}[name]||name
+    table[name]={name,map:tex[source],alphaTest:['bough','grass','flag'].includes(name),userData:{}}
   }
   table.road.userData={shadow:tex.shadows,ground:tex.floor,rock:tex.rock}
   return table
@@ -230,19 +202,19 @@ async function platform(target,options){
 async function loadTexture(loader,name){
   const t=await loader.loadAsync('./assets/'+name+(name==='massif'?'.png':'.webp'))
   t.name=name
-  t.colorSpace=['massif','blocks','shadows'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
+  t.colorSpace=['massif','blocks','shadows','bark-xy','gneiss-xy'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
   if(name==='massif')t.flipY=false
-  if(['dirt','blocks','rock','floor'].includes(name)){t.wrapT=t.wrapS=T.RepeatWrapping;t.anisotropy=4}
+  if(['dirt','blocks','rock','floor','bark','gneiss','bark-xy','gneiss-xy'].includes(name)){t.wrapT=t.wrapS=T.RepeatWrapping;t.anisotropy=4}
   return t
 }
 export async function makeWorld(canvasElement,onStatus,options={}){
   const init=platform(canvasElement,options)
   const tex={},loader=new T.TextureLoader()
-  const names=['pine','rock','dirt','floor','spruce','flora','shadows','massif']
+  const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif']
   const load=async name=>{tex[name]=await loadTexture(loader,name)}
   const data=options.field||fetch('./assets/eagle.bin').then(r=>r.arrayBuffer())
   const [renderer,binary]=await Promise.all([init,data,document.fonts.load('italic 800 32px Charge'),
-    init.then(r=>r.software?null:Promise.all(['blocks','cockpit'].map(load))),...names.map(load)])
+    init.then(r=>r.software?null:Promise.all(['blocks','cockpit','bark-xy','gneiss-xy'].map(load))),...names.map(load)])
   const field=unpackMassif(binary)
   const backend=renderer.software?'WebAssembly':renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
   onStatus(backend)
@@ -276,6 +248,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const create=s=>{let g=makeSlab(mats,s,renderer.software);g.visible=false;groups.push(g);scene.add(g)}
   for(let s=-SLAB;s<=SLAB*3;s+=SLAB)create(s)
   scene.add(apron,range)
+  const stands=createStands(scene,mats,renderer.software)
   let distance=206,scale=1.5,lastScale=-1,quality=options.quality||'Auto'
   let width=1,height=1
   function resize(value=scale,tier=quality){
@@ -303,7 +276,9 @@ export async function makeWorld(canvasElement,onStatus,options={}){
       const delta=g.userData.station-p.s
       g.visible=delta>-SLAB-15&&delta<distance+SLAB*.3
     }
+    stands.update(groups,camera,quality)
     frame=snapshot(p,camera.position,now(),quality)
+    frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles
     if(renderer.software)renderer.render(scene,camera,frame)
     else{
       atmosphere.update(frame,home)

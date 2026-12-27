@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {Fn,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGeometry,cameraViewMatrix,normalWorldGeometry,output,normalize,pow,dot,sin,cos,abs,min,max,exp,clamp,saturate,smoothstep,mix,select,reflect,length} from 'three/tsl'
+import {Fn,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGeometry,positionLocal,cameraViewMatrix,normalWorldGeometry,output,normalize,pow,dot,sin,cos,abs,min,max,exp,clamp,saturate,smoothstep,mix,select,reflect,length} from 'three/tsl'
 import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {DRY_ROUGHNESS,DAMP_ROUGHNESS,CLAY_ROUGHNESS,POOL_ROUGHNESS} from './water.js'
@@ -131,10 +131,10 @@ function ground(tex,a,mirror,hill){
   return m
 }
 function propMat(name,map,a){
-  const pine=name==='pine'||name==='spruce',plants=name==='grass'||pine,cloth=name==='flag'
+  const pine=name==='bough',plants=name==='grass'||pine,cloth=name==='flag'
   const card=plants||cloth
-  const m=model({alphaTest:card?.38:0})
-  const tile=map?texture(map,uv()):vec4(1)
+  const m=model({alphaTest:pine?.44:card?.39:0})
+  const tile=map?(pine?texture(map,uv()).bias(-1.07):texture(map,uv())):vec4(1)
   const p=positionWorld
   const albedo=tile.rgb.mul(variation)
   m.colorNode=albedo
@@ -142,7 +142,7 @@ function propMat(name,map,a){
     m.opacityNode=tile.a
     const rise=attribute('bend','float')
     m.positionNode=Fn(()=>{
-      const pos=positionGeometry
+      const pos=pine?positionLocal:positionGeometry
       const phase=pos.x.mul(.28).add(pos.z.mul(.207)).add(a.time.mul(1.87))
       const gust=sin(phase).add(sin(phase.mul(.57).add(a.time.mul(1.3))).mul(.48))
       const amt=rise.mul(pine?.143:cloth?.092:.062).mul(a.wind.x.add(.36))
@@ -150,10 +150,51 @@ function propMat(name,map,a){
       return pos.add(vec3(gust.mul(.81),wave.mul(.28),wave.add(gust.mul(.31))).mul(amt))
     })()
   }
-  const scatter=plants?(pine?.61:.56):name==='rock'?.14:.78
+  const scatter=plants?(pine?.24:.42):.78
   // Translucent needles and fabric remain legible on backlit portions.
   m.emissiveNode=albedo.mul(scatter)
-  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p)),p),output.a))()
+  m.outputNode=Fn(()=>{
+    const rgb=output.rgb.mul(a.cloudLight(p))
+    if(!pine)return vec4(a.aerial(rgb,p),output.a)
+    const forward=pow(saturate(dot(normalize(p.sub(a.eye)),a.sun)),4)
+    const ex=attribute('bend','float')
+    const scatter=smoothstep(.22,.91,ex).mul(smoothstep(.36,.86,tile.a).oneMinus().add(.42))
+    const sunEdge=albedo.mul(vec3(2.26,1.15,.42)).mul(scatter.mul(.67).add(forward.mul(1.09)))
+    const needles=rgb.mul(vec3(.77,.85,1.01)).add(vec3(.003,.011,.018)).add(sunEdge)
+    return vec4(a.aerial(needles,p),output.a)
+  })()
+  return m
+}
+function outcrop(tex,a){
+  const m=model({roughness:.79})
+  const p=positionWorld,n=normalWorldGeometry
+  const w=pow(abs(n),vec3(5)),f=w.div(max(.0001,w.x.add(w.y).add(w.z)))
+  const coord=p.mul(.346)
+  const tile=(map,st)=>texture(map,st).rgb
+  const g=tile(tex.gneiss,coord.zy).mul(f.x).add(tile(tex.gneiss,coord.xz).mul(f.y)).add(tile(tex.gneiss,coord.xy).mul(f.z))
+  const grit=texturedRock(tex)(p,n,float(1.12))
+  const cracks=tex['gneiss-xy']
+  const grad=st=>tile(cracks,st).rg.mul(2).sub(1)
+  const sx=grad(coord.zy),sy=grad(coord.xz),sz=grad(coord.xy)
+  const dent=vec3(0,sx.y,sx.x).mul(f.x).add(vec3(sy.x,0,sy.y).mul(f.y)).add(vec3(sz.xy,0).mul(f.z))
+  const stone=normalize(n.add(dent.mul(.67)))
+  const moss=texture(tex.floor,p.xz.mul(.46)).rgb
+  const mossLine=smoothstep(.71,.97,n.y).mul(smoothstep(.10,.24,moss.g.sub(g.r.mul(.12)))).mul(.64)
+  m.colorNode=mix(g.mul(grit.mul(1.41).add(.53)).mul(vec3(.79,.8,.93)),moss.mul(.56),mossLine).mul(variation)
+  m.roughnessNode=clamp(grit.r.mul(.39).add(.71),.6,.93)
+  m.normalNode=viewNormal(stone)
+  const ambient=vec3(.009,.013,.024).mul(variation)
+  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p)).add(ambient),p),1))()
+  return m
+}
+function barkMaterial(tex,a){
+  const m=model({roughness:.925})
+  const tile=texture(tex.bark,uv()).rgb,height=texture(tex['bark-xy'],uv()).rg.mul(2).sub(1)
+  const n=normalWorldGeometry,bump=vec3(n.z.mul(height.x),height.y,n.x.negate().mul(height.x))
+  const p=positionWorld
+  m.colorNode=tile.mul(variation).mul(vec3(.85,.89,.92))
+  m.normalNode=viewNormal(normalize(n.add(bump.mul(.41))))
+  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p)),p),1))()
   return m
 }
 export function gpuMaterials(tex,a,reflections){
@@ -161,8 +202,9 @@ export function gpuMaterials(tex,a,reflections){
   const slope=model()
   slope.colorNode=hill(positionWorld,normalWorldGeometry,variation.g).mul(variation.r)
   slope.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld)),positionWorld),1))()
-  const m={road:ground(tex,a,reflections,hill),massif:massif(tex,a,granite),slope}
-  for(const name of ['rock','pine','spruce','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)
+  const m={road:ground(tex,a,reflections,hill),massif:massif(tex,a,granite),slope,
+    rock:outcrop(tex,a),bark:barkMaterial(tex,a)}
+  for(const name of ['bough','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)
   for(const name in m)m[name].name=name
   return m
 }

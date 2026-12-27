@@ -1,7 +1,7 @@
 // The visual mountain grid has its own metre-space origin. No course or physics
 // code imports this module. Positive Y is up, the finish is along negative Z.
 export const SIZE=16000, CENTER_X=-18, CENTER_Z=-1090, CELLS=160, MAP=1024
-export const SUN_AZIMUTH=-.917, SUN_ELEVATION=.314
+export const SUN_AZIMUTH=-1.291, SUN_ELEVATION=.267
 export const SUN=[Math.sin(SUN_AZIMUTH)*Math.cos(SUN_ELEVATION),Math.sin(SUN_ELEVATION),-Math.cos(SUN_AZIMUTH)*Math.cos(SUN_ELEVATION)]
 export const clamp01=v=>Math.min(1,Math.max(0,v))
 export const mix=(a,b,k)=>a+(b-a)*k
