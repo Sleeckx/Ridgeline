@@ -25,9 +25,10 @@ function prepareClouds(){
 
 // Never let a backlog of rendered input states build up. While busy we only
 // remember the latest pose. A resize is delivered with the next actual frame.
-export function threadedScene(worker,target,onFailure){
+export function threadedScene(worker,target,onFailure,nextPaint=fn=>requestAnimationFrame(fn)){
   const renderer={software:true,completedFrames:0,drawMs:0}
   let busy=false,pending,frame,light,resizePending,scale=1,tier='Auto'
+  let external=false,cut
   function resize(value=scale,quality=tier){
     scale=value;tier=quality
     const width=target.clientWidth,height=target.clientHeight
@@ -40,7 +41,29 @@ export function threadedScene(worker,target,onFailure){
     pending=null;resizePending=null
   }
   function draw(p,steady,home,bike){
-    pending={type:'draw',p,steady,home,bike}
+    const request={type:'draw',p,steady,home,bike}
+    const chase=!!(p.chase||p.departure&&p.edgeView!==false)
+    if(chase&&!external){
+      // The worker presents its canvas independently of the HTML cockpit.
+      // Let the browser hide the overlay before sending the first chase
+      // pose. Never hold the input clock or queue a sequence of old poses.
+      external=true
+      const transition=cut={latest:request}
+      pending=null
+      nextPaint(()=>{
+        if(cut!==transition)return
+        pending=cut.latest;cut=null
+        submit()
+      })
+      return
+    }
+    if(!chase){external=false;cut=null}
+    if(cut){
+      // A slow display can miss several simulation ticks. Keep drawing
+      // the moving helmet view until the display processes the cut.
+      cut.latest=request
+      pending={...request,p:{...p,chase:false,edgeView:false}}
+    }else pending=request
     submit()
   }
   const scene={
@@ -51,6 +74,7 @@ export function threadedScene(worker,target,onFailure){
   let started=false
   return new Promise((resolve,reject)=>{
     function fail(message){
+      cut=pending=null
       worker.terminate()
       if(started)onFailure(message)
       else reject(Error(message))
