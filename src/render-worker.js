@@ -36,12 +36,13 @@ self.onmessage=async({data})=>{
       return
     }
     if(data.type==='start'){await start(data);return}
+    const started=performance.now()
     if(data.size){
       const {width,height,scale,tier}=data.size
       Object.assign(viewport,{width,height})
       scene.resize(scale,tier)
     }
     scene.draw(data.p,data.steady,data.home,data.bike)
-    self.postMessage({type:'frame',snapshot:scene.snapshot})
+    self.postMessage({type:'frame',snapshot:scene.snapshot,drawMs:performance.now()-started})
   }catch(e){self.postMessage({type:'error',message:e.message})}
 }

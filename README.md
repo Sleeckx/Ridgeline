@@ -38,3 +38,5 @@ The browser renderer uses Three.js r188, WebGPURenderer and composable TSL nodes
 - `dist/assets/` and `dist/audio/` include runtime textures, packed terrain, fonts and sounds. Keep these files when rebuilding the JavaScript bundles.
 
 For graphics tests use `?renderer=webgl2` or `?renderer=wasm`. In Chrome DevTools, `window.RidgelineMX.snapshot()` returns the last rendered scene state. Enable **Show FPS** in Settings to see completed frames.
+
+On the software worker, **Show FPS** also reports the average draw time. If browser animation callbacks drop below 12 per second, the readout shows their frequency separately. The worker can finish more frames than the browser displays. During long gaps, `src/ride-clock.js` keeps controls and physics responsive while the game is visible.

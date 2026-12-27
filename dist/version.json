@@ -1,1 +1,1 @@
-{"version":"0.5.4","notes":"Load the game layout with the start screen and prepare the course before racing"}
+{"version":"0.5.5","notes":"Keep rides responsive when a browser delays animation frames"}
