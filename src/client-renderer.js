@@ -1,5 +1,6 @@
 import {makeWorld} from './world.js'
 import {lightAt} from './scenery.js'
+const workerModule=()=>new URL(document.querySelector('script[data-worker]').dataset.worker,document.baseURI)
 
 // Generate the physical density and light field while the GPU initializes
 // and the track downloads. Transfer the volume once and release the worker.
@@ -13,7 +14,7 @@ function prepareClouds(){
       resolve(data)
     }
     try{
-      worker=new Worker(import.meta.url,{type:'module',name:'Eagle Pass weather'})
+      worker=new Worker(workerModule(),{type:'module',name:'Eagle Pass weather'})
       worker.onerror=()=>finish()
       worker.onmessage=({data})=>finish(data.volume)
       timer=setTimeout(()=>finish(),7500)
@@ -85,7 +86,7 @@ export async function openWorld(target,onStatus,options,onFailure){
   if(target.transferControlToOffscreen&&typeof Worker!=='undefined'&&!options.mainThread){
     let worker
     try{
-      worker=new Worker(import.meta.url,{type:'module',name:'Eagle Pass terrain'})
+      worker=new Worker(workerModule(),{type:'module',name:'Eagle Pass terrain'})
       const canvas=target.transferControlToOffscreen()
       const ready=threadedScene(worker,target,message=>{
         replace();onFailure(message)

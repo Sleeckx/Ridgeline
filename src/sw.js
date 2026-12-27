@@ -2,6 +2,14 @@ const CACHE='ridgeline-'+__VERSION__,FILES=__FILES__
 const root=new URL('./',self.location)
 const asset=path=>new URL(path==='index.html'?'./':path,root)
 const cacheKey=path=>{const key=asset(path);key.searchParams.set('asset',FILES[path]);return key}
+async function valid(response,path){
+  if(!response?.ok||response.redirected)return false
+  if(!path.endsWith('.js'))return true
+  const bytes=await response.clone().arrayBuffer()
+  const tag=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+  const signature=Array.from(tag.subarray(0,8),n=>n.toString(16).padStart(2,'0')).join('')
+  return signature===FILES[path]
+}
 async function stage(){
   const target=await caches.open(CACHE)
   // Fingerprinted keys let unchanged, large textures and audio migrate locally.
@@ -11,9 +19,9 @@ async function stage(){
     while(queue.length){
       const path=queue.shift(),key=cacheKey(path)
       let response=await caches.match(key,{ignoreVary:true})
-      if(!response?.ok||response.redirected){
+      if(!await valid(response,path)){
         response=await fetch(key,{cache:'no-store',redirect:'error'})
-        if(!response.ok||response.redirected)throw Error('Missing asset '+path)
+        if(!await valid(response,path))throw Error('Incomplete asset '+path)
         if(path==='index.html'){
           const raw=await response.clone().text()
           if(!raw.includes('name="release" content="'+__VERSION__+'"'))throw Error('Deployment in progress')
@@ -24,7 +32,12 @@ async function stage(){
   }
   await Promise.all(Array.from({length:5},copy))
 }
-self.addEventListener('install',event=>event.waitUntil(stage()))
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+  await stage()
+  // Recover a client whose initial module did not start, so it has no
+  // working Update control. All interactive clients remain opt-in.
+  if(new URL(self.location).searchParams.get('v')==='0.5.0'&&__VERSION__==='0.5.1')await self.skipWaiting()
+})()))
 self.addEventListener('message',e=>{
   if(e.data?.type==='activate')e.waitUntil(self.skipWaiting())
   if(e.data?.type==='version')e.ports[0]?.postMessage(__VERSION__)

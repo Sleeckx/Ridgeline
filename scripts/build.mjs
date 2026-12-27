@@ -6,21 +6,29 @@ const define={__VERSION__:JSON.stringify(version)}
 const options={bundle:true,format:'esm',target:'chrome130',minify:true,legalComments:'none',define}
 const digest=buf=>createHash('sha256').update(buf).digest('hex').slice(0,16)
 mkdirSync('dist/app',{recursive:true})
-// The raster ABI moves with the JS renderer. Keep both in the same immutable
-// download so an older browser or intermediary cache cannot mix versions.
+// The raster ABI travels in the same immutable module as the JS renderer.
+// Split off the shared Three.js engine so both entry points stay small and
+// an update to game code can reuse the previous engine download offline.
 const bytes=read('dist/raster.wasm')
 const {instance}=await WebAssembly.instantiate(bytes)
 for(const name of ['instances','terrain','clouds','tileDepth','sky','particles']){
   if(typeof instance.exports[name]!=='function')throw Error('Missing raster export '+name)
 }
-const [js]=(await build({...options,define:{...define,__RASTER__:JSON.stringify(bytes.toString('base64'))},
-  entryPoints:['src/bootstrap.js'],write:false})).outputFiles
+const result=await build({...options,define:{...define,__RASTER__:JSON.stringify(bytes.toString('base64'))},
+  entryPoints:['src/bootstrap.js','src/game.js','src/render-worker.js','src/atmosphere.js'],
+  entryNames:'[name]-[hash]',chunkNames:'module-[hash]',splitting:true,outdir:'dist/app',write:false})
+const modules=new Map(result.outputFiles.map(f=>[f.path.split('/').at(-1),f.contents]))
+const entry=name=>'./app/'+[...modules.keys()].find(item=>item.startsWith(name+'-'))
 const css=read('src/style.css','utf8').replaceAll('url(assets/','url(../assets/')
-const entry='game-'+digest(js.contents)+'.js',style='style-'+digest(css)+'.css'
-for(const item of ls('dist/app'))if(/^(game|style)-[0-9a-f]{16}\.(js|css)$/.test(item)&&![entry,style].includes(item))unlinkSync('dist/app/'+item)
-write('dist/app/'+entry,js.contents)
+const style='style-'+digest(css)+'.css'
+for(const item of ls('dist/app'))if(/^(game|bootstrap|render-worker|atmosphere|module|style)-[a-z0-9]+\.(js|css)$/i.test(item)&&item!==style&&!modules.has(item))unlinkSync('dist/app/'+item)
+for(const [name,source] of modules){
+  if(source.length>1000000)throw Error('Split oversized game module '+name)
+  write('dist/app/'+name,source)
+}
 write('dist/app/'+style,css)
-const html=read('src/index.html','utf8').replace('./game.js','./app/'+entry).replace('./style.css','./app/'+style).replace('<head>','<head>\n<meta name="release" content="'+version+'">')
+const paths='src="'+entry('bootstrap')+'" data-game="'+entry('game')+'" data-worker="'+entry('render-worker')+'"'
+const html=read('src/index.html','utf8').replace('src="./game.js"',paths).replace('./style.css','./app/'+style).replace('<head>','<head>\n<meta name="release" content="'+version+'">\n<link rel="modulepreload" href="'+entry('game')+'">')
 write('dist/index.html',html)
 const list=ls('dist',{recursive:true}).filter(x=>stat('dist/'+x).isFile()&&!['sw.js','version.json','credits.txt','raster.wasm'].includes(x)).sort()
 const files=Object.fromEntries(list.map(path=>[path,digest(read('dist/'+path))]))

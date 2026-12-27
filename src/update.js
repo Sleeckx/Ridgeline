@@ -92,6 +92,18 @@ export function handleReleases(changed,notify){
         if(reg.waiting)show(reg.waiting)
         if(reg.active)show(reg.active)
         watch(reg.installing)
+        // A fresh online shell can be newer than the controlling worker,
+        // for example after recovering an incomplete first launch. Catch
+        // its offline files up without interrupting an active ride.
+        const current=await identify(reg.active)
+        if(current&&compare(current,version)<0){
+          const next=await register(version)
+          const candidate=next.waiting||next.installing
+          const sync=async()=>{
+            if(candidate?.state==='installed'&&await identify(candidate)===version)candidate.postMessage({type:'activate'})
+          }
+          candidate?.addEventListener('statechange',sync);sync()
+        }
       }
     })().catch(()=>{}).finally(()=>check())
   }
