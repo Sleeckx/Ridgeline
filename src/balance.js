@@ -3,7 +3,8 @@ import {clamp,smooth,damp,line} from './course.js'
 const {sin,cos,min,max,abs}=Math
 export function relaxed(){
   return {lean:0,hips:0,rise:0,dip:0,twist:0,chin:0,look:0,brace:0,spread:0,foot:0,
-    riseSpeed:0,leanSpeed:0,hipSpeed:0,dipSpeed:0,compression:0,lastSpeed:0,lastImpact:0}
+    riseSpeed:0,leanSpeed:0,hipSpeed:0,dipSpeed:0,compression:0,lastSpeed:0,lastImpact:0,
+    forkTravel:0,shockTravel:0,forkSpeed:0,shockSpeed:0}
 }
 function spring(b,value,velocity,target,hz,damping,dt){
   const k=hz*6.28318530718
@@ -31,6 +32,23 @@ export function balance(p,dt){
   const landing=p.land
   const brake=p.brake*.97+.12*max(0,-drive)
   const traction=p.throttle*(.63+.37*max(0,drive))
+  // Independent compression relative to loaded sag, positive towards the
+  // chassis. Load transfer, wheelbase-delayed trail bumps and the measured
+  // impact impulse feed only the draw rig. All distances are metres.
+  const load=clamp(brake+.36*max(0,-drive)-.56*max(0,drive),-.59,1)
+  const bump=s=>.014*sin(s*3.2)+.007*sin(s*6.37+.73)
+  const roughness=smooth(2,10,v)*(1+1.6*p.rough)
+  const inertia=clamp(-p.sv*.029-p.travel*.34,-.033,.051)
+  const front=p.grounded?.084*load+.054*landing+inertia+roughness*bump(p.s+.72):-.094
+  const rear=p.grounded?-.055*load+.071*landing+inertia*.73+roughness*bump(p.s-.72):-.108
+  if(landing>b.lastImpact+.051){
+    b.forkSpeed+=landing*(p.pitch<0?3.92:2.86)
+    b.shockSpeed+=landing*(p.pitch<0?2.45:3.78)
+  }
+  spring(b,'forkTravel','forkSpeed',front,3.98,.49,dt)
+  spring(b,'shockTravel','shockSpeed',rear,3.34,.5,dt)
+  b.forkTravel=clamp(b.forkTravel,-.104,.151)
+  b.shockTravel=clamp(b.shockTravel,-.117,.174)
   // Anticipate the exit with the eyes and shoulders. The pelvis shifts outside
   // the bike while the upper body comes forward over the inside grip.
   const sight=clamp(.42*yaw+.21*p.steer+.14*p.turn,-.58,.58)

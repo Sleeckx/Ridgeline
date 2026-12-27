@@ -328,13 +328,16 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     camera.userData.belowTrail=!!(p.coast||p.departure)
     stands.update(groups,camera,quality,p.s,r.f)
     steering.pose(camera,p,bike,home,external)
-    rider.draw(p,external)
-    frame=snapshot(p,camera.position,now(),quality)
+    const stamp=now()
+    rider.draw(p,external,stamp,steady)
+    frame=snapshot(p,camera.position,stamp,quality)
     frame.cockpit=home?[0,0,0]:bike
     frame.externalCamera=external
     frame.cameraView=p.chase?'chase':external?'ridge':'helmet'
-    if(external)frame.riderPose={...p.body}
+    if(external)frame.riderPose={...p.body,...rider.motion}
     frame.bikeContact=[p.departure?.x??(r.x+r.c*p.u),p.departure?.z??(r.z+r.n*p.u),sin(p.heading),cos(p.heading)]
+    frame.bikeHeight=p.y
+    frame.bootContact=external?[rider.motion.bootX,rider.motion.bootZ,smooth(.58,1,rider.motion.support)]:[0,0,0]
     frame.contactWeight=external?1-smooth(.015,.72,p.jump):0
     frame.machineLight=external?mix(groundLight(p.s,p.u),1,smooth(.05,3,p.jump)):brightness
     frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles

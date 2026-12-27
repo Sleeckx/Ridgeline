@@ -1,1 +1,1 @@
-0.4.0 Ray-march drifting volumetric clouds, shade the peaks, and reflect them in isolated puddles
+0.4.1 Animate the telescoping fork, swing arm, coil and planted boot, and cast a moving rider shadow

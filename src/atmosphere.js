@@ -100,16 +100,18 @@ export function createAtmosphere(renderer,scene,noise,volume){
   const sun=uniform(new T.Vector3(...SUN)),eye=uniform(new T.Vector3(0,1.52,0)),time=uniform(0)
   const altitude=uniform(1.92152),fog=uniform(new T.Vector3(...FOG_COLOR)),density=uniform(FOG_DENSITY),localHaze=uniform(.00072)
   const wind=uniform(new T.Vector2(.68,.24)),cloudOffset=uniform(new T.Vector2())
-  const bike=uniform(new T.Vector4()),contactWeight=uniform(0),machineLight=uniform(1)
+  const bike=uniform(new T.Vector4()),boot=uniform(new T.Vector3()),contactWeight=uniform(0),machineLight=uniform(1)
   const contact=Fn(([point])=>{
     const offset=point.xz.sub(bike.xy)
     const along=abs(dot(offset,vec2(bike.z,bike.w.negate())))
     const across=dot(offset,bike.wz)
     const tyre=vec2(across.mul(5.85),along.sub(.718).mul(3.43))
     const chassis=vec2(across.mul(1.54),along.mul(.72))
-    const ao=saturate(dot(chassis,chassis)).oneMinus().mul(.36)
-      .add(saturate(dot(tyre,tyre)).oneMinus().mul(.57))
-    return contactWeight.mul(ao).oneMinus()
+    const toe=point.xz.sub(boot.xy).mul(5.65)
+    const ao=saturate(dot(chassis,chassis)).oneMinus().mul(.408)
+      .add(saturate(dot(tyre,tyre)).oneMinus().mul(.614))
+      .add(saturate(dot(toe,toe)).oneMinus().mul(boot.z).mul(.59))
+    return saturate(contactWeight.mul(ao)).oneMinus()
   })
   const tables=buildLUTs(renderer,sun,altitude)
   const weather=new T.DataTexture(noise,WEATHER_RES,WEATHER_RES,T.RGBAFormat)
@@ -165,30 +167,43 @@ export function createAtmosphere(renderer,scene,noise,volume){
   renderer.shadowMap.type=T.PCFShadowMap
   key.castShadow=true
   const shadow=key.shadow
-  Object.assign(shadow.camera,{left:-25,right:25,bottom:-17,top:17,near:.1,far:144})
+  Object.assign(shadow.camera,{left:-21,right:21,bottom:-12,top:12,near:.1,far:144})
   shadow.camera.layers.set(2)
   shadow.mapSize.set(960,640)
   shadow.filterNode=Fn(({depthTexture,shadowCoord})=>texture(depthTexture,shadowCoord.xy).compare(shadowCoord.z))
   shadow.autoUpdate=false
-  shadow.normalBias=.023;shadow.bias=-.00017;shadow.radius=1.1
+  shadow.normalBias=.017;shadow.bias=-.00011;shadow.radius=1.1
   shadow.intensity=.98
-  const shadowPower=uniform(1)
-  const nearShadow=Fn(([p])=>smoothstep(12,26,length(p.sub(eye))).oneMinus().mul(shadowPower))
+  const shadowPower=uniform(1),receiverPower=uniform(1)
+  const nearShadow=Fn(([p])=>smoothstep(12,23,length(p.sub(eye))).oneMinus().mul(shadowPower))
+  const receive=Fn(([p])=>smoothstep(12,23,length(p.sub(eye))).oneMinus().mul(receiverPower))
+  const across=new T.Vector3(0,1,0).cross(sun.value).normalize()
+  const upright=sun.value.clone().cross(across)
+  const snapAxis=(point,axis,step)=>{
+    const n=point.dot(axis)
+    point.addScaledVector(axis,Math.round(n/step)*step-n)
+  }
   scene.add(key,key.target,ambient)
   let lastShadow=-Infinity,lastPoint=new T.Vector3(1e6,0,0)
   function update(snap,rest){
     clouds.samples.value=snap.quality==='High'?72:snap.quality==='Speed'?28:44
     bike.value.fromArray(snap.bikeContact)
+    boot.value.fromArray(snap.bootContact)
     contactWeight.value=snap.contactWeight;machineLight.value=snap.machineLight
     time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
     wind.value.fromArray(snap.wind);cloudOffset.value.fromArray(snap.cloudOffset)
     density.value=snap.valleyFogDensity;localHaze.value=snap.localHaze
     shadowPower.value=snap.quality==='Speed'?0:1
-    shadow.intensity=.98*shadowPower.value
-    if(shadowPower.value&&(snap.externalCamera||eye.value.distanceToSquared(lastPoint)>22||snap.time-lastShadow>.35)){
+    const riderShadow=snap.externalCamera&&!shadowPower.value
+    receiverPower.value=shadowPower.value||Number(riderShadow)
+    shadow.intensity=shadowPower.value?.98:riderShadow?.89:0
+    if((shadowPower.value||riderShadow)&&(snap.externalCamera||eye.value.distanceToSquared(lastPoint)>22||snap.time-lastShadow>.35)){
       const yaw=snap.heading
       const x=eye.value.x+Math.sin(yaw)*8.5,y=eye.value.y-.6,z=eye.value.z-Math.cos(yaw)*8.5
       const target=key.target.position.set(x,y,z)
+      // Stabilize the shadow grid as the camera travels over the contact patch.
+      snapAxis(target,across,42/960)
+      snapAxis(target,upright,24/640)
       key.position.copy(target).addScaledVector(sun.value,72)
       shadow.needsUpdate=true
       lastShadow=snap.time;lastPoint.copy(eye.value)
@@ -202,5 +217,5 @@ export function createAtmosphere(renderer,scene,noise,volume){
     // animate every frame. Reuse the same cubemap and its mip storage.
     if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
   }
-  return {sun,eye,time,wind,contact,machineLight,nearShadow,aerial,sky,skyRadiance,cloudLight,scatter,weather,dome,update,tables,environment:env}
+  return {sun,eye,time,wind,contact,machineLight,nearShadow,receive,aerial,sky,skyRadiance,cloudLight,scatter,weather,dome,update,tables,environment:env}
 }

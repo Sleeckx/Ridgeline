@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu'
 import {clamp,smooth,mix,line,verge} from './course.js'
 import {part,posePart} from './machine.js'
-import {chassis,forks} from './motocross.js'
+import {chassis,forks,sliders,swingArm,rearShock} from './motocross.js'
 import {makeRider} from './kinematics.js'
 import {wheel} from './wheels.js'
 
@@ -79,17 +79,26 @@ export function flightCamera(camera,p,steady){
   camera.near=1.18
   return true
 }
+const rearPivot=new T.Vector3(0,.395,.076)
+const rearRadius=Math.hypot(.715-rearPivot.z,.334-rearPivot.y)
+const rearNeutral=Math.asin((.334-rearPivot.y)/rearRadius)
+const shockTop=new T.Vector3(0,.81,.045)
+const vertical=new T.Vector3(0,1,0)
+const shockJoint=new T.Vector3(),damperAxis=new T.Vector3(),scale=new T.Vector3()
+const q=new T.Quaternion(),swing=new T.Matrix4(),lowerFork=new T.Matrix4()
 export function flyingRig(scene,mat,front,portable){
   const group=new T.Group()
   group.visible=false;scene.add(group)
   let model
+  const motion={support:0,steer:0,age:0,front:0,rear:0,shockLength:0}
   function build(){
     const add=geometry=>part(group,geometry,mat)
-    const model={frame:add(chassis(portable)),rider:makeRider(add),fork:add(forks()),rear:add(wheel(true,portable))}
+    const model={frame:add(chassis(portable)),rider:makeRider(add),fork:add(forks()),
+      slider:add(sliders()),link:add(swingArm()),spring:add(rearShock(portable)),rear:add(wheel(true,portable))}
     for(const m of group.children){m.layers.enable(2);m.layers.enable(1);m.castShadow=true;m.receiveShadow=true}
     return model
   }
-  function draw(p,on){
+  function draw(p,on,age=0,steady=false){
     group.visible=on
     if(front.castShadow!==on){
       front.receiveShadow=front.castShadow=on
@@ -98,18 +107,34 @@ export function flyingRig(scene,mat,front,portable){
     }
     if(!on)return
     if(!model)model=build()
-    const {frame,rider,rear,fork}=model
-    const a=p.departure,air=a?.age||p.air,roll=-p.roll*.82
-    // On the ground the two contact patches determine the axle line. In
-    // flight the pitch and lean pivot around the sprung mass.
+    const {frame,rider,rear,fork,slider,link,spring}=model
+    const a=p.departure,air=a?.age||p.air
+    const support=p.grounded&&!a&&!p.resetTime?1-smooth(.10,2.38,p.v):0
+    const roll=-p.roll*.82+.239*support
+    motion.support=support
+    motion.age=steady?0:age
+    motion.steer=p.fork-support*(.207+.027*sin(motion.age*.86))
+    const forkStroke=p.body.forkTravel+.041*support
+    const wheelStroke=p.body.shockTravel+.054*support
+    const fy=forkStroke*steerAxis.y,fz=-.726+forkStroke*steerAxis.z
+    const ry=.334-rearPivot.y+wheelStroke
+    const rz=rearPivot.z+Math.sqrt(rearRadius*rearRadius-ry*ry)
+    motion.front=forkStroke;motion.rear=wheelStroke
     let pitch=p.pitch+.067*sin(PI*min(1,air/1.49))
     bikeCenter(p,pos)
-    if(p.grounded){
+    // Fit the loaded frame between two independent tyre contact patches.
+    // Blend out the constraints over the final centimetres of liftoff.
+    const weight=a?0:1-smooth(.02,.73,p.jump)
+    if(weight>0){
       const r=line(p.s),delta=p.heading-r.a
-      const along=.72*cos(delta),lat=.72*sin(delta)
-      const front=verge(line(p.s+along),p.u+lat),rear=verge(line(p.s-along),p.u-lat)
-      pitch=atan2(front-rear,1.44)
-      pos.y=(front+rear)*.5+.017*(1-cos(roll))
+      const floor=z=>verge(line(p.s-z*cos(delta)),p.u-z*sin(delta))
+      const h1=floor(fz),h2=floor(rz)
+      const span=rz-fz,travel=(fy-wheelStroke)*cos(roll)
+      const angle=Math.asin(clamp((h1-h2)/Math.hypot(span,travel),-.94,.94))-atan2(travel,span)
+      pitch=mix(pitch,angle,weight)
+      const heave=(fy+wheelStroke)*.5*cos(roll)*cos(angle)-(fz+rz)*.5*sin(angle)
+      const ground=(h1+h2)*.5-heave+.036*(1-cos(roll))
+      pos.y=mix(pos.y,ground+p.jump,weight)
     }
     bike.makeRotationFromEuler(euler.set(pitch,-p.heading,roll,'YXZ'))
     const pivotY=.55*smooth(0,.7,p.jump)
@@ -117,16 +142,29 @@ export function flyingRig(scene,mat,front,portable){
     pos.add(v.set(0,-pivotY,0).applyMatrix4(bike))
     bike.setPosition(pos)
     posePart(frame,bike)
-    // The front axle belongs to the fork, the rear to the swing arm.
-    forkSpace.makeRotationAxis(steerAxis,-p.fork)
+    forkSpace.makeRotationAxis(steerAxis,-motion.steer)
     pos.copy(pivot).applyMatrix4(forkSpace).negate().add(pivot)
     forkSpace.setPosition(pos)
     posePart(fork,local.multiplyMatrices(bike,forkSpace))
+    lowerFork.makeTranslation(0,fy,forkStroke*steerAxis.z).premultiply(forkSpace).premultiply(bike)
+    posePart(slider,lowerFork)
     spin.makeRotationX(-p.spin).setPosition(0,.355,-.726)
-    posePart(front,local.multiplyMatrices(forkSpace,spin).premultiply(bike))
-    spin.makeRotationX(-p.rearSpin).setPosition(0,.334,.715)
+    posePart(front,local.multiplyMatrices(lowerFork,spin))
+    // Use the real arm radius to rotate around the swing pivot. Extend the
+    // coil between its two mounting eyes as the wheel follows the surface.
+    swing.makeRotationX(rearNeutral-Math.asin(ry/rearRadius))
+    pos.copy(rearPivot).applyMatrix4(swing).negate().add(rearPivot)
+    swing.setPosition(pos)
+    posePart(link,local.multiplyMatrices(bike,swing))
+    spin.makeRotationX(-p.rearSpin).setPosition(0,.334+wheelStroke,rz)
     posePart(rear,local.multiplyMatrices(bike,spin))
-    rider.pose(bike,forkSpace,p,pitch,roll)
+    shockJoint.set(0,.409,.196).applyMatrix4(swing)
+    damperAxis.subVectors(shockTop,shockJoint)
+    motion.shockLength=damperAxis.length()
+    q.setFromUnitVectors(vertical,damperAxis.normalize())
+    local.compose(shockJoint,q,scale.set(1,motion.shockLength/.43,1))
+    posePart(spring,local.premultiply(bike))
+    rider.pose(bike,forkSpace,p,pitch,roll,motion)
   }
-  return {draw,group,get joints(){return model?.rider}}
+  return {draw,group,motion,get joints(){return model?.rider},get parts(){return model}}
 }

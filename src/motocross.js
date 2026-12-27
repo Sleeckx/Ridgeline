@@ -15,7 +15,6 @@ export function chassis(portable=false){
     beam([s*.133,.392,-.201],[s*.121,.53,-.216],.027,ORANGE)
     beam([s*.128,.39,-.204],[s*.119,.354,.169],.023,ORANGE)
     beam([s*.119,.354,.169],[s*.107,.795,.12],.023,EMBER)
-    beam([s*.089,.395,.076],[s*.071,.332,.715],.049,STEEL)
     beam([s*.109,.759,.104],[s*.073,.934,.593],.019,ALLOY)
     beam([s*.106,.396,.083],[s*.202,.394,.083],.021,ALLOY)
     g.box([s*.184,.40,.083],[.075,.022,.069],ALLOY,[0,0,0],.47,.73)
@@ -33,10 +32,6 @@ export function chassis(portable=false){
   g.box([0,.626,-.134],[.224,.232,.157],ALLOY,[-.27,0,0],.32,.8)
   for(let i=0;i<7;i++)g.box([0,.535+i*.022,-.103-i*.007],[.247,.01,.177],STEEL,[-.27,0,0],.29,.84)
   g.box([0,.332,-.054],[.246,.039,.334],ALLOY,[.038,0,0],.56,.54)
-  // Coil shock and drive.
-  g.rod([0,.409,.196],[0,.81,.045],.041,STEEL,.036,.25,.89)
-  for(let j=0;j<(portable?4:8);j++)g.ring([0,.46+.039*j,.175-.014*j],.047,.008,ORANGE,.42,.3,12,4,[PI/2-.34,0,0])
-  for(const s of [-1,1])beam([.104,.448+s*.056,.026],[.061,.334+s*.105,.714],.008,RUBBER)
   // Exhaust header, turned heat shield and dark exit.
   beam([.083,.558,-.184],[.139,.586,-.253],.028,SAND)
   beam([.139,.586,-.253],[.168,.661,.253],.026,SAND)
@@ -61,14 +56,45 @@ export function chassis(portable=false){
   }
   return g.build()
 }
-// This entire assembly yaws about the steering head. Bronze sliders travel
-// with the forks, and the front wheel spins about its own local axle.
+export function swingArm(){
+  const g=new Fabrication()
+  for(const s of [-1,1]){
+    g.rod([s*.089,.395,.076],[s*.08,.334,.715],.05,STEEL,.037,.39,.61)
+    g.rod([s*.091,.437,.09],[s*.081,.354,.714],.018,ALLOY,.012,.34,.65)
+    g.rod([.104,.395+s*.056,.076],[.061,.334+s*.105,.715],.008,RUBBER,.008,.83,.03)
+    g.box([s*.085,.335,.688],[.053,.066,.132],ALLOY,[.09,0,0],.37,.69)
+  }
+  g.rod([-.086,.409,.196],[.086,.409,.196],.031,ALLOY,.031,.41,.69)
+  g.rod([-.117,.334,.715],[.117,.334,.715],.019,ALLOY,.019,.34,.73)
+  return g.build()
+}
+// The shock spans both moving attachment points. Its piston and winding
+// are authored parallel to +Y so the linkage can shorten the whole unit.
+export function rearShock(portable){
+  const g=new Fabrication()
+  g.rod([0,0,0],[0,.273,0],.021,STEEL,.021,.17,.94)
+  g.rod([0,.116,0],[0,.43,0],.037,ALLOY,.036,.25,.89)
+  for(const y of [.055,.363])g.rod([0,y,0],[0,y+.021,0],.057,STEEL,.057,.27,.87,10)
+  const turns=portable?5:8,count=portable?30:80
+  const point=i=>[.047*cos(2*PI*i*turns/count),.074+.29*i/count,.047*sin(2*PI*i*turns/count)]
+  for(let i=0;i<count;i++)g.rod(point(i),point(i+1),.0085,ORANGE,.0085,.43,.27,5)
+  return g.build()
+}
+export function sliders(){
+  const g=new Fabrication()
+  for(const s of [-1,1]){
+    g.rod([s*.087,.354,-.726],[s*.087,.827,-.51],.024,STEEL,.024,.15,.98,10)
+    g.rod([s*.089,.337,-.738],[s*.089,.537,-.646],.038,IVORY,.032,.35,.15)
+    g.rod([s*.09,.331,-.754],[s*.09,.45,-.699],.035,ORANGE,.031,.31,.16)
+    g.rod([s*.05,.355,-.726],[s*.113,.355,-.726],.019,ALLOY,.019,.25,.77,10)
+  }
+  return g.build()
+}
+// The upper fork, bars and front guard yaw with the steering head.
 export function forks(){
   const g=new Fabrication()
   for(const s of [-1,1]){
-    g.rod([s*.087,.354,-.726],[s*.087,1.083,-.392],.024,STEEL,.02,.15,.98,10)
     g.rod([s*.087,.667,-.581],[s*.087,1.071,-.395],.034,GOLD,.035,.23,.89,12)
-    g.rod([s*.089,.337,-.738],[s*.089,.621,-.608],.038,IVORY,.03,.35,.15)
     for(const d of [.681,.92,1.036])g.rod([s*.087,d,-.726+(d-.354)*.456],[s*.087,d+.038,-.726+(d-.316)*.456],.039,ALLOY,.039,.32,.76)
     g.rod([0,1.057,-.388],[s*.207,1.113,-.358],.015,STEEL,.014,.19,.95)
     g.rod([s*.207,1.113,-.358],[s*.408,1.12,-.295],.015,STEEL,.013,.19,.95)
@@ -78,7 +104,7 @@ export function forks(){
   g.box([0,1.104,-.392],[.217,.063,.071],INK,[0,0,0],.82,.02)
   g.box([0,.981,-.516],[.232,.244,.034],IVORY,[.24,0,0],.34,.04)
   g.box([0,.983,-.538],[.121,.158,.016],INK,[.24,0,0])
-  g.shell([[0,.861,-1.099,.044,.006],[0,.859,-1.074,.089,.015],[0,.826,-.941,.091,.023],[0,.81,-.737,.084,.027],[0,.829,-.585,.091,.029],[0,.786,-.444,.078,.011]],ORANGE,.245,.09,true,12,.62)
+  g.shell([[0,.928,-1.099,.044,.006],[0,.932,-1.074,.089,.015],[0,.904,-.941,.091,.023],[0,.895,-.737,.084,.027],[0,.899,-.585,.091,.029],[0,.87,-.444,.078,.011]],ORANGE,.245,.09,true,12,.62)
   return g.build()
 }
 

@@ -260,7 +260,7 @@ export function gpuMaterials(tex,a,reflections){
   for(const name of ['bough','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)
   for(const name in m){
     m[name].name=name
-    if(!['massif','slope'].includes(name))m[name].receivedShadowNode=Fn(([shadow])=>mix(float(1),shadow,a.nearShadow(positionWorld)))
+    if(!['massif','slope'].includes(name))m[name].receivedShadowNode=Fn(([shadow])=>mix(float(1),shadow,a.receive(positionWorld)))
   }
   return m
 }

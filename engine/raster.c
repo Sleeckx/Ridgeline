@@ -34,8 +34,10 @@ static inline u32 pack(float r,float g,float b){
   return 0xff000000|(u32)MIN(255.f,MAX(0.f,r))|((u32)MIN(255.f,MAX(0.f,g))<<8)|((u32)MIN(255.f,MAX(0.f,b))<<16);
 }
 API float* camera(void){return matrix;}
+static void resetRideLight(void);
 API void begin(int w,int h,u32* c,float* z,float f){
   W=w;H=h;rgba=c;Z=z;focal=f;
+  resetRideLight();
   tileCols=tileRows=0;
   for(int i=0;i<w*h;i++)Z[i]=0.f;
 }
@@ -58,6 +60,7 @@ static inline u32 sample(Mip l,float u,float v,int wrap){
   return bi(bi(p[0],p[1],fx),bi(p[l.w],p[l.w+1],fx),fy);
 }
 #include "atmosphere.h"
+#include "ride-shadow.h"
 #include "surfaces.h"
 #include "debris.h"
 // Distant geometry is submitted after the props and riding surface. Skip any
@@ -193,6 +196,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       n=(Vec){n.x*model[0]+n.y*model[4]+n.z*model[8],
               n.x*model[1]+n.y*model[5]+n.z*model[9],
               n.x*model[2]+n.y*model[6]+n.z*model[10]};
+      if(env[615]>0)rideVerts[i]=rideCoord(a.x-env[608],a.y-env[614]-.91f,a.z-env[609]);
       float sun=MAX(0,solar(n))*env[613];
       float gloss=SAT(1-a.u*1.98f);
       float chrome=0,glint=0;
@@ -260,6 +264,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   }
   for(int j=0;j<total;j+=3){
     Point *a=projected+index[j],*b=projected+index[j+1],*c=projected+index[j+2];
+    if(m->type==10&&env[615]>0)cover(rideVerts[index[j]],rideVerts[index[j+1]],rideVerts[index[j+2]]);
     if(a->clip&b->clip&c->clip)continue;
     // Evaluate the broad cloud shadow once per visible mountain vertex.
     if(m->type==4){
