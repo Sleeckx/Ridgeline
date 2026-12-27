@@ -79,3 +79,18 @@ export function frameCounter(renderer){
     return count
   }
 }
+// Use a single measurement window for the race and the live tour. Count
+// completed worker pictures even when a refresh presents an older frame.
+export function fpsMeter(){
+  let seconds=0,count=0
+  function reset(){seconds=count=0}
+  return {reset,sample(dt,delivered){
+    if(!Number.isFinite(dt)||dt<0||dt>3){reset();return}
+    if(!dt)return
+    seconds+=dt;count+=delivered
+    if(seconds<.65)return
+    const fps=Math.round(count/seconds)
+    reset()
+    return fps
+  }}
+}

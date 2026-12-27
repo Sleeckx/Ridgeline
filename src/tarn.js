@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
-import {line,random,clamp,smooth,mix} from './course.js'
+import {GORGE_Y,falls,streamY,riverWidth,bankXZ} from './wildwater.js'
+import {line,random,clamp,smooth,mix,SPAN,RIVER} from './course.js'
 import {shoulder} from './shoulders.js'
 import {LAKE_Y,cascades} from './basin.js'
 
@@ -56,7 +57,8 @@ function curtain(f,material,portable){
     const drift=(next()-.5)*(main?.66:2.86)*size
     const wave=next()*6.28
     const bias=next()*.39
-    sheet.grid(main?20:3,portable?14:23,(u,t)=>{
+    const extra=f.group!==undefined
+    sheet.grid(main?(extra?15:20):extra?2:3,portable?(extra?10:14):extra?16:23,(u,t)=>{
       const drop=start+length*t*t
       const dx=progress*t+.13*sin(t*16+u*2+seed)
       const fan=mix(1,.64+1.12*t,t)+.13*sin(wave+14*t)+.18*seed*cos(t*28+seed*3)
@@ -75,7 +77,7 @@ function curtain(f,material,portable){
     const origin=stage?.4*f.reach:-.28
     const width=stage?4.21:2.95
     ribbon(start,length,origin,0,width*size,speed,.4,true)
-    for(let j=0;j<13;j++){
+    for(let j=0;j<(f.group?(portable?5:9):13);j++){
       const seed=next()
       const center=(next()-.5)*(width+1.84)*size
       ribbon(start,length,origin+next()*.56,center,(.14+.68*next())*size,speed*(.71+next()*.64),seed,false)
@@ -92,12 +94,62 @@ export function createTarn(scene,materials,portable){
   const frustum=new T.Frustum(),vp=new T.Matrix4()
   return (s,camera)=>{
     const show=s>740&&s<1580
-    if(show&&portable)frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    if(show)frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
     let drawn=false
     for(const m of meshes){
-      m.visible=show&&(!portable||frustum.intersectsSphere(m.geometry.boundingSphere))
+      m.visible=show&&frustum.intersectsSphere(m.geometry.boundingSphere)
       drawn||=m.visible
     }
     return drawn
+  }
+}
+
+// A surface following the banks in trail coordinates. Tangent flow and
+// whitewater are stored per vertex, saving a river-bed lookup in the shader.
+// Reuse the lake and spill pipelines for all eleven waterfalls.
+function flowSurface(material,portable,start,finish,gorge){
+  const water=new MeshBuilder()
+  const rows=Math.ceil((finish-start)/(portable?2:1))
+  water.grid(portable?18:32,rows,(i,j)=>{
+    const s=mix(start,finish,j),r=line(s),width=riverWidth(s)
+    const d=gorge?mix(-77,48,i):mix(-r.w-.24,-width-2,i)
+    const [x,z]=bankXZ(r,d),h=gorge?GORGE_Y:streamY(s)
+    const bed=shoulder(r,d)[1]
+    const depth=clamp((h-bed)*.29,0,1.08)
+    let wake=gorge?0:smooth(.11,.34,streamY(s-1)-h)*.59
+    for(const f of falls){
+      if(abs(s-f.s)>24)continue
+      const dx=x-f.x-f.nx*f.reach,dz=z-f.z-f.nz*f.reach
+      wake=max(wake,1-smooth(1.7,f.width*1.52,sqrt(dx*dx+dz*dz)))
+    }
+    const crest=gorge?0:sin(d*2.9+s*1.3)*cos(.48*s+d)*(.047+wake*.127)
+    return water.write([x,h+crest,z],d*.125,s*.108,depth,wake,gorge?1.5:2.5)
+  },!gorge)
+  const mesh=water.mesh(material);mesh.renderOrder=90
+  return mesh
+}
+export function createWildWater(scene,materials,portable){
+  const rows=[]
+  function add(mesh,start,stop){
+    mesh.visible=false
+    mesh.userData.watercourse=true
+    rows.push({mesh,start,stop})
+    scene.add(mesh)
+  }
+  add(flowSurface(materials.lake,portable,...SPAN,true),330,728)
+  for(let start=RIVER[0]-8;start<RIVER[1]+8;start+=80){
+    const end=min(start+80,RIVER[1]+8)
+    add(flowSurface(materials.lake,portable,start,end,false),start-186,end+32)
+  }
+  for(const f of falls)add(curtain(f,materials.spill,portable),f.s-235,f.s+57)
+  const vp=new T.Matrix4(),frustum=new T.Frustum()
+  return (s,camera,pan=false)=>{
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
+    let visible=0
+    for(const {mesh,start,stop} of rows){
+      mesh.visible=s>=start&&s<=stop+(pan?154:0)&&frustum.intersectsSphere(mesh.geometry.boundingSphere)
+      if(mesh.visible)visible++
+    }
+    return visible
   }
 }

@@ -1,7 +1,27 @@
 export const LENGTH=2400
 export const LOOKOUT_END=LENGTH+160
+// Station is in metres along the riding line. The bridge has a straight
+// tangent between two rock abutments and a gentle catenary in elevation.
+export const SPAN=[520,648],GALLERY=[1608,1752],RIVER=[1810,2296]
+export const onSpan=s=>s>=SPAN[0]&&s<=SPAN[1]
+export const underRoof=s=>s>=GALLERY[0]&&s<=GALLERY[1]
 export const GATES=[0,800,1590,LENGTH]
 export const NAMES=['Skyline Ridge','The Switchbacks','Pine Hollow']
+export function placeName(s,section){
+  if(s<225)return NAMES[0]
+  if(s<470)return 'Upper Timber'
+  if(s<662)return 'Eagle Gorge'
+  if(s>=732&&s<800)return 'Fir Bend'
+  if(s>=979&&s<1086)return 'Horsetail Bend'
+  if(s>=1210&&s<1317)return 'Glacier Falls'
+  if(s>=1317&&s<1406)return 'Mirror Lake'
+  if(s>=1589&&s<1757)return 'Echo Gallery'
+  if(s>=1810&&s<1918)return 'Larch Valley'
+  if(s>=1918&&s<1978)return 'Aerial Tramway'
+  if(s>=1978&&s<2144)return 'Glacial Run'
+  if(s>=2144&&s<2302)return 'Amber Rapids'
+  return NAMES[section]
+}
 export const clamp=(n,lo=0,hi=1)=>Math.min(hi,Math.max(lo,n))
 export const mix=(a,b,t)=>a+(b-a)*t
 export const smooth=(a,b,v)=>{let t=clamp((v-a)/(b-a));return t*t*(3-2*t)}
@@ -13,7 +33,7 @@ const {sin,cos,abs,exp}=Math
 // Distances in metres along the trail. Alternating sweeps open up different views of the cirque.
 const keys=[
  [-50,0],[4,0],[42,.42],[99,-.35],[170,.14],[228,-.72],[298,.21],[364,.34],[424,-.73],
- [502,.38],[542,.5],[615,-.65],[710,.32],[760,-.18],[832,-.34],[897,.73],
+ [496,-.112],[516,-.112],[652,-.112],[717,.46],[770,-.18],[832,-.34],[897,.73],
  [965,-.81],[1035,.89],[1080,.7],[1148,-.52],[1215,.16],[1263,.78],[1340,-.8],
  [1406,-.18],[1455,-.51],[1530,.31],[1610,-.08],[1673,.73],[1741,-.35],[1793,.04],
  [1845,-.54],[1909,.52],[1964,.03],[2017,-.64],[2078,.14],[2144,.71],[2199,-.15],
@@ -37,7 +57,14 @@ const base=shape(0),descent=(320+shape(LENGTH)-base)/LENGTH
 // Preserve the complete race profile, including the derivative at the line.
 export function elevation(s){
   const t=s-LENGTH
-  const road=shape(s)-base-s*descent
+  let road=shape(s)-base-s*descent
+  if(s>476&&s<668){
+    const t=(s-SPAN[0])/(SPAN[1]-SPAN[0])
+    // Match position and grade at both anchorages. The sags of the deck
+    // and the main cables are independent. Retain the launch beyond it.
+    const deck=-73.9-12.5*t-4.9*t*(1-t)
+    road=mix(road,deck,smooth(476,520,s)*(1-smooth(648,668,s)))
+  }
   if(t<=0)return road
   const ledge=-320-6.49*(1-exp(-t/28))+.21*sin(t*.097)
   return mix(road,ledge,smooth(.5,46,t))-smooth(138,170,t)*47
@@ -51,7 +78,7 @@ export function forest(s){
   const density=.949+.047*cos(s*.018)-.053*sin(s*.041)
   return smooth(169,257,s)*(1-.92*spur)*(1-.49*tarn)*mix(Math.min(density,1),1,smooth(1450,1565,s))*(1-.83*smooth(2310,2370,s))
 }
-export const openRidge=r=>r.f<.65&&(r.s<1170||r.s>1530)
+export const openRidge=r=>!onSpan(r.s)&&r.f<.65&&(r.s<1170||r.s>1530)
 export const sector=s=>s<GATES[1]?0:s<GATES[2]?1:2
 const STEP=.5,OFFSET=35
 const rows=[]
@@ -61,7 +88,8 @@ const rows=[]
     const a=heading(s),c=cos(a),n=sin(a),h=elevation(s)
     const k=(heading(s+3)-heading(s-3))/6
     const gr=(elevation(s+.25)-elevation(s-.25))*2
-    const w=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*profile(s)+Math.abs(k)*12+smooth(64,106,s-LENGTH)*3.1
+    const width=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*profile(s)+Math.abs(k)*12+smooth(64,106,s-LENGTH)*3.1
+    const w=mix(width,3.54,smooth(500,520,s)*(1-smooth(648,662,s)))
     if(s>-OFFSET){
       let step=STEP*Math.sqrt(1-clamp(gr*gr,0,.7)),b=(a+rows.at(-1).a)*.5
       x+=step*sin(b);z-=step*cos(b)
@@ -77,8 +105,10 @@ export function line(s){
 }
 export function roadHeight(r,u){
   const t=u/r.w
+  const deck=smooth(517,520,r.s)*(1-smooth(648,651,r.s))
+  if(deck===1)return r.h-.033*t*t
   const channel=exp(-((abs(t)-.44)**2)*74)
-  return r.h+r.bank*u-.064*t*t-.058*channel+.016*sin(r.s*1.63+u*.88)+.011*cos(r.s*2.9+u*1.2)
+  return r.h+mix(r.bank*u-.064*t*t-.058*channel+.016*sin(r.s*1.63+u*.88)+.011*cos(r.s*2.9+u*1.2),-.033*t*t,deck)
 }
 export function verge(r,u){
   const d=abs(u)-r.w

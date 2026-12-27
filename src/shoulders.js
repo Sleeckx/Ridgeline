@@ -1,11 +1,10 @@
 import {verge,mix,smooth,LENGTH} from './course.js'
 import {basinHeight,lakeSide,FALLS,cascades,shelfHeight} from './basin.js'
-const {abs,min,max,sin,cos,tanh,sign}=Math
+import {bankXZ,riverTerrain} from './wildwater.js'
+const {abs,min,max,sin,cos,sign}=Math
 export function shoulder(r,u,beyond=0){
   const d=abs(u),side=sign(u)
-  // Limit longitudinal displacement of offset rows, avoiding folds on bends.
-  const along=side*(min(10,d)+4*tanh(max(0,d-10)*.25))*(1-smooth(27,128,d))
-  const x=r.x+u+(r.c-1)*along,z=r.z+r.n*along-beyond
+  const [x,z0]=bankXZ(r,u),z=z0-beyond
   let h=verge(r,side*min(d,34))
   if(d>8){
     const c=sin(.47*x+.31*z)+.61*sin(.77*z-.33*x)+.29*sin(1.43*x+1.86*z)
@@ -34,6 +33,7 @@ export function shoulder(r,u,beyond=0){
     const channel=r.h+r.bank*r.w+.095*(u-r.w)+.048*sin(z*.49+x*.86)
     h=mix(h,channel,weight)
   }
+  if(r.s>=470&&r.s<=2320)h=riverTerrain(r,u,x,z,h)
   h-=smooth(23,340,abs(beyond))*1310
   return [x,h,z]
 }

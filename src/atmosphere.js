@@ -101,6 +101,7 @@ export function createAtmosphere(renderer,scene,noise,volume){
   const altitude=uniform(1.92152),fog=uniform(new T.Vector3(...FOG_COLOR)),density=uniform(FOG_DENSITY),localHaze=uniform(.00072)
   const wind=uniform(new T.Vector2(.68,.24)),cloudOffset=uniform(new T.Vector2())
   const bike=uniform(new T.Vector4()),boot=uniform(new T.Vector3()),contactWeight=uniform(0),machineLight=uniform(1)
+  const tyreTrail=uniform(new T.Vector4())
   const contact=Fn(([point])=>{
     const offset=point.xz.sub(bike.xy)
     const along=abs(dot(offset,vec2(bike.z,bike.w.negate())))
@@ -121,6 +122,7 @@ export function createAtmosphere(renderer,scene,noise,volume){
   const clouds=cloudLighting(weather,eye,sun,cloudOffset,time,volume)
   const {cloudLight,cirrus,scatter}=clouds
   const skyRadiance=Fn(([ray])=>texture(tables.view.target.texture,atmosphereUV(ray)).level(0).rgb)
+  const reflectedSky=Fn(([ray])=>clouds.cloudMirror(skyRadiance(ray),ray))
   const sky=Fn(([ray])=>{
     const mu=clamp(dot(ray,sun),0,1)
     const a=skyRadiance(ray)
@@ -188,16 +190,17 @@ export function createAtmosphere(renderer,scene,noise,volume){
   function update(snap,rest,pressure=0){
     clouds.samples.value=snap.quality==='High'?72:snap.quality==='Speed'?28:Math.round(44-16*pressure)
     bike.value.fromArray(snap.bikeContact)
+    tyreTrail.value.fromArray(snap.tyreTrail)
     boot.value.fromArray(snap.bootContact)
     contactWeight.value=snap.contactWeight;machineLight.value=snap.machineLight
     time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
     wind.value.fromArray(snap.wind);cloudOffset.value.fromArray(snap.cloudOffset)
     density.value=snap.valleyFogDensity;localHaze.value=snap.localHaze
     shadowPower.value=snap.quality==='Speed'?0:1
-    const riderShadow=snap.externalCamera&&!shadowPower.value
+    const riderShadow=!!snap.riderPose&&!shadowPower.value
     receiverPower.value=shadowPower.value||Number(riderShadow)
     shadow.intensity=shadowPower.value?.98:riderShadow?.89:0
-    if((shadowPower.value||riderShadow)&&(snap.externalCamera||eye.value.distanceToSquared(lastPoint)>22||snap.time-lastShadow>.35)){
+    if((shadowPower.value||riderShadow)&&(snap.riderPose||eye.value.distanceToSquared(lastPoint)>22||snap.time-lastShadow>.35||snap.time<lastShadow)){
       const yaw=snap.heading
       const x=eye.value.x+Math.sin(yaw)*8.5,y=eye.value.y-.6,z=eye.value.z-Math.cos(yaw)*8.5
       const target=key.target.position.set(x,y,z)
@@ -217,5 +220,5 @@ export function createAtmosphere(renderer,scene,noise,volume){
     // animate every frame. Reuse the same cubemap and its mip storage.
     if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
   }
-  return {sun,eye,time,wind,contact,machineLight,nearShadow,receive,aerial,sky,skyRadiance,cloudLight,scatter,weather,dome,update,tables,environment:env}
+  return {sun,eye,time,wind,bike,tyreTrail,contact,machineLight,nearShadow,receive,aerial,sky,skyRadiance,reflectedSky,cloudLight,scatter,weather,dome,update,tables,environment:env}
 }

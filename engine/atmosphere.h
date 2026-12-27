@@ -2,7 +2,7 @@
 // image is involved. Both the rays and the reflected silhouette move with eye.
 typedef struct {float x,y,z;} Vec;
 typedef unsigned short u16;
-static float env[619];
+static float env[625];
 static u32 *cloudField,*cloudData;
 API float* environment(void){return env;}
 API void clouds(u32* data,u32* volume){cloudField=data;cloudData=volume;}
@@ -89,7 +89,7 @@ typedef struct {Vec rgb;float x,y,z,at;} SunProbe;
 static SunProbe probes[BEAMS];
 static u32 probeId[BEAMS];
 static inline Vec integrate(int x,int y,float scale){
-  u32 id=(x+256)+((y+256)<<10)+(scale>150?1<<21:0);
+  u32 id=(x+256)+((y+256)<<10)+(scale>150?1<<21:scale<100?1<<22:0);
   u32 key=(id*2654435761u)>>17;
   SunProbe *p=probes+key;
   float px=env[17]+env[23]*period,pz=env[19]+env[24]*period;
@@ -107,7 +107,7 @@ static inline Vec integrate(int x,int y,float scale){
 }
 static inline Vec skyLight(Vec ray){
   if(ray.y<.10f||solar(ray)>.993f)return skyColor(ray,1);
-  float scale=W>340?183.f:108.f,f=scale/(1+ray.y);
+  float scale=W>340?183.f:env[28]<.3f?86.f:108.f,f=scale/(1+ray.y);
   float x=ray.x*f,y=ray.z*f;
   int i=(int)__builtin_floorf(x),j=(int)__builtin_floorf(y);
   return blend(blend(integrate(i,j,scale),integrate(i+1,j,scale),x-i),

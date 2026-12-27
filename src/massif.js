@@ -35,15 +35,29 @@ export function skirt(material,portable=false){
   for(let d=20;d<98;d+=portable?2:1)local.add(-d)
   for(let d=12;d<55;d+=portable?3:2)local.add(d)
   const survey=[...local].sort((a,b)=>a-b)
+  // Denser samples only on the two spurs with tall crags. Keep the rest
+  // of the 16 km apron sparse, especially behind the skyline.
+  const west=new Set(normal)
+  for(let d=15;d<=66;d+=portable?2:1){west.add(-d);west.add(d)}
+  const spur=[...west].sort((a,b)=>a-b)
   const rows=[]
   for(let s=-680;s<-35;s+=40)rows.push(s)
-  for(let s=-35;s<=LOOKOUT_END+15;s+=s>=1370&&s<=1426?(portable?1:.75):s>=1100&&s<=1495?(portable?4:2):portable?8:4)rows.push(s)
+  for(let s=-35;s<=LOOKOUT_END+15;){
+    rows.push(s)
+    const close=s>=1370&&s<=1426||s>=545&&s<=673
+    const bank=s>=1100&&s<=1495||s>=1810&&s<=2300
+    s+=close?(portable?1.5:1):bank?(portable?4:2):portable?8:4
+  }
   for(let s=LOOKOUT_END+17;s<=3180;s+=35)rows.push(s)
   const start=rows.findIndex(s=>s>=1080),end=rows.findIndex(s=>s>=1510)
-  const strip=(...args)=>stripTerrain(material,normal,...args)
-  return [strip(normal,rows.slice(0,start+1)),strip(survey,rows.slice(start,end+1),true),strip(normal,rows.slice(end))]
+  const strip=(offsets,slice,dense=false)=>stripTerrain(material,normal,offsets,slice,dense,portable)
+  const gate=q=>rows.findIndex(s=>s>=q)
+  const left=gate(474),right=gate(708)
+  return [strip(normal,rows.slice(0,left+1)),strip(spur,rows.slice(left,right+1),true),
+    strip(normal,rows.slice(right,start+1)),strip(survey,rows.slice(start,end+1),true),
+    strip(normal,rows.slice(end))]
 }
-function stripTerrain(material,normal,offsets,rows,dense=false){
+function stripTerrain(material,normal,offsets,rows,dense,portable){
   const cols=offsets.length,g=new T.BufferGeometry(),count=cols*rows.length
   g.userData.columns=cols
   const p=new Float32Array(count*3),uv=new Float32Array(count*2),colors=new Float32Array(count*3)
@@ -82,5 +96,35 @@ function stripTerrain(material,normal,offsets,rows,dense=false){
   }
   g.setAttribute('color',new T.BufferAttribute(colors,3))
   g.setAttribute('uv',new T.BufferAttribute(uv,2))
-  return landscape(g,material)
+  const mesh=landscape(g,material)
+  // The GPU submits the whole strip. Add a second index range sharing
+  // the existing positions, normals and exact seams on both ends. Retain
+  // every other dense bank meridian so distant falls still meet rock.
+  if(!portable){
+    const far=[]
+    const keep=offsets.map((u,i)=>i).filter(i=>!dense||normal.includes(offsets[i])||i%3===0)
+    const rowIndices=[0]
+    for(let i=1;i<rows.length-1;i++){
+      if(rows[i]-rows[rowIndices.at(-1)]>=(dense?4:9))rowIndices.push(i)
+    }
+    rowIndices.push(rows.length-1)
+    for(let j=1;j<rowIndices.length;j++)for(let i=1;i<keep.length;i++){
+      const lo=rowIndices[j-1]*cols,hi=rowIndices[j]*cols,left=keep[i-1],right=keep[i]
+      far.push(lo+left,hi+left,hi+right,lo+left,hi+right,lo+right)
+    }
+    g.setIndex(index.concat(far))
+    g.setDrawRange(0,index.length)
+    mesh.userData.range={start:rows[0],end:rows.at(-1),full:index.length,far:far.length}
+  }
+  return mesh
+}
+export function rangeDetail(meshes,station,quality){
+  for(const mesh of meshes){
+    const r=mesh.userData.range
+    if(!r)continue
+    const distance=max(r.start-station,station-r.end)
+    const threshold=quality==='High'?580:quality==='Speed'?265:354
+    const far=distance>threshold+(mesh.geometry.drawRange.start?0:45)
+    mesh.geometry.setDrawRange(far?r.full:0,far?r.far:r.full)
+  }
 }

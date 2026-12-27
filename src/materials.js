@@ -4,6 +4,8 @@ import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {DRY_ROUGHNESS,DAMP_ROUGHNESS,CLAY_ROUGHNESS,POOL_ROUGHNESS} from './water.js'
 import {FALLS} from './basin.js'
+import {GALLERY} from './course.js'
+import {bay} from './gallery-light.js'
 const viewNormal=Fn(([world])=>normalize(cameraViewMatrix.mul(vec4(world,0)).xyz))
 const up=vec3(0,1,0)
 const model=(parameters={})=>new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.88,...parameters})
@@ -102,7 +104,9 @@ export const rutMask=Fn(([lateral,water,grain,station])=>{
 // join the only two tyre depressions. Match sprayRunoff in basin.js.
 const fallMask=Fn(([u,station,grain])=>{
   const mask=vec3(0).toVar()
-  const t=station.sub(FALLS)
+  const lip=select(station.lessThan(1171),float(1037),select(station.lessThan(1694),float(FALLS),
+    select(station.lessThan(2168),float(2082),float(2254))))
+  const t=station.sub(lip)
   If(t.greaterThan(-48).and(t.lessThan(55)).and(abs(u).lessThan(1.45)),()=>{
     const shield=smoothstep(-48,-13,t).mul(smoothstep(16,55,t).oneMinus())
     const eddy=sin(u.mul(9).add(t.mul(1.57))).mul(.14).add(sin(u.mul(25).sub(t.mul(2.23))).mul(.063)).add(grain.sub(.5).mul(.49))
@@ -120,6 +124,31 @@ const fallMask=Fn(([u,station,grain])=>{
   })
   return mask
 })
+// Intersect a water reflection with the gallery in local trail coordinates.
+// The warm light repeats in the centre of each bay. Only a left window
+// or the end of the arcade can reflect daylight under this roof.
+const gallerySpecular=Fn(([outside,ray,station,lateral,axis,normal])=>{
+  const across=dot(ray.xz,axis),along=ray.x.mul(axis.y).sub(ray.z.mul(axis.x))
+  const rise=max(.028,dot(normal,ray))
+  const x=lateral.mul(3.43)
+  const toWall=float(5.55).add(x).div(max(.012,across.negate()))
+  const wallS=station.add(along.mul(toWall)).sub(GALLERY[0])
+  const gap=cos(wallS.mul(2*Math.PI/bay)).negate()
+  const wallY=rise.mul(toWall)
+  const daylight=smoothstep(-.84,-.43,gap).mul(smoothstep(.31,.96,wallY))
+    .mul(smoothstep(3.82,4.62,wallY).oneMinus())
+  const toLamp=float(3.63).div(rise)
+  const lampX=x.add(across.mul(toLamp)).sub(4.72)
+  const lampS=station.add(along.mul(toLamp)).sub(GALLERY[0])
+  const band=cos(lampS.mul(2*Math.PI/bay)).add(1)
+  const d=lampX.mul(lampX).add(band.mul(3.8))
+  const light=float(.17).div(d.add(.12)).mul(smoothstep(32,54,toLamp).oneMinus())
+  const wall=vec3(.014,.019,.032).add(vec3(1,.34,.058).mul(light))
+  const s=station.add(along.mul(min(toWall,min(float(7.7).div(rise),
+    float(5.41).sub(x).div(max(.012,across))))))
+  const inside=smoothstep(GALLERY[0]-2,GALLERY[0]+2,s).mul(smoothstep(GALLERY[1]-2,GALLERY[1]+2,s).oneMinus())
+  return mix(outside,wall,inside.mul(daylight.oneMinus()))
+})
 function ground(tex,a,mirror,hill){
   const m=new T.MeshPhysicalNodeMaterial({side:T.DoubleSide,metalness:0,specularIntensity:1})
   const p=positionWorld,n=normalWorldGeometry,drain=attribute('drain','vec4'),chart=attribute('chart','vec3')
@@ -135,6 +164,14 @@ function ground(tex,a,mirror,hill){
   const sheet=fallMask(lateral,drain.y,grain)
   const damp=max(wet.x,sheet.x),clay=max(wet.y,sheet.y)
   const puddle=smoothstep(.23,.82,max(wet.z,sheet.z))
+  // A knobby tyre compresses the crowns in two offset rows. Preserve
+  // broken edges in the saturated rut and let deep water cover the marks.
+  const near=smoothstep(4,23,length(p.sub(a.eye))).toVarying('vTrackFalloff').oneMinus()
+  const center=sin(drain.y.mul(.79)).mul(.019).add(.435)
+  const row=x.sub(center)
+  const tread=smoothstep(.014,.057,abs(row)).oneMinus().mul(near).mul(damp).mul(puddle.oneMinus())
+  const lug=cos(drain.y.mul(32.4).add(abs(row).mul(87)).add(grain.mul(2.1)))
+  const groove=smoothstep(-.43,.31,lug).mul(tread)
   const runoff=smoothstep(.57,.81,x).mul(smoothstep(1.04,1.37,x).oneMinus()).mul(moisture)
     .mul(smoothstep(.12,.37,chips.g.add(sin(p.z.mul(1.27).add(x.mul(17))).mul(.11))))
   // Compute gradients uniformly before branching. The dry crown never needs
@@ -149,20 +186,24 @@ function ground(tex,a,mirror,hill){
   const edge=smoothstep(.889,1.184,fringe.sub(sheet.x.mul(.124)))
   const stain=packed.b.oneMinus()
   const crown=soil.mul(chips.mul(.9).add(vec3(.64,.91,1.03))).mul(detail.b.mul(.39).add(.83))
-  const mud=crown.mul(float(1).sub(damp.mul(.4))).mul(mix(vec3(1),vec3(.49,.51,.56),clay))
+  const mud=crown.mul(float(1).sub(damp.mul(.4))).mul(mix(vec3(1),vec3(.52,.48,.46),clay))
+    .mul(groove.mul(-.53).add(1))
   const substrate=mix(mud,vec3(.021,.016,.011),puddle.mul(.9))
   const albedo=mix(substrate,cover,edge)
   m.colorNode=albedo.mul(variation.r).mul(float(1).sub(stain.mul(.41)).sub(runoff.mul(.33)))
   const rough=mix(mix(mix(graduation(DRY_ROUGHNESS,grain),graduation(DAMP_ROUGHNESS,grain),damp),
     graduation(CLAY_ROUGHNESS,grain),clay),graduation(POOL_ROUGHNESS,grain),puddle)
-  m.roughnessNode=mix(rough,float(.94),edge)
+  // Broaden distant specular lobes as ripples shrink below a pixel.
+  const farWater=smoothstep(5,31,length(p.sub(a.eye))).toVarying('vWaterDistance')
+  m.roughnessNode=mix(rough.add(puddle.mul(farWater).mul(.086)).add(groove.mul(.146)),float(.94),edge)
   m.iorNode=mix(float(1.48),float(WATER_IOR),puddle)
   const wave=sin(p.x.mul(11).add(p.z.mul(14)).sub(a.time.mul(1.6))).mul(.63)
   const ripple=vec2(sin(p.x.mul(31).add(p.z.mul(18)).add(a.time.mul(3))).add(wave),
-    cos(p.z.mul(24).sub(p.x.mul(6)).add(a.time.mul(2.7))).sub(wave)).mul(.0032).mul(a.wind.x.add(.44))
+    cos(p.z.mul(24).sub(p.x.mul(6)).add(a.time.mul(2.7))).sub(wave)).mul(.0032).mul(a.wind.x.add(.44)).mul(farWater.mul(-.69).add(1))
   const grad=detail.rg.mul(2).sub(1)
   const grainNormal=vec3(chart.x.mul(grad.x).sub(chart.y.mul(grad.y)),0,chart.y.mul(grad.x).add(chart.x.mul(grad.y)))
-  const bump=normalize(n.add(grainNormal.mul(float(.41).sub(clay.mul(.21)))))
+  const relief=vec3(chart.y,0,chart.x.negate()).mul(tread.mul(lug).mul(.15))
+  const bump=normalize(n.add(grainNormal.mul(float(.41).sub(clay.mul(.21)))).add(relief))
   const puddleNormal=normalize(vec3(ripple.x,1,ripple.y))
   const normal=normalize(mix(mix(bump,puddleNormal,puddle),facets(p,n),edge))
   m.normalNode=viewNormal(normal)
@@ -176,10 +217,32 @@ function ground(tex,a,mirror,hill){
     const fresnel=pow(saturate(dot(view.negate(),normal)).oneMinus(),5).mul(1-WATER_F0).add(WATER_F0)
     const weight=saturate(clay.mul(.18).add(puddle.mul(.82))).mul(fresnel)
       .add(sheet.y.mul(.038)).add(sheet.z.mul(.096)).mul(edge.oneMinus()).clamp()
-    const lit=surface.toVar()
+    // Thin wet edges catch the grazing sun. The core of a mud clump
+    // remains opaque. Reuse the normal and light field of the clear film.
+    const facing=saturate(dot(normal,a.sun))
+    const rim=smoothstep(.19,.71,grain).mul(clay).mul(puddle.oneMinus()).mul(facing).mul(near)
+    const lit=surface.add(vec3(.073,.027,.009).mul(rim).mul(shadow).mul(occlusion)).toVar()
     If(weight.greaterThan(.0008),()=>{
-      const glint=mirror.reflected(p,ray,ripple)
-      lit.assign(mix(lit,glint.mul(occlusion),weight))
+      const glint=mirror.reflected(p,ray,ripple).toVar()
+      If(drain.y.greaterThan(GALLERY[0]-2).and(drain.y.lessThan(GALLERY[1]+2)),()=>{
+        glint.assign(gallerySpecular(glint,ray,drain.y,lateral,chart.xy,n))
+      })
+      lit.assign(mix(lit,glint.mul(occlusion),weight.mul(groove.mul(-.42).add(1))))
+    })
+    // The contact patch squeezes water into two diverging ripples.
+    // Keep the lug pitch anchored to the ground as the bike accelerates.
+    If(a.tyreTrail.z.greaterThan(.001),()=>{
+      const rear=p.xz.sub(a.bike.xy).add(vec2(a.bike.z,a.bike.w.negate()).mul(.718))
+      const along=dot(rear,vec2(a.tyreTrail.x.negate(),a.tyreTrail.y))
+      const side=abs(dot(rear,a.tyreTrail.yx))
+      const strength=smoothstep(-.075,.064,along).mul(smoothstep(1.37,3.8,along).oneMinus()).mul(a.tyreTrail.z)
+      const displaced=side.add(grain.sub(.5).mul(.046))
+      const lugs=sin(drain.y.mul(61.5).add(side.mul(36)).add(grain.mul(2.4)))
+      const print=smoothstep(.047,.095,displaced).oneMinus().mul(strength)
+        .mul(lugs.mul(.215).add(.53)).mul(damp.mul(.57).add(.4))
+      const ripple=abs(displaced.sub(.08).sub(along.mul(.203)))
+      const foam=smoothstep(.014,.093,ripple).oneMinus().mul(strength).mul(puddle).mul(grain.mul(.58).add(.38))
+      lit.assign(lit.mul(print.oneMinus()).add(vec3(.33,.51,.55).mul(foam)))
     })
     return vec4(a.aerial(lit,p),1)
   })()
@@ -194,7 +257,7 @@ function propMat(name,map,a){
   const pine=name==='bough',plants=name==='grass'||pine,cloth=name==='flag'
   const card=plants||cloth
   const m=model({alphaTest:pine?.356:plants?.29:card?.39:0})
-  const tile=map?(plants?texture(map,uv()).bias(-1.28):texture(map,uv())):vec4(1)
+  const tile=map?(plants?texture(map,uv()).bias(-.46):texture(map,uv())):vec4(1)
   const p=positionWorld
   const albedo=tile.rgb.mul(variation)
   m.colorNode=albedo
@@ -214,13 +277,19 @@ function propMat(name,map,a){
   // Translucent needles and fabric remain legible on backlit portions.
   m.emissiveNode=albedo.mul(scatter)
   m.outputNode=Fn(()=>{
-    const rgb=output.rgb.mul(a.cloudLight(p))
-    if(!pine)return vec4(a.aerial(rgb,p),output.a)
+    const rgb=output.rgb.mul(a.cloudLight(p).toVarying('vCanopyLight'))
+    if(!plants)return vec4(a.aerial(rgb,p),output.a)
     const forward=pow(saturate(dot(normalize(p.sub(a.eye)),a.sun)),4)
     const ex=attribute('bend','float')
     const scatter=smoothstep(.22,.91,ex).mul(smoothstep(.36,.86,tile.a).oneMinus().add(.42))
     const facing=dot(normalWorldGeometry,a.sun).abs()
-    const sunEdge=albedo.mul(vec3(1.56,1.37,.78)).mul(scatter.mul(facing.mul(.65).add(.39)).add(forward.mul(1.07)))
+    // Approximate light transmitted through thin blades and needle tips.
+    // Opacity is the thickness proxy, and the base of a branch stays dark.
+    const thin=saturate(tile.a.oneMinus().mul(1.67).add(.21)).mul(smoothstep(.07,.79,ex))
+    const back=dot(normalWorldGeometry,a.sun).negate().mul(.48).add(.52)
+    const warm=albedo.mul(vec3(1.76,1.27,.53)).mul(thin.mul(back).mul(forward.mul(1.4).add(.48)))
+    if(!pine)return vec4(a.aerial(rgb.add(warm),p),output.a)
+    const sunEdge=albedo.mul(vec3(1.56,1.37,.78)).mul(scatter.mul(facing.mul(.65).add(.39)).add(forward.mul(1.07))).add(warm)
     const needles=rgb.mul(vec3(.68,.82,1.02)).add(vec3(.002,.009,.014)).add(sunEdge)
     return vec4(a.aerial(needles,p),output.a)
   })()
@@ -264,7 +333,7 @@ function outcrop(tex,a){
   m.roughnessNode=clamp(grit.r.mul(.61).add(.609),.58,.95)
   m.normalNode=viewNormal(stone)
   const ambient=vec3(.009,.013,.024).mul(occlusion)
-  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p)).add(ambient),p),1))()
+  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vStoneLight')).add(ambient),p),1))()
   return m
 }
 function barkMaterial(tex,a){
@@ -275,7 +344,7 @@ function barkMaterial(tex,a){
   const p=positionWorld
   m.colorNode=tile.mul(variation).mul(vec3(.85,.89,.92))
   m.normalNode=viewNormal(normalize(n.add(bump.mul(.41))))
-  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p)),p),1))()
+  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vTrunkLight')),p),1))()
   return m
 }
 export function gpuMaterials(tex,a,reflections){
@@ -286,6 +355,40 @@ export function gpuMaterials(tex,a,reflections){
   const m={road:ground(tex,a,reflections,hill),massif:massif(tex,a,granite),slope,
     rock:outcrop(tex,a),bark:barkMaterial(tex,a)}
   for(const name of ['bough','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)
+  // These static meshes carry sun, sky, amber lamp pools and occlusion
+  // in linear vertex colour. Cloud attenuation varies on a much larger scale.
+  // The deck is a shadow receiver. Keep the plank texture in the same
+  // physical lighting path as the rider so the rubber and boots touch it.
+  const wood=m.timber=model()
+  const boards=texture(tex.timber,uv()).rgb
+  wood.colorNode=boards.mul(variation).mul(1.17)
+  wood.roughnessNode=clamp(boards.r.mul(.46).add(.53),.53,.92)
+  wood.outputNode=Fn(()=>{
+    const light=a.cloudLight(positionWorld).toVarying('vTimberCloud')
+    return vec4(a.aerial(output.rgb.mul(a.contact(positionWorld)).mul(light),positionWorld),1)
+  })()
+  for(const name of ['masonry','iron']){
+    const material=m[name]=model()
+    const map=name==='masonry'?tex.gneiss:tex.iron
+    material.fragmentNode=Fn(()=>{
+      const light=a.cloudLight(positionWorld).toVarying('vStructureCloud')
+      const sample=texture(map,uv()).rgb
+      const surface=sample.mul(variation)
+      const shaded=surface.mul(light.mul(.66).add(.34)).mul(name==='masonry'?1.32:1.19).toVar()
+      if(name==='iron'){
+        const view=normalize(positionWorld.sub(a.eye))
+        const r=reflect(view,normalWorldGeometry)
+        const grazing=pow(abs(dot(normalWorldGeometry,view)).oneMinus().clamp(),4)
+        const gloss=smoothstep(.35,.91,sample.r)
+        const inSky=smoothstep(-.25,.48,r.y)
+        const window=positionWorld.y.greaterThan(-185)
+        const glint=pow(saturate(dot(r,a.sun)),54).mul(.81)
+        const coat=vec3(.11,.18,.27).mul(inSky.mul(grazing.add(.047))).add(vec3(1,.66,.41).mul(glint))
+        shaded.addAssign(coat.mul(gloss).mul(select(window,float(1),float(.19))))
+      }
+      return vec4(a.aerial(shaded,positionWorld),1)
+    })()
+  }
   for(const name in m){
     m[name].name=name
     if(!['massif','slope'].includes(name))m[name].receivedShadowNode=Fn(([shadow])=>mix(float(1),shadow,a.receive(positionWorld)))

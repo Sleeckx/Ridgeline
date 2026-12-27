@@ -9,7 +9,7 @@ typedef struct {float x,y,z,u,v,r,g,b,lat,water;} Vertex;
 typedef struct {float x,y,z,u,v,r,g,b,lat,water; int clip;} Point;
 typedef struct {int w,h;u32* data;} Mip;
 typedef struct {int count,repeat,alpha,type;Mip level[14];} Material;
-static Material materials[18];
+static Material materials[24];
 static Mip mountain;
 static Point projected[28672];
 static float matrix[16];
@@ -20,6 +20,7 @@ static float focal,*Z;
 static int tileCols,tileRows;
 static float minDepth[48000];
 static u32 *rgba;
+static u32 generation;
 #define API __attribute__((visibility("default")))
 static inline float MAX(float a,float b){return a>b?a:b;}
 static inline float MIN(float a,float b){return a<b?a:b;}
@@ -37,6 +38,7 @@ API float* camera(void){return matrix;}
 static void resetRideLight(void);
 API void begin(int w,int h,u32* c,float* z,float f){
   W=w;H=h;rgba=c;Z=z;focal=f;
+  generation++;
   resetRideLight();
   tileCols=tileRows=0;localCloud=0;
   for(int i=0;i<w*h;i++)Z[i]=0.f;
@@ -138,7 +140,7 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
       float z=1.f/iz,u=tu*z,v=tv*z;
       Vec ray=screenRay(i-y*W,y),color;
       if(m->type==2){
-        color=dirtColor(level,lod,u,v,lat*z,water*z,red*z,green*z,blue*z,ray,z);
+        color=dirtColor(level,lod,u,v,lat*z,water*z,red*z,green*z,blue*z,ray,z,i-y*W,y);
       }else if(m->type==4){
         color=massifColor(level,u,v,ray,z,water*z);
       }else if(m->type==5){
@@ -154,7 +156,7 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
         }
         color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
       }else if(m->type==11){
-        color=lakeSurface(u,v,red*z,ray,z);
+        color=lakeSurface(u,v,red*z,green*z,blue*z,ray,z);
       }else if(m->type==12){
         color=spillColor(u,v,red*z,green*z,blue*z);
         if(color.x<0)continue;
@@ -165,6 +167,20 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
         u32 value=level.data?sample(level,u,v,m->repeat):0xffffffff;
         if(m->alpha&&(value>>24)<(m->type==6?96:m->type==3?74:102))continue;
         color=(Vec){(value&255)*red*z,((value>>8)&255)*green*z,((value>>16)&255)*blue*z};
+        if(m->type==6||m->type==3){
+          float tip=SAT(lat*z)*SAT(1.21f-.004f*(value>>24));
+          float warm=tip*(.4f+.97f*fifth(SAT(solar(ray))));
+          color.x*=1+warm;color.y*=1+.76f*warm;color.z*=1+.32f*warm;
+        }
+        if(m->type==14&&env[615]>0&&z<18.f){
+          float dx=env[17]+z*ray.x-env[608],dz=env[19]+z*ray.z-env[609];
+          float along=ABS(dx*env[610]-dz*env[611]),across=dx*env[611]+dz*env[610];
+          float contact=SAT(1-square((along-.718f)*3.43f)-square(across*5.85f));
+          float body=SAT(1-square(along*.72f)-square(across*1.54f));
+          float ao=1-env[612]*(body*.28f+contact*.435f);
+          float sun=projectedRide(dx,env[18]+z*ray.y-env[614]-.91f,dz);
+          color.x*=ao*(1-.59f*sun);color.y*=ao*(1-.47f*sun);color.z*=ao*(1-.32f*sun);
+        }
       }
       color=aerial(color,ray,z);
       if(m->type==4)color=veilPeak(color,ray,z);
@@ -205,7 +221,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   // Compute the inverse-transpose factors once per instance.
   float ix=0,iy=0,iz=0;
   float growths[3]={1,1,1};
-  if(model&&m->type!=10){
+  if(model&&m->type!=10&&m->type!=13){
     ix=1/(square(model[0])+square(model[2]));
     iy=1/model[5];
     iz=1/(square(model[8])+square(model[10]));
@@ -215,7 +231,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   }
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
-    if(model&&m->type==10){
+    if(model&&(m->type==10||m->type==13)){
       // Rigid bike parts need full pitch, yaw, roll and spinning axles.
       Vec p={a.x,a.y,a.z},n=normals[i];
       a.x=p.x*model[0]+p.y*model[4]+p.z*model[8]+model[12];
@@ -224,8 +240,16 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       n=(Vec){n.x*model[0]+n.y*model[4]+n.z*model[8],
               n.x*model[1]+n.y*model[5]+n.z*model[9],
               n.x*model[2]+n.y*model[6]+n.z*model[10]};
-      if(env[615]>0)rideVerts[i]=rideCoord(a.x-env[608],a.y-env[614]-.91f,a.z-env[609]);
-      float sun=MAX(0,solar(n))*env[613];
+      if(m->type==10&&env[615]>0)rideVerts[i]=rideCoord(a.x-env[608],a.y-env[614]-.91f,a.z-env[609]);
+      float light=m->type==13?localCloud:env[613];
+      float sun=MAX(0,solar(n))*light;
+      if(m->type==10&&a.v>1.5f){
+        float mud=env[624];
+        a.v-=2;a.u-=.57f*mud;
+        a.r=LERP(a.r,.28f+.24f*a.r,mud);
+        a.g=LERP(a.g,.17f+.24f*a.g,mud);
+        a.b=LERP(a.b,.09f+.24f*a.b,mud);
+      }
       float gloss=SAT(1-a.u*1.98f);
       float chrome=0,glint=0;
       if(gloss>0){
@@ -233,7 +257,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
         float vn=2*SAT(view.x*n.x+view.y*n.y+view.z*n.z);
         float h=SAT(.54f+(n.y*vn-view.y)*1.12f);
         float incidence=SAT(solar(n)*vn-solar(view));
-        glint=gloss*env[613]*square(square(eighth(incidence)));
+        glint=gloss*light*square(square(eighth(incidence)));
         chrome=h*gloss*(.142f+.68f*a.v);
       }
       a.r=a.r*(.62f+.78f*sun)+chrome*.65f+glint;
@@ -369,7 +393,43 @@ static inline int hidden(float x,float y,float z,float r,float h){
   for(int j=y0;j<y1;j++)for(int i=x0;i<x1;i++)if(minDepth[j*tileCols+i]<=near)return 0;
   return 1;
 }
-typedef struct {int first,count,start,total;float x,y,z,r,h;} Patch;
+typedef struct {int first,count,start,total;float x,y,z,rx,ry,rz;} Patch;
+// Terrain tiles can be very thin or cover a large arc on the outer ring.
+// Project their true box, including depth variation across each face.
+// A near-plane crossing must keep the patch instead of projecting it
+// through the camera. The depth test also handles partial screen tiles.
+static inline int hiddenPatch(Patch p,int type){
+  float x=p.x,y=p.y,z=p.z;
+  float d=-(matrix[2]*x+matrix[6]*y+matrix[10]*z+matrix[14]);
+  float delta=ABS(matrix[2])*p.rx+ABS(matrix[6])*p.ry+ABS(matrix[10])*p.rz;
+  if(d+delta<=NEAR)return 1;
+  float u=x*matrix[0]+y*matrix[4]+z*matrix[8]+matrix[12];
+  float v=x*matrix[1]+y*matrix[5]+z*matrix[9]+matrix[13];
+  float rx=ABS(matrix[0])*p.rx+ABS(matrix[4])*p.ry+ABS(matrix[8])*p.rz;
+  float ry=ABS(matrix[1])*p.rx+ABS(matrix[5])*p.ry+ABS(matrix[9])*p.rz;
+  if((ABS(u)-rx)*focal>W*.5f*(d+delta)||(ABS(v)-ry)*focal>H*.5f*(d+delta))return 1;
+  if(!tileCols||d-delta<=NEAR)return 0;
+  float left=W,top=H,right=0,bottom=0;
+  for(int i=0;i<8;i++){
+    float a=i&1?p.rx:-p.rx,b=i&2?p.ry:-p.ry,c=i&4?p.rz:-p.rz;
+    float f=focal/(d-matrix[2]*a-matrix[6]*b-matrix[10]*c);
+    float sx=W*.5f+f*(u+matrix[0]*a+matrix[4]*b+matrix[8]*c);
+    float sy=H*.5f-f*(v+matrix[1]*a+matrix[5]*b+matrix[9]*c);
+    left=MIN(left,sx);right=MAX(right,sx);
+    top=MIN(top,sy);bottom=MAX(bottom,sy);
+  }
+  int x0=(int)MAX(0,left-1),x1=ceiling(MIN(W,right+1));
+  int y0=(int)MAX(0,top-1),y1=ceiling(MIN(H,bottom+1));
+  if(y0>=y1||x0>=x1)return 1;
+  float near=1.001f/(d-delta);
+  if(near<(type==4?1.f/220.f:1.f/12.f)&&H<=4096){
+    if(y0>=lastUncovered)return 1;
+    int j=y0;
+    for(;j<y1;j++)if(spanEnd[j]>x0&&spanStart[j]<x1)break;
+    if(j==y1)return 1;
+  }
+  return covered(x0,y0,x1,y1,near);
+}
 API void terrain(Vertex *verts,u32 *index,Patch *patches,int count,int material){
   if(materials[material].type!=2){
     skySpans(materials[material].type==4?1.f/220.f:1.f/12.f);
@@ -377,7 +437,7 @@ API void terrain(Vertex *verts,u32 *index,Patch *patches,int count,int material)
   }
   for(int j=0;j<count;j++){
     Patch p=patches[j];
-    if(hidden(p.x,p.y,p.z,p.r,p.h))continue;
+    if(hiddenPatch(p,materials[material].type))continue;
     drawBatch(verts+p.first,p.count,index+p.start,p.total,material,0,0,gray(1));
   }
 }

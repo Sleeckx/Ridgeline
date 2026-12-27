@@ -13,5 +13,6 @@ import(new URL(script.dataset.game,document.baseURI).href).catch(error=>{
   const button=document.getElementById('start')
   button.textContent='Retry download'
   button.onclick=recovering
+  document.getElementById('tourBtn').onclick=recovering
   document.getElementById('settings').onclick=recovering
 })

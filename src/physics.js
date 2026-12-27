@@ -1,7 +1,7 @@
 import {steerFork} from './steering.js'
 import {relaxed,balance} from './balance.js'
 import {wetZone,sprayRunoff} from './basin.js'
-import {clamp,mix,smooth,damp,line,roadHeight,verge,LENGTH,GATES,sector,openRidge} from './course.js'
+import {clamp,mix,smooth,damp,line,roadHeight,verge,LENGTH,GATES,sector,openRidge,onSpan,underRoof} from './course.js'
 const {abs,sign,atan,sin,cos,max,min}=Math
 export const STEP=1/120
 const ratios=[0,425,305,235,194,163]
@@ -10,6 +10,11 @@ export function reset(){
   return {s:0,fork:0,spin:0,spinRate:0,rearSpin:0,rearRate:0,u:0,velocity:0,v:0,vy:0,y:roadHeight(r,0),pitch:atan(r.gr),roll:0,steer:0,heading:r.a,
     body:relaxed(),time:0,gear:1,rpm:1950,shift:0,throttle:0,brake:0,travel:0,sv:0,grounded:true,land:0,air:0,jump:0,mud:0,
     kick:0,rough:0,hopDelay:0,hopHeld:false,departure:null,resetTime:0,recoveries:0,resetAt:0,resetSpeed:0,guard:0,lastSafe:0,top:0,airtime:0,bestAir:0,splits:[],section:0,turn:0,shade:0,side:0,apex:0}
+}
+export function practiceAt(station){
+  const p=reset(),s=clamp(station,0,LENGTH-1),r=line(s)
+  return Object.assign(p,{practice:true,start:s,s,lastSafe:s,y:roadHeight(r,0),
+    pitch:atan(r.gr),heading:r.a,section:sector(s)})
 }
 // Only the near physical surface is sampled here. The distant ring and all
 // rendering detail are independent of these fixed steps.
@@ -134,6 +139,15 @@ function advance(p,dt,input){
   const target=steer-correction*(.68+.26*slip)*(1-control*.91)-restoring
   p.velocity=damp(p.velocity,clamp(target,-.76*p.v,.76*p.v),p.grounded?7.4-edge*1.35-1.6*p.mud:.54,dt)
   p.u+=p.velocity*dt
+  // The new barriers are solid. A glancing hit scrubs speed once and
+  // guides the rider down the deck. Other exposed shoulders stay launchable.
+  const limit=onSpan(p.s)?3.12:underRoof(p.s)?4.08:Infinity
+  if(abs(p.u)>limit){
+    const side=sign(p.u),hit=max(0,p.velocity*side)
+    p.u=limit*side
+    p.velocity=-.24*hit*side
+    if(hit>1.7){p.v*=1-min(.15,hit*.017);p.kick=.15}
+  }
   if(off<.84&&p.grounded)p.lastSafe=p.s
   p.kick=max(0,p.kick-dt*3)
   // The left shoulder drops away on the open ridge. Nothing clamps lateral

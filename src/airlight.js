@@ -45,10 +45,34 @@ export function airLight(scene,a,stage){
       rgb.mulAssign(edge.mul(.55).add(.45))
       const glint=q.sub(vec2(-.26,.41))
       rgb.addAssign(smoothstep(0,.18,dot(glint,glint)).oneMinus().mul(1.69))
-    }).Else(()=>{
+    }).ElseIf(kind.lessThan(4.5),()=>{
       const k=texture(a.weather,vec2(q.x.mul(.031).add(seed),q.y.mul(.42).add(a.time.mul(.012)))).level(0)
       const glimmer=saturate(k.r.mul(1.35).add(k.g.mul(.4)).sub(.22))
       opacity.mulAssign(t.mul(t).mul(glimmer))
+    }).ElseIf(kind.lessThan(5.5),()=>{
+      const vein=q.y.add(q.x.mul(q.x).mul(.21)).sub(.12)
+      const rim=abs(vein).add(abs(q.x).mul(.75))
+      opacity.mulAssign(smoothstep(.72,.93,rim).oneMinus())
+      rgb.mulAssign(smoothstep(-.07,.08,vein).mul(.61).add(.68)
+        .add(smoothstep(0,.091,abs(vein)).oneMinus().mul(.36)))
+    }).ElseIf(kind.lessThan(6.5),()=>{
+      // Irregular clods with a wet facet and a broken, darker underside.
+      const grain=texture(a.weather,q.mul(.021).add(vec2(seed,seed.mul(6.7)))).level(0).r.sub(.5)
+      const edge=r2.add(abs(q.x.mul(.73).add(q.y).sub(seed.mul(.3))).mul(.39)).add(grain.mul(.91))
+      opacity.mulAssign(smoothstep(.72,.89,edge).oneMinus())
+      const lit=smoothstep(-.14,.28,q.y.sub(q.x.mul(.67)).add(grain.mul(1.64)))
+      rgb.mulAssign(lit.mul(1.26).add(.34).add(grain.mul(.61)))
+      const fleck=smoothstep(.49,.77,edge).mul(lit).mul(smoothstep(.07,.22,grain))
+      rgb.addAssign(vec3(.29,.215,.142).mul(fleck))
+    }).Else(()=>{
+      // Transparent centre, a dark upper rim and a concentrated image
+      // of the sky at the lower edge. No scene colour copy is needed.
+      const v=q.sub(vec2(-.37,.46))
+      const gleam=smoothstep(.002,.065,dot(v,v)).oneMinus()
+      const rim=smoothstep(.36,.79,r2)
+      const bright=smoothstep(.14,.73,q.y.negate().add(q.x.mul(.28)))
+      rgb.assign(rgb.mul(bright.mul(1.79).add(.057)).add(gleam.mul(2.42)))
+      opacity.mulAssign(saturate(rim.mul(.54).add(.045).add(gleam)).mul(smoothstep(.73,1,r2).oneMinus()))
     })
     return vec4(rgb,opacity)
   })()

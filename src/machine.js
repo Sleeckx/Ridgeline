@@ -79,7 +79,10 @@ export function machineSurface(a,portable){
   const mat=new T.MeshPhysicalNodeMaterial()
   mat.name='machine'
   const color=attribute('color','vec3')
-  mat.colorNode=color;mat.roughnessNode=uv().x;mat.metalnessNode=uv().y
+  const tread=smoothstep(1.1,1.9,uv().y),mud=tread.mul(a.tyreTrail.w)
+  mat.colorNode=mix(color,color.mul(.35).add(vec3(.079,.029,.008)),mud)
+  mat.roughnessNode=uv().x.sub(mud.mul(.57))
+  mat.metalnessNode=uv().y.sub(tread.mul(2))
   // Only painted plastics and lacquer receive the thin secondary highlight.
   // The uncoated visor, metals, tyres and jersey retain their own BRDF.
   const painted=smoothstep(.35,.52,uv().x).oneMinus().mul(smoothstep(.23,.5,uv().y).oneMinus())

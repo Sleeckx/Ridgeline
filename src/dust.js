@@ -1,18 +1,50 @@
-import {line,verge,smooth,mix,clamp,random} from './course.js'
+import {line,verge,smooth,mix,clamp,random,onSpan,underRoof,GALLERY,SPAN} from './course.js'
 import {drainage,surfaceAt} from './water.js'
 import {cascades,wetZone} from './basin.js'
+import {falls,isFreshet} from './wildwater.js'
+import {anchor,lantern} from './structures.js'
+import {bay} from './gallery-light.js'
 import {SUN} from './alps.js'
 
 const {sin,cos,min,max,abs,atan2,floor,hypot}=Math
 export const DUST_LIMIT=384,STRIDE=12
-export const HAZE=0,MOTE=1,EARTH=2,DROP=3,BEAM=4
-const ALIVE=144
+export const HAZE=0,MOTE=1,EARTH=2,DROP=3,BEAM=4,LEAF=5,MUD=6,BEAD=7
+const waterSources=[...cascades,...falls]
+const bays=Array.from({length:(GALLERY[1]-GALLERY[0])/bay},(_,i)=>{
+  const s=GALLERY[0]+bay*(i+.5)
+  return {s,light:lantern(s),window:anchor(s,-1.47,2.14),beam:anchor(s,1.1,1.18)}
+})
+const ALIVE=212
 const sortDepth=(a,b)=>b.depth-a.depth
 // Optical effects have their own clock and pool. The fixed-step bike does
 // not read any particle state, including the read-only moisture survey.
 export function tireMoisture(s,u){
   const r=line(s)
   return surfaceAt(u/r.w,drainage(r)[u<0?0:1],.5,s)
+}
+// Tread velocity at the contact patch. A spinning driven wheel tears
+// clumps free, whereas a skidding, locked tyre pushes material sideways.
+export function roostProfile(p,wet){
+  const speed=p.v,rim=(p.rearRate||0)*.334
+  const slip=clamp((rim-speed)/max(3,speed),-.42,.32)
+  const force=clamp(.19*p.throttle+2.35*max(0,slip)+.38*p.brake+.31*p.rough+
+    .27*abs(p.steer)+.39*abs(p.velocity)/max(4,speed)+.65*p.land)
+  const eject=p.grounded&&!p.departure&&!p.resetTime&&!onSpan(p.s)&&!p.tour
+  const pace=eject?smooth(.8,8.5,speed)*clamp((speed+.8*rim)/65,.16,1.19):0
+  const water=wet.puddle
+  const clay=clamp(max(wet.clay,wet.damp*.42,p.mud*.86))*(1-water*.73)
+  const lift=pace*(4.15+6.46*force+2.96*water)
+  return {pace,force,clay,water,lift,
+    count:pace*(50+79*force+clay*492+water*518),
+    spread:pace*(3.46+3.66*water+3.43*force+1.8*p.brake)}
+}
+// A short fresh print follows the rear contact patch, including lateral
+// slip, then blends back into the existing ruts. Only dirt accepts a print.
+export function tyreTrail(p,r,visible){
+  const across=clamp(p.velocity/max(3,p.v),-.82,.82)
+  const heading=r.a+Math.asin(across)-r.k*1.72
+  const ground=visible&&p.grounded&&!p.departure&&!p.resetTime&&!onSpan(p.s)
+  return [sin(heading),cos(heading),ground?smooth(1,5,p.v):0,p.mud]
 }
 
 export function createDust(groundLight){
@@ -21,12 +53,12 @@ export function createDust(groundLight){
   const buffer=new Float32Array(DUST_LIMIT*STRIDE)
   const descriptors=Array.from({length:DUST_LIMIT},()=>({}))
   const visible=[]
-  let head=0,last=-1,previous=0,priorImpact=0,rate=0,cloudRate=0
+  let head=0,last=-1,previous=0,priorImpact=0,rate=0,cloudRate=0,rearRate=0
   let view,zoom,aspect,level,clock,stamp
   const scene={buffer,count:0,update}
   const jitter=()=>rand()*2-1
-  const stats={dust:0,drift:0,dirt:0,spray:0,shafts:0}
-  const keys=['dust','drift','dirt','spray','shafts']
+  const stats={dust:0,drift:0,dirt:0,spray:0,shafts:0,leaves:0,mud:0,visor:0}
+  const keys=Object.keys(stats)
 
   function add(x,y,z,rx,ry,angle,alpha,kind,r,g,b,seed,far=51){
     if(alpha<.001||visible.length>=DUST_LIMIT)return
@@ -37,7 +69,14 @@ export function createDust(groundLight){
     if(abs(x*view[0]+y*view[4]+z*view[8]+view[12])>d*aspect+pad||
        abs(x*view[1]+y*view[5]+z*view[9]+view[13])>d+pad)return
     // Fade before the lens. A stray fleck never fills the rider's screen.
-    alpha*=smooth(.31,kind===HAZE?2.45:kind===BEAM?8:1.04,depth)
+    if(kind!==BEAD)alpha*=smooth(.31,kind===HAZE?2.45:kind===BEAM?8:1.04,depth)
+    if(kind===HAZE||kind===BEAM){
+      // Bound overdraw in the overlapping plumes, especially when the
+      // camera is sitting inside the spray. Preserve each ellipse's aspect.
+      const k=min(1,d*Math.sqrt(aspect*(kind===BEAM?.54:level<.55?.115:.27)/max(.001,rx*ry)))
+      rx*=k;ry*=k
+      alpha*=smooth(.2,.8,k)
+    }
     if(alpha<.001)return
     const t=descriptors[visible.length]
     t.x=x;t.y=y;t.z=z;t.depth=depth;t.rx=rx;t.ry=ry;t.angle=angle
@@ -50,7 +89,8 @@ export function createDust(groundLight){
   function airCell(id){
     if(cells.has(id))return cells.get(id)
     const rng=random(Math.imul(0x9e3779b9,id+1139)),items=[]
-    const f=line(id*4+2).f*(1-wetZone(id*4+2))
+    const station=id*4+2
+    const f=onSpan(station)?.035:line(station).f*(1-wetZone(station))
     const count=Math.floor(3+f*21)
     for(let i=0;i<count;i++){
       const s=id*4+4*rng(),u=(rng()*2-1)*5.35,r=line(s)
@@ -59,7 +99,7 @@ export function createDust(groundLight){
       const sun=groundLight(s+height*SUN[2]/SUN[1],u-height*SUN[0]/SUN[1])
       items.push({x,y,z,seed:rng(),sun,phase:rng()*6.28,size:.009+.029*rng()**2})
     }
-    if(f>.15){
+    if(f>.15&&!underRoof(station)){
       const s=id*4+rng()*4,r=line(s),u=(rng()*2-1)*3.5
       const x=r.x+u*r.c,z=r.z+u*r.n,y=verge(r,u)
       const sun=groundLight(s,u)
@@ -67,6 +107,13 @@ export function createDust(groundLight){
       if(sun>.47&&rng()>.19){
         const span=5.1+rng()*4.25
         items.push({beam:true,x:x+SUN[0]*span,y:y+SUN[1]*span,z:z+SUN[2]*span,sun,seed:rng(),span})
+      }
+    }
+    if(station>1792&&station<2344){
+      for(let j=0;j<4;j++){
+        const s=id*4+rng()*4,r=line(s),u=rng()*10-5.8
+        items.push({leaf:true,x:r.x+r.c*u,y:r.h+.29,z:r.z+r.n*u,
+          seed:rng(),sun:groundLight(s,u),phase:rng()*6.28,size:.055+rng()*.062})
       }
     }
     cells.set(id,items)
@@ -84,6 +131,16 @@ export function createDust(groundLight){
       if(!band)continue
       for(const q of airCell(id)){
         const {x,y,z,seed,sun,size}=q
+        if(q.leaf){
+          if(seed>level||steady)continue
+          const t=q.phase+clock*(.96+seed),flight=(t*.081)%1
+          const flash=sin(3.21*t),h=size*(.18+.51*abs(flash))
+          const l=(.42+.58*sun)*(.9+.49*flash)
+          const weight=smooth(.03,.24,flight)*(1-smooth(.86,1,flight))
+          add(x+sin(t)*1.47,y+4.57*(1-flight)+.17*cos(t*4),z+.53*sin(t*1.72),
+            size,h,t*.67+.57*cos(2*t),band*weight*.96,LEAF,1.03*l,(.13+.42*seed)*l,.017,seed,35)
+          continue
+        }
         if(q.beam){
           if(level<.5||f<.1)continue
           const a=f*band*.14*sun*(.86+.14*sin(clock*.63+seed*8))
@@ -106,6 +163,25 @@ export function createDust(groundLight){
     }
   }
 
+  function shafts(s){
+    if(s<GALLERY[0]-79||s>GALLERY[1]+24)return
+    const dx=SUN[0]*view[0]+SUN[1]*view[4]+SUN[2]*view[8]
+    const dy=SUN[0]*view[1]+SUN[1]*view[5]+SUN[2]*view[9]
+    const theta=atan2(dy,dx),span=hypot(dx,dy)
+    for(const q of bays){
+      const gap=abs(s-q.s)
+      if(gap>78)continue
+      const [x,y,z]=q.light,f=1-smooth(56,78,gap)
+      const k=.94+.06*sin(clock*1.7+q.s)
+      // Depth-tested halation centres sit just inside each brass cage.
+      add(x-.22,y,z,.94,1.02,0,.24*f*k,MOTE,2.41,.63,.084,.51,81)
+      add(x-.22,y,z,.42,.49,0,.68*f,MOTE,4.38,1.93,.36,.19,81)
+      if(gap>43)continue
+      const ray=(1-smooth(29,43,gap))*span
+      add(...q.window,5.75*span,.85,theta,.185*ray,BEAM,1.31,.86,.51,q.s*.033)
+      if(level>.51)add(...q.beam,4.17*span,.25,theta,.128*ray,BEAM,1.79,1.16,.65,q.s*.105)
+    }
+  }
   // Analytic jets and mist from both shelves of each cascade. Their motion
   // uses absolute age. Nothing needs to spawn when the rider rounds a bend.
   const spraySeed=random(0x171259)
@@ -113,67 +189,113 @@ export function createDust(groundLight){
     seed:spraySeed(),across:spraySeed()*2-1,spin:spraySeed()*6.28,cycle:spraySeed(),radius:spraySeed()
   }))
   function spray(p){
-    if(p.s<1080||p.s>1438)return
-    for(const f of cascades){
-      const sheet=f===cascades[0],scale=f.width/4.15
-      const fade=smooth(f.s-221,f.s-145,p.s)*(1-smooth(f.s+22,f.s+49,p.s))
+    if(p.s<382||p.s>2327)return
+    for(const f of waterSources){
+      const sheet=f===cascades[0]||isFreshet(f),scale=f.width/4.15
+      const fade=p.tour?1-smooth(101,177,abs(p.s-f.s))
+        :smooth(f.s-207,f.s-129,p.s)*(1-smooth(f.s+22,f.s+54,p.s))
       if(fade<.001)continue
-      const cost=level<.55?2:1
-      for(let j=0;j<(sheet?112:64);j+=cost){
+      const cost=level<.55?3:abs(p.s-f.s)>72?2:1
+      for(let j=0;j<(sheet?112:53);j+=cost){
         const {cycle,across,spin,seed,radius}=plume[j]
         const shelf=j%5===1,drop=j>69
         let u=cycle+clock*(.35+.49*seed)*(drop?1.64:1)
         u-=floor(u)
-        const width=shelf?2.54:4.22
+        const width=shelf?2.54:3.47
         const lift=drop?u*(1-u)*7.5:u*(2.2+radius*2.7)
         const slide=f.reach*(shelf?.435:1)+u*(drop?3.14:3.85+1.9*seed)+.48*cos(spin+u*5)
         const offset=across*(width+2.06*u)+.73*sin(5*u+spin)
         const x=f.x+f.nx*slide+scale*f.nz*offset
         const z=f.z+f.nz*slide-scale*f.nx*offset
         const y=f.y-f.h*(shelf?.376:1)+lift*scale+.04
-        const extent=drop?.016+.035*radius:(shelf?.73:1.04)*(.83+1.96*u+.86*radius)*scale
-        const strength=smooth(0,.14,u)*(1-smooth(.34,1,u))*fade*(cost===1?1:1.43)
-        const alpha=drop?.66:shelf?.20:.32
+        const extent=drop?.016+.035*radius:(shelf?.73:1.04)*(.83+1.96*u+.86*radius)*min(1.69,scale)
+        const strength=smooth(0,.14,u)*(1-smooth(.34,1,u))*fade*(cost===1?1:cost===2?1.43:2.17)
+        const alpha=drop?.66:shelf?.133:sheet?.174:.213
         add(x,y,z,extent*1.21,extent*(drop?2.11:1),spin+.72*u,strength*alpha,drop?DROP:HAZE,.71,.88,1.02,seed,246)
       }
     }
   }
 
-  function throwFrom(p,s,u,front,kind,wet,force,age){
+  function throwFrom(p,s,u,front,kind,wet,force,age,roost){
     const r=line(s)
     const q=particles[head]
     head=(head+1)%particles.length
-    const side=rand()<.5?-1:1,cloud=kind===HAZE,water=kind===DROP
-    const spread=side*(.05+rand()*.093)
+    const side=rand()<.5?-1:1,cloud=kind===HAZE,water=kind===DROP,mud=kind===MUD
+    const spread=side*(.025+rand()*(roost?.055:.093))
     const heading=p.heading+(front?p.fork:0)
     const x=r.x+r.c*u,y=verge(r,u),z=r.z+r.n*u
     const v=p.v
     // The rear tread ejects loose material backwards. The leading edge
     // throws occasional faster specks forward and out, past the fender.
-    const forward=front?v*(.92+rand()*.45)+1.4:cloud?v*.28:-rand()*(1.24+.19*v)
-    const lateral=side*(.44+rand()*(water?5.8:cloud?1.66:3.64))-.98*p.steer
+    const forward=roost?v*(.46-rand()*(.39+.32*force)):front?v*(.92+rand()*.45)+1.4:cloud?v*.28:-rand()*(1.24+.19*v)
+    const lateral=roost?side*(.38+rand()*roost.spread)-.27*p.velocity-.57*p.steer:
+      side*(.44+rand()*(water?5.8:cloud?1.66:3.64))-.98*p.steer
     q.s=s;q.u=u+spread
     q.x=x+spread*r.c;q.y=y+(front?.17:.064);q.z=z+spread*r.n
     q.vx=sin(heading)*forward+cos(heading)*lateral
     q.vz=-cos(heading)*forward+sin(heading)*lateral
-    q.vy=cloud?.69+1.26*rand():(front?3.29:1.23)+rand()*(1.4+3.62*force)+r.gr*forward
+    q.vy=roost?.89+roost.lift*(.6+1.11*rand())+r.gr*forward:
+      cloud?.69+1.26*rand():(front?3.29:1.23)+rand()*(1.4+3.62*force)+r.gr*forward
     q.kind=kind;q.start=stamp-age;q.seed=rand()
-    q.duration=cloud?.68+.52*rand():.37+.52*rand()
+    q.duration=roost?.28+.26*rand():cloud?.68+.52*rand():.37+.52*rand()
     q.end=q.start+q.duration
-    q.size=cloud?.19+.218*rand():water?.005+.014*rand():.008+.026*rand()**1.77
+    q.size=mud?.006+.036*rand()**2.21:cloud?.19+.218*rand():water?.005+(roost?.017:.014)*rand():.008+.026*rand()**1.77
+    if(mud)q.vy*=1.43-15.5*q.size
     q.spin=jitter()*18
     q.angle=rand()*6.28
     q.alpha=cloud?(.33+.4*force)*(1-wet.wetness)*(.68+.32*rand()):water?.72:.98
     const light=groundLight(s,u),shade=(.4+.6*light)*(.77+.47*rand())
-    if(water){q.r=.43*shade;q.g=.57*shade;q.b=.72*shade}
+    if(mud){
+      const tone=(.46+rand()*.82)*shade*(1-wet.wetness*.48)
+      q.r=.235*tone;q.g=.083*tone;q.b=.028*tone
+    }else if(water){q.r=.43*shade;q.g=.57*shade;q.b=.72*shade}
     else if(cloud){q.r=.52*shade;q.g=.262*shade;q.b=.113*shade}
     else{
       const tone=(1-.63*wet.wetness)*shade*(.31+rand())
       q.r=.123*tone;q.g=.056*tone;q.b=.024*tone
     }
   }
-  function emit(p,dt,steady){
-    if(!p.grounded||p.departure||p.resetTime||p.v<1.6)return
+  // A few droplets stick to the edges of the visor as the front tyre
+  // parts the water. Use a separate random stream to leave roost unchanged.
+  const splashRand=random(157621)
+  const beads=Array.from({length:14},()=>({end:-1}))
+  let lastCatch=-1,dropHead=0
+  function wetVisor(p,front,step){
+    if(p.v<12||stamp-lastCatch<.19)return
+    let pool=front.puddle
+    // Sample along the path as well, so a short stream isn't missed at
+    // low frame rates and high speed.
+    if(pool<.32&&step>.66&&wetZone(p.s))pool=tireMoisture(p.s+.72-step*.5,p.u).puddle
+    if(pool<.32)return
+    lastCatch=stamp
+    const strength=smooth(12,34,p.v)*pool
+    for(let i=0;i<Math.round(strength*10*level);i++){
+      const b=beads[dropHead]
+      dropHead=(dropHead+1)%beads.length
+      b.seed=splashRand()
+      b.x=(splashRand()<.5?-1:1)*(.51+.45*splashRand())
+      b.y=-.55+.97*splashRand()
+      b.radius=.006+.015*splashRand()**2
+      b.start=stamp+.035+splashRand()*.085
+      b.life=.4+.54*splashRand()
+      b.end=b.start+b.life
+    }
+  }
+  function visor(camera,p){
+    const m=camera.matrixWorld.elements,d=.36*zoom
+    for(const b of beads){
+      if(b.end<=stamp||stamp<b.start)continue
+      const t=(stamp-b.start)/b.life,lift=t*t*(.051+.16*b.seed)*clamp(p.v/31)
+      const dx=b.x*(1+lift)*aspect*d,dy=(b.y+lift*.48-t*t*b.radius*4)*d
+      const x=m[12]+dx*m[0]+dy*m[4]-.36*m[8],y=m[13]+dx*m[1]+dy*m[5]-.36*m[9]
+      const z=m[14]+dx*m[2]+dy*m[6]-.36*m[10]
+      const r=b.radius*d*(1-.38*t)
+      const opacity=.73*smooth(0,.045,t)*(1-smooth(.39,1,t))
+      add(x,y,z,r,r*(1.12+.32*t),-.23*b.x,opacity,BEAD,.43,.58,.72,b.seed,1)
+    }
+  }
+  function emit(p,dt,steady,helmet){
+    if(!p.grounded||p.departure||p.resetTime||p.v<1.6||onSpan(p.s)||p.tour)return
     const step=p.s-previous
     const strength=clamp(.15*p.throttle+.32*abs(p.roll)+.45*abs(p.steer)+.38*p.brake+.35*p.rough+p.land*.86)
     const kick=p.land>priorImpact+.088
@@ -182,6 +304,34 @@ export function createDust(groundLight){
     const front=tireMoisture(p.s+.72,p.u)
     const rear=tireMoisture(p.s-.72,p.u)
     const splash=max(front.puddle,rear.puddle)
+    if(!steady&&helmet)wetVisor(p,front,step)
+    if(p.chase){
+      const trail=roostProfile(p,rear)
+      rearRate+=(steady?.36:1)*level*(dt*trail.count+(kick?21*p.land:0))
+      const count=min(72,floor(rearRate))
+      rearRate-=floor(rearRate)
+      const gap=p.heading-line(p.s).a
+      // Distribute births across the path travelled since the last
+      // completed frame so a slower phone still draws a continuous fan.
+      for(let i=0;i<count;i++){
+        const t=(i+rand())/count,s=p.s-step*t-.78*cos(gap),u=p.u-p.velocity*dt*t-.78*sin(gap)
+        if(onSpan(s))continue
+        const wet=tireMoisture(s,u),r=rand()
+        const clay=max(wet.clay,.42*wet.damp,p.mud*.86)
+        const kind=r<.82*wet.puddle?DROP:r<.82*wet.puddle+clay?MUD:EARTH
+        throwFrom(p,s,u,false,kind,wet,trail.force,dt*t,trail)
+        if(i%4===0&&wet.wetness>.38){
+          // A short-lived veil of fine slurry under the ballistic clods.
+          const fine=particles[head]
+          throwFrom(p,s,u,false,HAZE,wet,trail.force,dt*t,trail)
+          fine.size=.12+.21*rand()
+          fine.duration=.21;fine.end=fine.start+fine.duration
+          fine.vy*=.57
+          fine.alpha=.56*wet.wetness
+          fine.r=.17+.27*wet.puddle;fine.g=.08+.46*wet.puddle;fine.b=.041+.66*wet.puddle
+        }
+      }
+    }
     rate+=budget*((45+strength*97+splash*131)*dt+(kick?19*p.land:0))
     cloudRate+=budget*(1-rear.wetness)*((27+strength*24)*dt+(kick?4*p.land:0))
     const n=min(58,floor(rate)),m=min(14,floor(cloudRate))
@@ -189,6 +339,7 @@ export function createDust(groundLight){
     for(let i=0;i<n+m;i++){
       const t=rand(),f=i<n&&rand()<(front.puddle>.3?.69:.29)
       const s=p.s-step*t+(f?.72:-.72),u=p.u-p.velocity*dt*t
+      if(onSpan(s)||p.chase&&!f&&i<n)continue
       const moisture=tireMoisture(s,u)
       const mist=wetZone(s)*moisture.wetness
       const kind=i>=n?(mist>.25?DROP:HAZE):rand()<moisture.puddle*.95+mist*.22?DROP:EARTH
@@ -200,19 +351,25 @@ export function createDust(groundLight){
     for(const name of keys)stats[name]=0
     view=camera.matrixWorldInverse.elements
     zoom=1/camera.projectionMatrix.elements[5];aspect=camera.aspect
-    level=frame.quality==='Speed'?.48:frame.quality==='High'?1:.86
+    level=frame.quality==='Speed'?.48:frame.quality==='High'?1:.86-.37*(frame.pressure||0)
     clock=steady?0:frame.time
     stamp=p.time+(p.coast?.age||0)
     let dt=stamp-last
-    if(home||last<0||dt<0||dt>.51||previous-p.s>1||p.resetTime){
+    if(home||p.tour||last<0||dt<0||dt>.51||previous-p.s>1||p.resetTime){
       for(const q of particles)q.end=-1
-      dt=0;previous=p.s;rate=cloudRate=0;priorImpact=p.land
+      for(const b of beads)b.end=-1
+      lastCatch=-1
+      dt=0;previous=p.s;rate=cloudRate=rearRate=0;priorImpact=p.land
     }
     if(!home){
-      if(dt>0)emit(p,dt,steady)
+      const helmet=frame.cameraView==='helmet'&&!p.chase&&!p.tour&&!p.coast
+      if(dt>0)emit(p,dt,steady,helmet)
+      if(helmet&&!steady)visor(camera,p)
       if(!p.departure&&!p.resetTime){
         const soaked=wetZone(p.s)
-        drifting(p,frame.forest*(1-soaked),frame.wind,steady)
+        const deck=smooth(SPAN[0]-22,SPAN[0],p.s)*(1-smooth(SPAN[1]-9,SPAN[1],p.s))
+        drifting(p,frame.forest*(1-soaked)*(1-deck),frame.wind,steady)
+        shafts(p.s)
         spray(p)
       }
       for(const q of particles){
@@ -220,7 +377,7 @@ export function createDust(groundLight){
         const {kind,size,seed}=q
         const cloud=kind===HAZE,drop=kind===DROP
         const age=stamp-q.start,t=age/q.duration
-        const k=age/(1+age*(cloud?2.2:drop?1.9:.97))
+        const k=age/(1+age*(cloud?2.2:drop?1.9:kind===MUD?.52:.97))
         const x=q.x+q.vx*k+(cloud?age*frame.wind[0]*.78:0)
         const y=q.y+age*(q.vy-(cloud?0:4.905*age))
         const z=q.z+q.vz*k+(cloud?age*frame.wind[1]*.83:0)

@@ -3,9 +3,16 @@ import {Fn,uniform,float,vec2,vec3,vec4,dot,max,mix,smoothstep,atan,texture,clam
 import {CENTER_X,CENTER_Z,SIZE} from './alps.js'
 import {WATER_TINT} from './climate.js'
 import {LAKE_Y} from './basin.js'
+import {GORGE_Y} from './wildwater.js'
 
-// Low-cost angular occlusion from the actual mesh for both backends. On WebGPU
-// High only, a second view resolves the reflected faces, trees and cloud banks.
+export function mirrorPlane(snap){
+  if(!(snap.quality==='High'||snap.cameraView==='tour'&&snap.quality==='Auto'&&snap.pressure<.4))return
+  if(snap.basinVisible&&snap.station>1160&&snap.station<1396&&snap.eye[1]>LAKE_Y+.2)return LAKE_Y
+  if(snap.whitewater&&snap.station>491&&snap.station<668&&snap.eye[1]>GORGE_Y+.2&&
+      (snap.eye[1]<GORGE_Y+22||snap.cameraView==='tour'))return GORGE_Y
+}
+// Screen-independent ridge and cloud reflections cover the ruts on both
+// backends. Only a visible, flat expanse can also request a second camera.
 export function createReflections(renderer,scene,camera,atmosphere,massif){
   const w=192,data=new Uint8Array(w*4)
   const silhouette=new T.DataTexture(data,w,1,T.RGBAFormat)
@@ -18,8 +25,8 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
   const glint=uniform(new T.Vector3(...WATER_TINT))
   const forward=new T.Vector3(),up=new T.Vector3()
   const plane=new T.Plane(),clip=new T.Vector4(),q=new T.Vector4()
-  let lastStation=-100,frame=0,lastPlane=-1e4
-  const planeType=uniform(0)
+  let lastStation=-100,frame=0,lastPlane
+  const mirrorY=uniform(0),lastRotation=new T.Quaternion(),lastEye=new T.Vector3()
   const reflected=Fn(([p,ray,ripple,tarn])=>{
     const angle=atan(ray.x,ray.z.negate()).div(2*Math.PI).add(.5/w)
     const profile=texture(silhouette,vec2(angle,.5)).level(0)
@@ -40,13 +47,13 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     const snow=smoothstep(770,1320,samplePos.y).mul(aspect)
     const face=mix(vec3(.021,.042,.093),vec3(.19,.39,.69),snow).add(vec3(.48,.31,.16).mul(direct).mul(snow.mul(1.46).add(.53)))
     const rock=atmosphere.aerial(face,samplePos)
-    const sky=mix(rock,tarn?atmosphere.skyRadiance(ray):atmosphere.sky(ray),crest)
-    if(!allowed)return sky.mul(glint)
+    const sky=mix(rock,atmosphere.reflectedSky(ray),crest)
+    if(!allowed||!tarn)return sky.mul(glint)
     const q=transform.mul(vec4(p,1))
     const coord=q.xy.div(max(.01,q.w)).mul(vec2(.5,-.5)).add(.5).add(ripple.mul(.61))
     const view=texture(target.texture,coord).level(0).rgb
     const edge=saturate(vec2(.5).sub(coord.sub(.5).abs()).mul(18))
-    const weight=tarn?planeType:planeType.oneMinus()
+    const weight=smoothstep(.085,.42,p.y.sub(mirrorY).abs()).oneMinus()
     return mix(sky,view,gain.mul(weight).mul(edge.x).mul(edge.y)).mul(glint)
   })
   function update(snap,width,height){
@@ -61,17 +68,18 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
       silhouette.needsUpdate=true
       lastStation=snap.station
     }
-    const tarn=snap.station>1160&&snap.station<1374&&snap.eye[1]>LAKE_Y+.2
-    const show=allowed&&snap.quality==='High'&&(tarn||snap.puddleAmount>.16&&snap.puddleRange<16&&snap.eye[1]>snap.puddleY+.12)
-    planeType.value=tarn?1:0
-    gain.value=show?(tarn?1:Math.min(1,snap.puddleAmount*1.6)):0
-    if(!show)return false
-    const y=tarn?LAKE_Y:snap.puddleY
+    const y=allowed?mirrorPlane(snap):undefined
+    if(y===undefined){gain.value=0;lastPlane=undefined;return false}
+    mirrorY.value=y
+    gain.value=1
+    const scale=Math.min(.46,512/Math.max(width,height))
+    const tw=Math.ceil(width*scale),th=Math.ceil(height*scale)
     // Reproject with the previous view between captures. No feedback loop:
     // reflective soil and cockpit only live on the main camera's layer.
-    if(++frame%2===0&&Math.abs(lastPlane-y)<.37&&target.width===Math.ceil(width*.5)&&target.height===Math.ceil(height*.5))return false
-    lastPlane=y
-    target.setSize(Math.ceil(width*.5),Math.ceil(height*.5))
+    if(++frame<3&&lastPlane===y&&target.width===tw&&target.height===th&&
+       lastEye.distanceToSquared(camera.position)<9&&Math.abs(lastRotation.dot(camera.quaternion))>.997)return false
+    frame=0
+    target.setSize(tw,th)
     mirror.layers.set(1)
     mirror.fov=camera.fov;mirror.aspect=camera.aspect
     mirror.near=camera.near;mirror.far=camera.far
@@ -88,7 +96,7 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     clip.set(plane.normal.x,plane.normal.y,plane.normal.z,plane.constant)
     q.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(mirror.projectionMatrixInverse)
     const denom=clip.dot(q)
-    if(denom<=.00001){gain.value=0;return false}
+    if(denom<=.00001){gain.value=0;lastPlane=undefined;return false}
     clip.multiplyScalar(1/denom)
     const projection=mirror.projectionMatrix.elements
     projection[2]=clip.x;projection[6]=clip.y;projection[10]=clip.z;projection[14]=clip.w
@@ -97,6 +105,7 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     const previous=renderer.getRenderTarget()
     try{renderer.setRenderTarget(target);renderer.render(scene,mirror)}
     finally{renderer.setRenderTarget(previous)}
+    lastEye.copy(camera.position);lastRotation.copy(camera.quaternion);lastPlane=y
     return true
   }
   return {reflected,update,get target(){return gain.value?target:null}}

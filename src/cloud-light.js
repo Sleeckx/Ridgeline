@@ -84,5 +84,18 @@ export function cloudLighting(weather,eye,sun,offset,time,field=cloudVolume()){
     })
     return result
   })
-  return {scatter,cloudLight,cirrus,volume,samples}
+  // Wet ground sees a rough, filtered cloud bank. Two strata from the
+  // same drifting field replace a second full sky march for every puddle.
+  const cloudMirror=Fn(([base,ray])=>{
+    const rise=max(.06,ray.y)
+    const h=float(CLOUD_BASE).sub(eye.y)
+    const low=texture3D(volume,cell(eye.add(ray.mul(h.add(CLOUD_DEPTH*.22).div(rise))))).level(0)
+    const high=texture3D(volume,cell(eye.add(ray.mul(h.add(CLOUD_DEPTH*.55).div(rise))))).level(0)
+    const density=smoothstep(.04,.64,low.r.add(high.r.mul(.73))).mul(smoothstep(.055,.19,ray.y))
+    const direct=low.g.mul(.68).add(high.g.mul(.32))
+    const shine=pow(saturate(dot(ray,sun)),256).mul(1.75)
+    const lit=vec3(.118,.17,.23).add(vec3(1.13,.86,.61).mul(direct))
+    return mix(base.add(vec3(1,.73,.47).mul(shine)),lit,density)
+  })
+  return {scatter,cloudLight,cloudMirror,cirrus,volume,samples}
 }

@@ -1,6 +1,18 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {paceControl,openingScale,frameCounter} from '../src/pace.js'
+import {paceControl,openingScale,frameCounter,fpsMeter} from '../src/pace.js'
+
+test('compact FPS meter counts finished frames, stutters and explicit restarts',()=>{
+  const meter=fpsMeter()
+  for(let i=0;i<12;i++)assert.equal(meter.sample(.05,1),undefined)
+  assert.equal(meter.sample(.06,1),20)
+  assert.equal(meter.sample(.69,0),0)
+  assert.equal(meter.sample(.63,33),undefined)
+  meter.reset()
+  assert.equal(meter.sample(.1,2),undefined)
+  assert.equal(meter.sample(55,1),undefined)
+  assert.equal(meter.sample(.7,42),60)
+})
 
 test('Auto finds a stable scale in the countdown for a range of vsync-bound phones',()=>{
   for(const speed of [.83,.91,1,1.1,1.24,1.36,1.48,1.6,1.8,2.1]){

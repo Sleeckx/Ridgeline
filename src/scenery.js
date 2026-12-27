@@ -1,7 +1,9 @@
+import {falls,streamY,riverWidth,byRiver,runnel,advance} from './wildwater.js'
 import {understory} from './forest.js'
+import {galleryLight} from './gallery-light.js'
 import {FALLS,LAKE_Y,cascades} from './basin.js'
 import {shoulder} from './shoulders.js'
-import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES} from './course.js'
+import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES,onSpan,GALLERY,RIVER} from './course.js'
 const {abs,PI,cos,sin}=Math
 export const SLAB=80
 export const TILES_X=11,TILES_Y=3
@@ -185,6 +187,73 @@ export function setDress(start){
     }
     for(const a of [trees,distant])clear(a,channel)
   }
+  // The cuttings and shoreline are shared by the runtime and shadow bake.
+  // Keep the cadence of the older placements by pruning after generation.
+  function prune(list,test){
+    let n=0
+    for(const entry of list)if(!test(entry))list[n++]=entry
+    list.length=n
+  }
+  if(start>=400&&start<720){
+    const deck=({r,u})=>onSpan(r.s)||(r.s>484&&r.s<665&&abs(u)<8.7)
+    for(const list of [trees,distant])prune(list,({r,u})=>deck({r,u})||(r.s>465&&r.s<669&&abs(u)<19&&u>0))
+    for(const list of [plants,signs,stones])prune(list,({r,u})=>r.s>=516&&r.s<652&&abs(u)<26)
+  }
+  if(start>=1520&&start<=1760){
+    const inside=({r,u})=>r.s>GALLERY[0]-5&&r.s<GALLERY[1]+6&&abs(u)<(u>0?11.2:8.6)
+    for(const list of [trees,plants,stones,signs])prune(list,inside)
+  }
+  if(start>=1760&&start<=2240){
+    const stream=({r,u})=>u<0&&byRiver(r.s)&&-u<riverWidth(r.s)+2&&shoulder(r,u)[1]<streamY(r.s)+.38
+    // Transplant the waterside row to the opposite bank. Young larches are
+    // short enough to allow a view of the glacial steps behind them.
+    for(const tree of trees){
+      if(tree.u>=0||!byRiver(tree.r.s)||-tree.u>riverWidth(tree.r.s)+2)continue
+      tree.u=-riverWidth(tree.r.s)-2.4-abs(tree.u)*.65
+      tree.h*=.67;tree.w*=.67
+    }
+    for(const list of [plants,stones,trees,distant])prune(list,stream)
+    for(let i=0;i<94;i++){
+      const s=start+rand()*SLAB
+      if(s<RIVER[0]||s>RIVER[1])continue
+      const r=line(s),u=rand()<.61?-r.w-sample(.35,2.1):-riverWidth(s)+sample(-1.6,2.48)
+      const w=sample(.15,1.08)
+      block(r,u,w,w*sample(.57,1.43),w*sample(.7,1.68))
+    }
+  }
+  if(start>=1760&&start<=2240){
+    // Larch saplings above the rapids break up the tree line behind the
+    // rocky ledges, leaving the foreground clear of branches.
+    for(let i=0;i<18;i++){
+      const r=line(start+SLAB*rand()),w=sample(1.2,2.4)
+      trees.push({r,u:sample(18,30),w,h:w*2.7,species:1,yaw:sample(-3,3),light:sample(.68,1.21)})
+    }
+  }
+  if(falls.some(f=>f.s>=start-75&&f.s<start+SLAB+75)){
+    const curtain=({r,u,h})=>{
+      for(const f of falls){
+        if(f.u*u<0||abs(r.s-f.s)>60)continue
+        if(f.u>0&&r.s>f.s-61&&r.s<f.s+7&&u<17.5&&h>1.16)return true
+        const [x,y,z]=shoulder(r,u),v=advance(f,x,z)
+        if(v> -6&&v<f.reach+7&&abs(runnel(f,x,z))<f.width*.82+2.25)return true
+      }
+      return false
+    }
+    for(const list of [trees,distant,stones,plants])prune(list,curtain)
+    for(const f of falls){
+      if(f.s<start||f.s>=start+SLAB)continue
+      for(let i=0;i<59;i++){
+        const s=f.s+(i%2?1:-1)*sample(f.width*.53,f.width*1.6+6.2)
+        const r=line(s),u=f.u-Math.sign(f.u)*sample(2,f.reach+1.6)
+        const w=sample(.29,1.55)
+        if(abs(u)>r.w+w+.42)block(r,u,w,w*sample(.8,2.15),w*sample(.88,1.68))
+      }
+    }
+  }
+  if(start<1973&&start+SLAB>1946){
+    // A maintained opening either side of the overhead tramway.
+    for(const list of [trees,distant])prune(list,({r})=>abs(r.s-1960)<9.6)
+  }
   return {trees,stones,plants,signs,distant}
 }
 // Each 80 m strip occupies a 192x656 tile, with eight texels of end padding.
@@ -197,5 +266,7 @@ export function shadeUV(slab,station,offset){
 export function lightAt(lightMap,s,u){
   const [x,y]=shadeUV(Math.floor(s/SLAB)*SLAB,s,u)
   const col=Math.floor(x*LIGHT_W),row=Math.floor((1-y)*LIGHT_H)
-  return lightMap[(col+LIGHT_W*row)*4]/255
+  const light=lightMap[(col+LIGHT_W*row)*4]/255
+  if(s>GALLERY[0]-3&&s<GALLERY[1]+3)return light*Math.min(1,galleryLight(line(s),u))
+  return light
 }
