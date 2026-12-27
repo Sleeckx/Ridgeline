@@ -5,7 +5,7 @@ import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 const $=id=>document.getElementById(id)
 const storage='ridgeline.1'
-let data={sound:true,quality:'Auto',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
+let data={sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
 if(data.quality==='Detail')data.quality='High'
 const params=new URLSearchParams(location.search)
@@ -14,7 +14,7 @@ const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,frameId=0
 let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
-let touch=null,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0
+let touch=null,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0
 const keys=new Set()
 function notify(message){
   $('message').textContent=message;$('message').hidden=false
@@ -43,7 +43,7 @@ function change(value){
   $('load').hidden=mode!=='loading'
   $('modal').hidden=!['pause','finish','settings','error','configure','install','installing'].includes(mode)
   $('fps').hidden=!(live&&data.fps)
-  if(!live){cancelAnimationFrame(frameId);releaseTouch();keys.clear()}
+  if(!live){cancelAnimationFrame(frameId);releaseTouch();keys.clear();hopQueued=false}
   updateButtons()
   mixAudio.drive(mode,p,data.sound)
 }
@@ -115,13 +115,14 @@ function options(paused=false){
   const rows=[
     ['Sound',data.sound?'On':'Off',toggle],
     ['Graphics',data.quality,()=>{const values=['Auto','High','Speed'];data.quality=values[(values.indexOf(data.quality)+1)%3];quality=ratio();world?.resize(quality,data.quality);if(world)render()}],
+    ['Steering',data.sensitivity,()=>{const v=['Balanced','Quick','Gentle'];data.sensitivity=v[(v.indexOf(data.sensitivity)+1)%3]}],
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
     ['Show FPS',data.fps?'On':'Off',()=>data.fps=!data.fps]
   ]
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Drag left or right to lean. Pull down to brake. Release to accelerate.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>',actions,back)
+    '<p class="note">Drag to steer. Pull down to brake. Swipe up to jump. Hold a hard left on the open ridge to ride off the edge. Release to let the bike straighten.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>',actions,back)
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
 }
 async function install(){
@@ -166,7 +167,7 @@ async function start(){
   w.resize(quality=ratio(),data.quality)
   pose=[0,0,0];brightness=1;render()
   count=2.55;change('count');paint()
-  $('hint').innerHTML='<svg><use href="#drag"/></svg>Drag to steer • Pull down to brake'
+  $('hint').innerHTML='<svg><use href="#drag"/></svg>Steer &nbsp;·&nbsp; ↑ Jump &nbsp;·&nbsp; ↓ Brake'
   hintEnd=4.4
   revive()
 }
@@ -175,19 +176,27 @@ function releaseTouch(){
 }
 const padEl=$('touch')
 padEl.addEventListener('pointerdown',e=>{
-  if(touch||!['race','count'].includes(mode))return
+  if(!['race','count'].includes(mode))return
+  if(touch){if(mode==='race'&&e.pointerType==='touch')hopQueued=true;return}
   padEl.setPointerCapture(e.pointerId)
   const b=padEl.getBoundingClientRect()
-  touch={id:e.pointerId,x:e.clientX,y:e.clientY,range:clamp(b.width*.208,60,106)}
+  const scale={Quick:.143,Balanced:.205,Gentle:.286}[data.sensitivity]||.205
+  touch={id:e.pointerId,x:e.clientX,y:e.clientY,range:clamp(b.width*scale,48,146),jumpRange:clamp(b.height*.071,37,67),jumped:false}
   const stick=$('stick');stick.hidden=false;stick.style.left=e.clientX-b.left+'px';stick.style.top=e.clientY-b.top+'px'
   stick.firstChild.style.transform='none'
 })
 padEl.addEventListener('pointermove',e=>{
   if(touch?.id!==e.pointerId)return
   const dx=e.clientX-touch.x,dy=e.clientY-touch.y
-  steer=clamp(dx/touch.range,-1,1);brake=clamp((dy-29)/87)
+  const axis=clamp(dx/touch.range,-1,1)
+  steer=Math.sign(axis)*clamp((Math.abs(axis)-.044)/.956)
+  brake=clamp((dy-21)/78)
+  if(dy < -touch.jumpRange&&!touch.jumped&&mode==='race'){
+    hopQueued=true;touch.jumped=true
+  }
+  if(dy>-.32*touch.jumpRange)touch.jumped=false
   if(Math.abs(dx)>touch.range)touch.x=e.clientX-steer*touch.range
-  $('stick').firstChild.style.transform='translate('+steer*43+'px,'+brake*27+'px)'
+  $('stick').firstChild.style.transform='translate('+steer*43+'px,'+(brake*27-clamp(-dy/touch.jumpRange)*32)+'px)'
 })
 for(const type of ['pointerup','lostpointercapture','pointercancel'])padEl.addEventListener(type,e=>{if(touch?.id===e.pointerId)releaseTouch()})
 function paint(){
@@ -200,6 +209,11 @@ function paint(){
   $('left').textContent=LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m'
   $('section').textContent=NAMES[p.section]
   $('brake').style.opacity=String(p.brake)
+  const flight=p.air>.19&&!p.grounded&&!p.resetTime
+  $('flight').hidden=!flight
+  if(flight)$('flight').textContent='AIR  '+p.air.toFixed(1)+' s'
+  $('recover').hidden=!p.resetTime
+  if(p.resetTime)$('recover').style.opacity=String(clamp(Math.min((.76-p.resetTime)/.23,p.resetTime/.3)))
   if(elapsed>hintEnd)$('hint').textContent=''
   const calm=data.reduce?.16:1
   const bob=(Math.sin(elapsed*77)*.28*(.2+p.rpm/8400)+Math.sin(p.s*1.9)*.54*p.rough+p.travel*9+p.kick*3)*calm
@@ -226,6 +240,8 @@ function loop(t){
     const input={steer:steer+Number(keys.has('ArrowRight')||keys.has('d'))-Number(keys.has('ArrowLeft')||keys.has('a')),brake:brake||Number(keys.has('ArrowDown')||keys.has('s')||keys.has(' '))}
     while(acc>=STEP){
       acc-=STEP
+      input.jump=hopQueued
+      hopQueued=false
       if(step(p,STEP,input)){paint();render();finish();return}
     }
     if(old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
@@ -255,10 +271,14 @@ addEventListener('keydown',e=>{
     else if(!$('modal').hidden)$('dismiss').click()
     return
   }
-  if(mode==='race'||mode==='count'){if(e.key===' ')e.preventDefault();keys.add(e.key)}
+  if(mode==='race'||mode==='count'){
+    if(e.key===' '||e.key.startsWith('Arrow'))e.preventDefault()
+    if(mode==='race'&&(e.key==='ArrowUp'||e.key==='w'))hopQueued=true
+    keys.add(e.key)
+  }
 })
 addEventListener('keyup',e=>keys.delete(e.key))
-addEventListener('blur',releaseTouch)
+addEventListener('blur',()=>{releaseTouch();keys.clear();hopQueued=false})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     if(mode==='race'||mode==='count')pause()

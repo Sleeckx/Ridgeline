@@ -1,1 +1,1 @@
-0.2.0 Real Alpine massif, scattering sky, physical dirt, isolated drainage pools and live cockpit reflections
+0.2.1 Open ridge launches, swipe-up jumps, quicker lean controls and automatic trail recovery

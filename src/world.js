@@ -294,9 +294,10 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     const bump=(sin(p.s*1.6)+.61*sin(p.s*2.7))*.014*boost*(1+2*p.rough)*impulse*(p.grounded?1:0)
     const eye=p.y+(home?1.66:1.52)+(.65*p.travel+bump)*impulse
     const u=p.u+p.roll*.3
-    camera.position.set(r.x+u*r.c,eye,r.z+u*r.n)
+    if(p.departure)camera.position.set(p.departure.x,eye,p.departure.z)
+    else camera.position.set(r.x+u*r.c,eye,r.z+u*r.n)
     camera.rotation.set(home?-.036:-.111+p.pitch*.46+.23*Math.atan(line(p.s+5+v*.28).gr)-min(.21,p.jump*.065)+bump*.21,-p.heading,-p.roll*(steady?.1:.34),'YXZ')
-    camera.fov=home?83:86+6*boost;camera.updateProjectionMatrix()
+    camera.fov=home?83:86+6*boost+clamp(p.jump*.55,0,4)*impulse;camera.updateProjectionMatrix()
     if(next<LENGTH&&next-p.s<distance+SLAB)createNext()
     for(let g of groups){
       const delta=g.userData.station-p.s

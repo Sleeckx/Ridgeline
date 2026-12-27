@@ -76,7 +76,7 @@ export function handleReleases(changed,notify){
     }).catch(()=>check())
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})
-  addEventListener('online',()=>check());setInterval(check,60000)
+  addEventListener('online',()=>check());setInterval(check,20000)
   release.check=check
   release.apply=async()=>{
     if(applying)return

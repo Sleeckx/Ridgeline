@@ -56,6 +56,7 @@ export function snapshotFactory(field){
     const cloudTime=time*.007
     return {
       time,station:p.s,quality,eye:[x,y,z],heading:p.heading,forest,
+      offset:p.u,speed:p.v,airborne:!p.grounded,airTime:p.air,aboveGround:p.jump,offRidge:!!p.departure,
       zenithRGB:zenith,horizonRGB:horizon,sunVector:SUN,
       valleyFogColor:FOG_COLOR,valleyFogDensity:d,fogScaleHeight:FOG_SCALE_HEIGHT,
       puddleGlintTint:WATER_TINT,...water,
