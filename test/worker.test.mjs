@@ -23,3 +23,42 @@ test('a late renderer draws the latest ride pose, carries resizes and counts com
   assert.equal(scene.renderer.drawMs,19)
   assert.equal(scene.snapshot.station,10)
 })
+
+test('camera switches wait for cockpit removal and use the newest pose',async()=>{
+  const paints=[],sent=[]
+  const worker={postMessage:data=>sent.push(structuredClone(data))}
+  const ready=threadedScene(worker,{clientWidth:360,clientHeight:780},assert.fail,fn=>paints.push(fn))
+  const finish=()=>worker.onmessage({data:{type:'frame',snapshot:{}}})
+  worker.onmessage({data:{type:'ready',snapshot:{},light:new Uint8Array()}})
+  const scene=await ready
+  const rider={s:1,chase:false}
+  scene.draw(rider,false,false)
+  scene.draw(rider,false,false)
+  rider.chase=true
+  scene.draw(rider,false,false)
+  finish()
+  assert.equal(sent.length,1)
+  rider.s=4
+  scene.draw(rider,false,false)
+  assert.equal(sent.at(-1).p.chase,false)
+  rider.s=5
+  scene.draw(rider,false,false)
+  paints.shift()()
+  finish()
+  assert.equal(sent.at(-1).p.chase,true)
+  assert.equal(sent.at(-1).p.s,5)
+  finish()
+  rider.chase=false
+  scene.draw(rider,false,false)
+  finish()
+  // An automatic cut can also be cancelled while the browser is busy.
+  rider.departure={age:0};rider.edgeView=true
+  scene.draw(rider,false,false)
+  rider.edgeView=false
+  scene.draw(rider,false,false)
+  finish()
+  const length=sent.length
+  paints.shift()()
+  assert.equal(sent.length,length)
+  assert.equal(sent.at(-1).p.edgeView,false)
+})

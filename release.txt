@@ -1,1 +1,1 @@
-0.5.7 Keep the helmet overlay out of chase view during camera switches
+0.5.8 Synchronize chase view with cockpit removal on slow displays

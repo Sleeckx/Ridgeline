@@ -1,1 +1,1 @@
-{"version":"0.5.7","notes":"Keep the helmet overlay out of chase view during camera switches"}
+{"version":"0.5.8","notes":"Synchronize chase view with cockpit removal on slow displays"}
