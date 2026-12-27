@@ -1,0 +1,67 @@
+import * as T from 'three/webgpu'
+import {Fn,If,attribute,uv,positionGeometry,cameraWorldMatrix,cos,sin,vec2,vec3,vec4,texture,dot,mix,saturate,smoothstep,abs} from 'three/tsl'
+import {STRIDE,DUST_LIMIT} from './dust.js'
+
+// One depth-tested batch. Its centres remain in world space. Only the local
+// scattering lobes face the lens, so clouds and grit move behind the rider.
+export function airLight(scene,a,stage){
+  const plane=new T.PlaneGeometry(2,2)
+  const geometry=new T.InstancedBufferGeometry()
+  geometry.index=plane.index
+  Object.assign(geometry.attributes,plane.attributes)
+  const packed=new T.InstancedInterleavedBuffer(stage.buffer,STRIDE)
+  packed.setUsage(T.DynamicDrawUsage)
+  for(const [name,index] of [['particle',0],['ellipse',4],['particleColor',8]]){
+    geometry.setAttribute(name,new T.InterleavedBufferAttribute(packed,4,index))
+  }
+  const m=new T.MeshStandardNodeMaterial({depthTest:true,depthWrite:false,transparent:true,fog:false})
+  const origin=attribute('particle','vec4'),ellipse=attribute('ellipse','vec4')
+  const color=attribute('particleColor','vec4')
+  m.positionNode=Fn(()=>{
+    const c=cos(ellipse.z),s=sin(ellipse.z)
+    const p=ellipse.xy.mul(positionGeometry.xy)
+    const right=cameraWorldMatrix.element(0).xyz,up=cameraWorldMatrix.element(1).xyz
+    return origin.xyz.add(right.mul(p.x.mul(c).sub(p.y.mul(s)))).add(up.mul(p.x.mul(s).add(p.y.mul(c))))
+  })()
+  m.fragmentNode=Fn(()=>{
+    const q=uv().mul(2).sub(1),kind=ellipse.w,r2=dot(q,q)
+    const t=saturate(r2.oneMinus()),opacity=color.a.toVar(),rgb=color.rgb.toVar()
+    const seed=origin.w
+    If(kind.lessThan(.5),()=>{
+      const u=q.mul(.24).add(vec2(seed,seed.mul(3.47))).add(a.time.mul(.013))
+      const noise=texture(a.weather,u).level(0)
+      const density=noise.r.mul(.88).add(noise.g.mul(.47)).add(noise.b.mul(.12))
+      opacity.mulAssign(saturate(density.mul(1.63).sub(.46)).mul(t).mul(t))
+    }).ElseIf(kind.lessThan(1.5),()=>{
+      opacity.mulAssign(t.mul(t).mul(.56).add(smoothstep(0,.29,r2).oneMinus().mul(.44)))
+    }).ElseIf(kind.lessThan(2.5),()=>{
+      const facet=q.x.mul(.53).add(q.y.mul(.82)).add(seed.sub(.5).mul(.31))
+      const cut=smoothstep(.57,.72,abs(facet)).oneMinus()
+      opacity.mulAssign(cut.mul(smoothstep(.61,.96,r2).oneMinus()))
+      rgb.mulAssign(mix(vec3(.39,.48,.56),vec3(1.86,1.58,1.38),smoothstep(.07,.17,facet)))
+    }).ElseIf(kind.lessThan(3.5),()=>{
+      const edge=smoothstep(.37,.79,r2)
+      opacity.mulAssign(t.mul(1.8).clamp())
+      rgb.mulAssign(edge.mul(.55).add(.45))
+      const glint=q.sub(vec2(-.26,.41))
+      rgb.addAssign(smoothstep(0,.18,dot(glint,glint)).oneMinus().mul(1.69))
+    }).Else(()=>{
+      const k=texture(a.weather,vec2(q.x.mul(.031).add(seed),q.y.mul(.42).add(a.time.mul(.012)))).level(0)
+      const glimmer=saturate(k.r.mul(1.35).add(k.g.mul(.4)).sub(.22))
+      opacity.mulAssign(t.mul(t).mul(glimmer))
+    })
+    return vec4(rgb,opacity)
+  })()
+  const mesh=new T.Mesh(geometry,m)
+  mesh.frustumCulled=false;mesh.visible=false;mesh.renderOrder=1800
+  scene.add(mesh)
+  return ()=>{
+    mesh.visible=stage.count>0
+    geometry.instanceCount=Math.min(stage.count,DUST_LIMIT)
+    if(mesh.visible){
+      packed.clearUpdateRanges()
+      packed.addUpdateRange(0,geometry.instanceCount*STRIDE)
+      packed.needsUpdate=true
+    }
+  }
+}

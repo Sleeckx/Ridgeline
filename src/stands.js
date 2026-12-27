@@ -1,0 +1,179 @@
+import {shoulder} from './shoulders.js'
+import * as T from 'three/webgpu'
+import {clamp,smooth,mix} from './course.js'
+import {conifer} from './conifers.js'
+import {granite,stoneDetail} from './granite.js'
+import {ridgeVisibility} from './visibility.js'
+const {abs,sin,cos,max,min,sqrt,floor}=Math
+
+function instance(record,tree){
+  const {w,h,d,r,u,yaw}=record
+  const loc=shoulder(r,u)
+  const [x,y,z]=loc
+  const i=tree?record.species:floor(abs(67*x+19*z))%4
+  const scale=tree?[w/4.03,h/12,w/4.03]:[w,h,d]
+  const angle=tree?yaw+x*.937+z*.27:yaw
+  const matrix=new T.Matrix4().makeRotationY(angle)
+  matrix.scale(new T.Vector3(...scale))
+  // Embed at least 15% of each stone. Trunks have flared underground roots.
+  matrix.setPosition(x,tree?y-.08-1.5*smooth(10,25,abs(u))-.85*smooth(32,90,abs(u)):y-.18*h,z)
+  const radius=tree?sqrt(h*h+w*w)*.61:max(w,h,d)*1.32
+  const sphere=new T.Sphere(new T.Vector3(x,tree?y+h*.49:y,z),radius)
+  const value=tree?record.light:record.tone
+  const tint=new T.Color(value,value*(.97+.052*cos(x)),value*(.986+.04*sin(z*.828)))
+  const spread=tree?w*1.03+.19:radius,tall=tree?h*1.06+.16:radius
+  return {sphere,variant:i,tree,radius,matrix,tint,spread,tall,station:r.s,distant:!!record.distant}
+}
+export function localInstances(items){
+  return items.trees.map(t=>instance(t,true)).concat(items.stones.map(t=>instance(t,false)),
+    (items.distant||[]).map(t=>instance(t,true)))
+}
+export function canopyDetail(size,visibility=1){
+  const density=visibility*(1+smooth(.045,.126,size)+smooth(.174,.348,size))
+  return {density,lod:density>2?0:density>1?1:2}
+}
+export function createStands(scene,mats,portable){
+  const all=[],group=new T.Group()
+  const frustum=new T.Frustum(),vp=new T.Matrix4(),color=new T.Color()
+  let triangles=0,visible=0
+  const sight=new T.Line3(),nearest=new T.Vector3()
+  const horizon=ridgeVisibility()
+  function obscures(camera,row){
+    sight.set(camera.position,camera.userData.subject)
+    sight.closestPointToPoint(row.sphere.center,true,nearest)
+    const a=row.matrix.elements,x=a[12],y=a[13],z=a[14]
+    const dx=nearest.x-x,dz=nearest.z-z
+    if(row.tree){
+      if(nearest.y>y+row.radius*1.85||nearest.y<y-.31)return false
+      return dx*dx+dz*dz<(row.radius*.35+.49)**2
+    }
+    return row.radius>.4&&nearest.distanceToSquared(row.sphere.center)<(row.radius*.77+.37)**2
+  }
+  function bucket(geometry,material,capacity){
+    if(geometry.attributes.branchTier||geometry.attributes.parentRock){
+      const shape=new T.BufferGeometry()
+      shape.index=geometry.index
+      Object.assign(shape.attributes,geometry.attributes)
+      const create=(name,size)=>{
+        const attribute=new T.InstancedBufferAttribute(new Float32Array(size*capacity),size)
+        attribute.setUsage(T.DynamicDrawUsage)
+        shape.setAttribute(name,attribute)
+      }
+      if(shape.attributes.branchTier)create('treeRoot',4)
+      else{create('stoneBasis',4);create('stoneScale',2)}
+      geometry=shape
+    }
+    const mesh=new T.InstancedMesh(geometry,material,capacity)
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    mesh.setColorAt(0,color)
+    mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+    mesh.frustumCulled=false;mesh.visible=false
+    mesh.layers.enable(1);mesh.count=0
+    mesh.renderOrder=material.name==='bough'?200:75
+    group.add(mesh);all.push(mesh)
+    return mesh
+  }
+  function place(mesh,matrix,tint,tree,detail){
+    const n=mesh.count,a=matrix.elements,attributes=mesh.geometry.attributes
+    mesh.setMatrixAt(n,matrix)
+    if(tree)attributes.treeRoot.setXYZW(n,a[12],a[13],a[14],detail)
+    else{
+      attributes.stoneBasis.setXYZW(n,a[0],a[2],a[8],a[10])
+      attributes.stoneScale.setXY(n,a[5],detail)
+    }
+    mesh.setColorAt(mesh.count++,tint)
+  }
+  function types(fn,cap){
+    return Array.from({length:4},(_,i)=>[0,1,2].map(lod=>{
+      const models=fn(i,lod)
+      return Object.keys(models).map(name=>{
+        const mesh=bucket(models[name],mats[name],cap)
+        mesh.userData.detail=lod
+        return mesh
+      })
+    }))
+  }
+  const woods=types(conifer,portable?512:1024),rocks=types(granite,512)
+  const makeCasters=family=>portable?[]:family.map(row=>row[family===rocks?2:1].map(({geometry,material})=>{
+    const mesh=bucket(geometry,material,224)
+    mesh.layers.set(2)
+    mesh.castShadow=true
+    return mesh
+  }))
+  const treeShadow=makeCasters(woods),rockShadow=makeCasters(rocks)
+  if(!portable)for(const mesh of all)if(!mesh.castShadow)mesh.receiveShadow=true
+  scene.add(group)
+  group.userData.stands=true
+  function update(groups,camera,quality,station=0,forest=0){
+    camera.updateMatrixWorld()
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    frustum.setFromProjectionMatrix(vp,camera.coordinateSystem)
+    const level=portable?.46:quality==='Speed'?.64:quality==='High'?1.13:.83
+    const far=(portable?229:quality==='Speed'?275:359)*(1-.26*forest)
+    const extent=far*1.36
+    const stoneRange=portable?392:610
+    const stoneExtent=stoneRange*1.28
+    horizon.update(camera,vp,station,extent)
+    // Narrow portrait frusta intersect many broad bounding spheres whose
+    // actual trunks and crowns are off screen. Test tighter vertical boxes.
+    const sides=frustum.planes
+    function outside(row){
+      const m=row.matrix.elements,y=m[13]+row.tall*.46
+      for(let i=0;i<4;i++){
+        const q=sides[i],n=q.normal
+        if(n.x*m[12]+n.y*y+n.z*m[14]+q.constant+
+          (abs(n.x)+abs(n.z))*row.spread+abs(n.y)*row.tall*.63<0)return true
+      }
+      return false
+    }
+    triangles=0;visible=0
+    for(const mesh of all)mesh.count=0
+    for(const slab of groups){
+      const gap=abs(slab.userData.station+40-station)-40
+      if(gap>stoneExtent)continue
+      const outliers=gap>extent
+      const candidates=outliers&&slab.userData.outcrops?slab.userData.outcrops:slab.userData.instances
+      for(const row of candidates){
+        const {sphere,tree,radius,matrix,tint,variant}=row
+        const range=abs(row.station-station)
+        if(range>=(tree?extent:stoneExtent))continue
+        const dist2=sphere.center.distanceToSquared(camera.position)
+        if(dist2>(tree?far*far:stoneRange*stoneRange)||(!tree&&dist2>radius*radius*840000))continue
+        const dist=sqrt(dist2)
+        if(!portable&&quality!=='Speed'&&dist<33+radius&&radius>.16){
+          for(const caster of (tree?treeShadow:rockShadow)[variant]){
+            if(caster.count>=caster.instanceMatrix.count)continue
+            place(caster,matrix,tint,tree,tree?2:1)
+          }
+        }
+        if(!frustum.intersectsSphere(sphere)||(tree&&outside(row)))continue
+        if(camera.userData.subject&&dist<11+radius&&obscures(camera,row))continue
+        if(dist>32&&horizon.hidden(row))continue
+        const size=level*radius/max(1,dist)
+        if(tree&&size<.006)continue
+        // Screen-space coverage is continuous. Both adjacent models retain
+        // exactly the same core triangles when a layer crosses zero.
+        const visibility=tree?(1-smooth(far*.68,far,dist))*(1-smooth(.77*extent,extent,range))*smooth(.006,.013,size):1
+        const {density,lod}=tree?canopyDetail(size,visibility):stoneDetail(size,dist,radius)
+        for(const mesh of (tree?woods:rocks)[variant][lod]){
+          if(mesh.count>=mesh.instanceMatrix.count)continue
+          place(mesh,matrix,tint,tree,density)
+        }
+        visible++
+      }
+    }
+    for(const mesh of all){
+      mesh.visible=mesh.count>0
+      if(!mesh.visible)continue
+      const g=mesh.geometry.attributes
+      if(!portable)for(const attr of [mesh.instanceMatrix,mesh.instanceColor,g.treeRoot,g.stoneBasis,g.stoneScale]){
+        if(!attr)continue
+        attr.clearUpdateRanges()
+        attr.addUpdateRange(0,mesh.count*attr.itemSize)
+        attr.needsUpdate=true
+      }
+      if(!mesh.castShadow)triangles+=mesh.geometry.index.count*mesh.count/3
+    }
+  }
+  return {group,update,get triangles(){return triangles},get visible(){return visible}}
+}
