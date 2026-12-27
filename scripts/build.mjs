@@ -19,16 +19,19 @@ const result=await build({...options,define:{...define,__RASTER__:JSON.stringify
   entryNames:'[name]-[hash]',chunkNames:'module-[hash]',splitting:true,outdir:'dist/app',write:false})
 const modules=new Map(result.outputFiles.map(f=>[f.path.split('/').at(-1),f.contents]))
 const entry=name=>'./app/'+[...modules.keys()].find(item=>item.startsWith(name+'-'))
-const css=read('src/style.css','utf8').replaceAll('url(assets/','url(../assets/')
-const style='style-'+digest(css)+'.css'
-for(const item of ls('dist/app'))if(/^(game|bootstrap|render-worker|atmosphere|module|style)-[a-z0-9]+\.(js|css)$/i.test(item)&&item!==style&&!modules.has(item))unlinkSync('dist/app/'+item)
+// Deliver the small game shell and its layout in the same response. An
+// offline update can no longer mix the new shell with a missing stylesheet.
+const css=read('src/style.css','utf8')
+for(const item of ls('dist/app'))if(/^(game|bootstrap|render-worker|atmosphere|module|style)-[a-z0-9]+\.(js|css)$/i.test(item)&&!modules.has(item))unlinkSync('dist/app/'+item)
 for(const [name,source] of modules){
   if(source.length>1000000)throw Error('Split oversized game module '+name)
   write('dist/app/'+name,source)
 }
-write('dist/app/'+style,css)
 const paths='src="'+entry('bootstrap')+'" data-game="'+entry('game')+'" data-worker="'+entry('render-worker')+'"'
-const html=read('src/index.html','utf8').replace('src="./game.js"',paths).replace('./style.css','./app/'+style).replace('<head>','<head>\n<meta name="release" content="'+version+'">\n<link rel="modulepreload" href="'+entry('game')+'">')
+const html=read('src/index.html','utf8').replace('src="./game.js"',paths)
+  .replace('<link rel="stylesheet" href="./style.css">',()=>'<style id="game-layout">\n'+css+'\n</style>')
+  .replace('<head>','<head>\n<meta name="release" content="'+version+'">\n<link rel="modulepreload" href="'+entry('game')+'">')
+if(!html.includes(css)||!css.includes('#world{')||/<\/style/i.test(css))throw Error('Missing or invalid game layout')
 write('dist/index.html',html)
 const list=ls('dist',{recursive:true}).filter(x=>stat('dist/'+x).isFile()&&!['sw.js','version.json','credits.txt','raster.wasm'].includes(x)).sort()
 const files=Object.fromEntries(list.map(path=>[path,digest(read('dist/'+path))]))

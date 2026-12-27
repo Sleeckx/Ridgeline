@@ -24,7 +24,8 @@ async function stage(){
         if(!await valid(response,path))throw Error('Incomplete asset '+path)
         if(path==='index.html'){
           const raw=await response.clone().text()
-          if(!raw.includes('name="release" content="'+__VERSION__+'"'))throw Error('Deployment in progress')
+          if(!raw.includes('name="release" content="'+__VERSION__+'"')||
+            !raw.includes('id="game-layout"')||!raw.includes('</style>'))throw Error('Deployment in progress')
         }
       }
       await target.put(key,response)
