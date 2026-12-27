@@ -91,3 +91,8 @@ export function shadeUV(slab,station,offset){
   const u=(96+Math.sign(offset)*(d<=8.25?d*8:66+Math.min(29.5,(d-8.25)*30/27.75)))/192
   return [(tx+u)/8,1-(ty+(1+station-slab)/82)/4]
 }
+export function lightAt(lightMap,s,u){
+  const [x,y]=shadeUV(Math.floor(s/SLAB)*SLAB,s,u)
+  const col=Math.floor(x*384),row=Math.floor((1-y)*656)
+  return lightMap[(col+384*row)*4]/255
+}

@@ -13,6 +13,8 @@ static Material materials[16];
 static Point projected[28672];
 static float matrix[16];
 static int W,H;
+static int spanStart[4096],spanEnd[4096],lastUncovered;
+static float localCloud;
 static float focal,*Z;
 static u32 *rgba;
 #define API __attribute__((visibility("default")))
@@ -52,6 +54,20 @@ static inline u32 sample(Mip l,float u,float v,int wrap){
 }
 #include "atmosphere.h"
 #include "surfaces.h"
+// Distant geometry is submitted after the props and riding surface. Skip any
+// covered run of pixels, including rows entirely hidden by the near surface.
+static void skySpans(float bound){
+  lastUncovered=H;
+  if(H>4096)return;
+  lastUncovered=0;
+  for(int y=0;y<H;y++){
+    int i=y*W,x=0,e=W;
+    while(x<e&&Z[i+x]>=bound)x++;
+    while(e>x&&Z[i+e-1]>=bound)e--;
+    spanStart[y]=x;spanEnd[y]=e;
+    if(x<e)lastUncovered=y+1;
+  }
+}
 static inline Point crossPoint(Point a,Point b,float t){
   return (Point){LERP(a.x,b.x,t),LERP(a.y,b.y,t),LERP(a.z,b.z,t),
     LERP(a.u,b.u,t),LERP(a.v,b.v,t),LERP(a.r,b.r,t),LERP(a.g,b.g,t),LERP(a.b,b.b,t),LERP(a.lat,b.lat,t),LERP(a.water,b.water,t),0};
@@ -63,7 +79,11 @@ static inline void project(Point *p){
 }
 static void triangle(Point a,Point b,Point c,Material *m){
   if(a.y>b.y){Point t=b;b=a;a=t;}if(b.y>c.y){Point t=c;c=b;b=t;}if(a.y>b.y){Point t=b;b=a;a=t;}
-  if(c.y<=0||a.y>=H||c.y-a.y<.0001f)return;
+  const int distant=(m->type==4||m->type==5)&&H<=4096;
+  const int limit=distant?lastUncovered:H;
+  if(c.y<=0||a.y>=limit||c.y-a.y<.0001f)return;
+  int yStart=ceiling(MAX(0,a.y)),yEnd=ceiling(MIN(limit,c.y)),yMid=ceiling(b.y);
+  if(yEnd<=yStart)return;
   const float height=c.y-a.y,invh=1.f/height,mid=(b.y-a.y)*invh;
   const float dx=b.x-LERP(a.x,c.x,mid);
   if(ABS(dx)<.0001f)return;
@@ -79,11 +99,15 @@ static void triangle(Point a,Point b,Point c,Material *m){
   while(footprint>2.0f&&lod<m->count-1){lod++;footprint*=.5f;}
   if(m->type==6&&lod>0)lod--;
   Mip level=m->level[lod];
-  int yStart=ceiling(MAX(0,a.y)),yEnd=ceiling(MIN(H,c.y)),yMid=ceiling(b.y);
+
   float slope1=(b.x-a.x)/MAX(.00001f,b.y-a.y),slope2=(c.x-b.x)/MAX(.00001f,c.y-b.y);
   for(int y=yStart;y<yEnd;y++){
     float s=(y-a.y)*invh,xx=LERP(a.x,c.x,s),x2=y<yMid?a.x+(y-a.y)*slope1:b.x+(y-b.y)*slope2;
     int x0=ceiling(MAX(0.f,MIN(x2,xx))),x1=ceiling(MIN(W,MAX(x2,xx)));
+    if(distant){
+      if(x0<spanStart[y])x0=spanStart[y];
+      if(x1>spanEnd[y])x1=spanEnd[y];
+    }
     if(x1<=x0)continue;
     float at=x0-xx,iz=LERP(a.z,c.z,s)+at*dz,tu=LERP(a.u,c.u,s)+at*du,tv=LERP(a.v,c.v,s)+at*dv;
     float red=LERP(a.r,c.r,s)+at*dr,green=LERP(a.g,c.g,s)+at*dg,blue=LERP(a.b,c.b,s)+at*db;
@@ -98,7 +122,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
         color=massifColor(level,u,v,ray,z);
       }else if(m->type==5){
         float h=env[18]+ray.y*z;
-        float direct=SAT(blue*z)*cloudTransmission(env[17]+ray.x*z,h,env[19]+ray.z*z);
+        float direct=SAT(blue*z)*localCloud;
         float incline=1-ABS(water*z);
         Vec base=blend(rgb(sample(level,u,v,1)),sampleLevel(13,u*1.64f,v*1.33f,lod),ramp(.1f,.53f,incline-green*z*.076f));
         color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
@@ -126,6 +150,10 @@ static void clipped(Point a,Point b,Point c,Material *m){
 static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,float *model,Vec *normals,Vec tint){
   if(count>28672)return;
   Material *m=materials+material;
+  if(m->type==4)skySpans(1.f/220.f);
+  if(m->type==5)skySpans(1.f/12.f);
+  if(m->type==2)localCloud=cloudTransmission(env[17],env[18],env[19]);
+  float shade=root(localCloud);
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
     if(model){
@@ -159,17 +187,21 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
     int clip=(x < -hw)|((x > hw)<<1)|((y < -hh)<<2)|((y > hh)<<3)|((z < NEAR)<<4);
     Point *p=projected+i;
     if(m->type==2){
-      float shade=cloudTransmission(a.x,a.y,a.z);
-      a.r*=root(shade);
+      // Project every ~2 m longitudinally. Soft cloud features span kilometres.
+      if((i&63)==0)shade=root(cloudTransmission(a.x,a.y,a.z));
+      a.r*=shade;
     }
     *p=(Point){x,y,z,a.u,a.v,a.r,a.g,a.b,a.lat,a.water,clip};
     if(z>=NEAR&&m->type==3)p->clip|=(z>110.f)<<5;
   }
   for(int j=0;j<total;j+=3){
-    Point a=projected[index[j]],b=projected[index[j+1]],c=projected[index[j+2]];
-    if(a.clip&b.clip&c.clip)continue;
-    if((a.clip|b.clip|c.clip)&16)clipped(a,b,c,m);
-    else{project(&a);project(&b);project(&c);triangle(a,b,c,m);}
+    Point *a=projected+index[j],*b=projected+index[j+1],*c=projected+index[j+2];
+    if(a->clip&b->clip&c->clip)continue;
+    if((a->clip|b->clip|c->clip)&16)clipped(*a,*b,*c,m);
+    else{
+      Point p=*a,q=*b,r=*c;
+      project(&p);project(&q);project(&r);triangle(p,q,r,m);
+    }
   }
 }
 

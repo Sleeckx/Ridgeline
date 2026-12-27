@@ -1,0 +1,82 @@
+import {makeWorld} from './world.js'
+import {lightAt} from './scenery.js'
+
+// Never let a backlog of rendered input states build up. While busy we only
+// remember the latest pose. A resize is delivered with the next actual frame.
+export function threadedScene(worker,target,onFailure){
+  const renderer={software:true,completedFrames:0}
+  let busy=false,pending,frame,light,resizePending,scale=1,tier='Auto'
+  function resize(value=scale,quality=tier){
+    scale=value;tier=quality
+    const width=target.clientWidth,height=target.clientHeight
+    if(width&&height)resizePending={width,height,scale,tier}
+  }
+  function submit(){
+    if(!pending||busy)return
+    busy=true
+    worker.postMessage({...pending,size:resizePending})
+    pending=null;resizePending=null
+  }
+  function draw(p,steady,home){
+    pending={type:'draw',p,steady,home}
+    submit()
+  }
+  const scene={
+    backend:'Wasm worker',renderer,draw,resize,
+    groundLight:(s,u)=>lightAt(light,s,u),
+    get snapshot(){return frame}
+  }
+  let started=false
+  return new Promise((resolve,reject)=>{
+    function fail(message){
+      worker.terminate()
+      if(started)onFailure(message)
+      else reject(Error(message))
+    }
+    worker.onerror=e=>fail(e.message||'Raster worker stopped')
+    worker.onmessage=({data})=>{
+      if(data.type==='error'){fail(data.message);return}
+      frame=data.snapshot
+      if(data.type==='ready'){
+        light=data.light;started=true;resolve(scene)
+      }else{
+        renderer.completedFrames++
+        busy=false;submit()
+      }
+    }
+  })
+}
+export async function openWorld(target,onStatus,options,onFailure){
+  const replace=()=>{
+    const spare=target.cloneNode(false)
+    target.replaceWith(spare)
+    target=spare
+  }
+  if(!options.software){
+    try{
+      const adapter=!options.forceWebGL&&await navigator.gpu?.requestAdapter({powerPreference:'high-performance'})
+      if(adapter||document.createElement('canvas').getContext('webgl2')){
+        return await makeWorld(target,onStatus,{...options,forceWebGL:!adapter,requireGPU:true})
+      }
+    }catch(error){console.warn('Hardware graphics',error.message);replace()}
+  }
+  if(target.transferControlToOffscreen&&typeof Worker!=='undefined'&&!options.mainThread){
+    let worker
+    try{
+      worker=new Worker(import.meta.url,{type:'module',name:'Eagle Pass terrain'})
+      const canvas=target.transferControlToOffscreen()
+      const ready=threadedScene(worker,target,message=>{
+        replace();onFailure(message)
+      })
+      worker.postMessage({type:'start',canvas,base:document.baseURI,quality:options.quality,
+        width:target.clientWidth,height:target.clientHeight},[canvas])
+      const world=await ready
+      onStatus(world.backend)
+      return world
+    }catch(error){
+      worker?.terminate();replace()
+      console.warn('Offscreen rendering',error.message)
+    }
+  }
+  return makeWorld(target,onStatus,{...options,software:true})
+}

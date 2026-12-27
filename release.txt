@@ -1,1 +1,1 @@
-0.2.2 Branching spruce trees, eroded granite outcrops, projected prop shadows and manual update checks
+0.2.3 Separate software rendering from controls, skip hidden terrain and count displayed frames

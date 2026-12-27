@@ -1,10 +1,11 @@
+import {surface} from './canvas.js'
 // The software path consumes the same plain frame, world meshes, compressed
 // height normals and contact atlas. It has no WebGL or WebGPU dependency.
 export async function makeRaster(canvas,wasm){
   const module=await WebAssembly.instantiate(wasm||await (await fetch('./raster.wasm')).arrayBuffer())
   const engine=module.instance.exports,mem=engine.memory
   const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true})
-  const scratch=document.createElement('canvas')
+  const scratch=surface()
   const temp=scratch.getContext('2d',{willReadFrequently:true})
   let head=Number(engine.__heap_base.value),image,W,H
   function buffer(bytes){

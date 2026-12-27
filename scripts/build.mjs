@@ -6,7 +6,7 @@ const define={__VERSION__:JSON.stringify(version)}
 const options={bundle:true,format:'esm',target:'chrome130',minify:true,legalComments:'none',define}
 const digest=buf=>createHash('sha256').update(buf).digest('hex').slice(0,16)
 mkdirSync('dist/app',{recursive:true})
-const [js]=(await build({...options,entryPoints:['src/game.js'],write:false})).outputFiles
+const [js]=(await build({...options,entryPoints:['src/bootstrap.js'],write:false})).outputFiles
 const css=read('src/style.css','utf8').replaceAll('url(assets/','url(../assets/')
 const entry='game-'+digest(js.contents)+'.js',style='style-'+digest(css)+'.css'
 for(const item of ls('dist/app'))if(/^(game|style)-[0-9a-f]{16}\.(js|css)$/.test(item)&&![entry,style].includes(item))unlinkSync('dist/app/'+item)

@@ -1,1 +1,1 @@
-{"version":"0.2.2","notes":"Branching spruce trees, eroded granite outcrops, projected prop shadows and manual update checks"}
+{"version":"0.2.3","notes":"Separate software rendering from controls, skip hidden terrain and count displayed frames"}

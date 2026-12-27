@@ -1,3 +1,4 @@
+import {surface} from './canvas.js'
 import * as T from 'three/webgpu'
 import {makeRaster} from './software.js'
 import {createAtmosphere} from './atmosphere.js'
@@ -12,7 +13,7 @@ import {snapshotFactory} from './climate.js'
 import {drainage} from './water.js'
 import {random,clamp,smooth,mix,line,verge,pos,LENGTH,GATES} from './course.js'
 const {cos,sin,abs,min,max,PI,sqrt,floor}=Math
-import {SLAB,shadeUV,setDress} from './scenery.js'
+import {SLAB,shadeUV,setDress,lightAt} from './scenery.js'
 
 class Batch{
   constructor(){this.xyz=[];this.st=[];this.light=[];this.idx=[];this.bend=[];this.drain=[];this.chart=[]}
@@ -41,7 +42,7 @@ class Batch{
   }
 }
 function canvas(w,h,draw){
-  const c=document.createElement('canvas');c.width=w;c.height=h
+  const c=surface(w,h)
   draw(c.getContext('2d'),w,h)
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace
   return t
@@ -196,11 +197,12 @@ async function platform(target,options){
       await renderer.init()
       return renderer
     }
-  }catch(error){console.warn('Graphics initialization',error.message)}
+  }catch(error){if(options.requireGPU)throw error;console.warn('Graphics initialization',error.message)}
   return makeRaster(target,options.wasm)
 }
 async function loadTexture(loader,name){
-  const t=await loader.loadAsync('./assets/'+name+(name==='massif'?'.png':'.webp'))
+  const img=await loader.loadAsync('./assets/'+name+(name==='massif'?'.png':'.webp'))
+  const t=img.isTexture?img:new T.Texture(img)
   t.name=name
   t.colorSpace=['massif','blocks','shadows','bark-xy','gneiss-xy'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
   if(name==='massif')t.flipY=false
@@ -209,25 +211,20 @@ async function loadTexture(loader,name){
 }
 export async function makeWorld(canvasElement,onStatus,options={}){
   const init=platform(canvasElement,options)
-  const tex={},loader=new T.TextureLoader()
+  const tex={},loader=options.loader||new T.TextureLoader()
   const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif']
   const load=async name=>{tex[name]=await loadTexture(loader,name)}
   const data=options.field||fetch('./assets/eagle.bin').then(r=>r.arrayBuffer())
-  const [renderer,binary]=await Promise.all([init,data,document.fonts.load('italic 800 32px Charge'),
+  const [renderer,binary]=await Promise.all([init,data,options.font||document.fonts.load('italic 800 32px Charge'),
     init.then(r=>r.software?null:Promise.all(['blocks','cockpit','bark-xy','gneiss-xy'].map(load))),...names.map(load)])
   const field=unpackMassif(binary)
   const backend=renderer.software?'WebAssembly':renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
   onStatus(backend)
-  const lightCanvas=document.createElement('canvas')
-  lightCanvas.width=384;lightCanvas.height=656
+  const lightCanvas=surface(384,656)
   const lightContext=lightCanvas.getContext('2d')
   lightContext.drawImage(tex.shadows.image,0,0,384,656)
   const lightMap=lightContext.getImageData(0,0,384,656).data
-  function groundLight(s,u){
-    const [x,y]=shadeUV(floor(s/SLAB)*SLAB,s,u)
-    const col=floor(x*384),row=floor((1-y)*656)
-    return lightMap[(col+384*row)*4]/255
-  }
+  const groundLight=(s,u)=>lightAt(lightMap,s,u)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(88,.48,.12,23000)
   camera.rotation.order='YXZ'
   const snapshot=snapshotFactory(field),weather=weatherNoise()
@@ -243,7 +240,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     mats=gpuMaterials(tex,atmosphere,reflections)
     cockpit=createCockpit(scene,camera,tex.cockpit)
   }
-  const range=outerRange(field,mats.massif),apron=skirt(mats.slope)
+  const range=outerRange(field,mats.massif),apron=skirt(mats.slope,renderer.software)
   const groups=[]
   const create=s=>{let g=makeSlab(mats,s,renderer.software);g.visible=false;groups.push(g);scene.add(g)}
   for(let s=-SLAB;s<=SLAB*3;s+=SLAB)create(s)
@@ -252,7 +249,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   let distance=206,scale=1.5,lastScale=-1,quality=options.quality||'Auto'
   let width=1,height=1
   function resize(value=scale,tier=quality){
-    const w=canvasElement.clientWidth,h=canvasElement.clientHeight
+    const w=options.viewport?.width||canvasElement.clientWidth,h=options.viewport?.height||canvasElement.clientHeight
     if(!w||!h)return
     scale=value;quality=tier
     const ratio=min(value,Math.sqrt(1230000/(w*h)))
@@ -294,7 +291,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     if(next>LENGTH)return
     createNext();schedule()
   }
-  function schedule(){if(options.sync){buildNext();return}if('requestIdleCallback' in window)requestIdleCallback(buildNext,{timeout:245});else setTimeout(buildNext,120)}
+  function schedule(){if(options.sync){buildNext();return}if('requestIdleCallback' in globalThis)requestIdleCallback(buildNext,{timeout:245});else setTimeout(buildNext,120)}
   schedule()
-  return {backend,draw,resize,renderer,groundLight,get snapshot(){return frame},get scale(){return lastScale},get mirror(){return reflections?.target}}
+  return {backend,draw,resize,renderer,groundLight,lightMap,get snapshot(){return frame},get scale(){return lastScale},get mirror(){return reflections?.target}}
 }

@@ -1,6 +1,6 @@
 import {line,clamp,mix,LENGTH,GATES,NAMES} from './course.js'
 import {reset,step,STEP} from './physics.js'
-import {makeWorld} from './world.js'
+import {openWorld} from './client-renderer.js'
 import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 const $=id=>document.getElementById(id)
@@ -14,7 +14,7 @@ const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,frameId=0
 let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
-let touch=null,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0
+let touch=null,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0,lastCompleted=0
 const keys=new Set()
 function notify(message){
   $('message').textContent=message;$('message').hidden=false
@@ -82,8 +82,15 @@ function menuView(){
   cancelAnimationFrame(idleFrame)
   idleTime=performance.now();idleFrame=requestAnimationFrame(idle)
 }
+function recoverRenderer(message){
+  console.warn('Restarting local renderer',message)
+  if(mode==='race'||mode==='count')pause()
+  graphics.software=true;graphics.mainThread=true
+  worldTask=null;world=null
+  mount()
+}
 function mount(){
-  if(!worldTask)worldTask=makeWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality}).then(w=>{
+  if(!worldTask)worldTask=openWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality},recoverRenderer).then(w=>{
     world=w;quality=ratio()
     if(mode==='home'||mode==='settings')menuView()
     else{w.resize(quality,data.quality);render()}
@@ -152,7 +159,7 @@ function finish(){
     [['Ride again',start],['Main menu',home]],home)
 }
 function revive(){
-  last=performance.now();acc=0;frames=0;perfTime=0
+  last=performance.now();acc=0;frames=0;perfTime=0;lastCompleted=world.renderer.completedFrames||0
   cancelAnimationFrame(frameId);frameId=requestAnimationFrame(loop)
 }
 async function start(){
@@ -252,7 +259,9 @@ function loop(t){
   paint();render()
   frames++;perfTime+=realDt
   if(perfTime>1.3){
-    const fps=frames/perfTime
+    const completed=world.renderer.completedFrames
+    const fps=(completed==null?frames:completed-lastCompleted)/perfTime
+    lastCompleted=completed||0
     if(data.fps)$('fps').textContent=world.backend+' · '+Math.round(fps)+' FPS'
     if(data.quality==='Auto'&&mode==='race'){
       const q=clamp(quality+(fps<39?-.18:fps<50?-.08:fps>57?.05:0),world.renderer.software?.46:.78,ratio())

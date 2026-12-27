@@ -25,11 +25,11 @@ export function outerRange(field,material){
 }
 // A continuous underskirt fills the inner aperture of the 16 km grid. At the
 // outer seam its walls descend below the deepest possible floor of the valley.
-export function skirt(material){
-  const levels=[0,5,11,15,19,23,29,37,48,64,87,120,164,217,310,434,568]
+export function skirt(material,portable=false){
+  const levels=portable?[0,11,16,23,30,46,74,119,215,356,568]:[0,5,11,15,19,23,29,37,48,64,87,120,164,217,310,434,568]
   const cols=levels.length*2-1,rows=[]
   for(let s=-680;s<-35;s+=40)rows.push(s)
-  for(let s=-35;s<=2530;s+=4)rows.push(s)
+  for(let s=-35;s<=2530;s+=portable?8:4)rows.push(s)
   for(let s=2530;s<=3180;s+=35)rows.push(s)
   const g=new T.BufferGeometry(),count=cols*rows.length
   const p=new Float32Array(count*3),uv=new Float32Array(count*2),colors=new Float32Array(count*3)
