@@ -1,0 +1,74 @@
+export const LENGTH=2400
+export const GATES=[0,800,1590,LENGTH]
+export const NAMES=['Skyline Ridge','The Switchbacks','Pine Hollow']
+export const clamp=(n,lo=0,hi=1)=>Math.min(hi,Math.max(lo,n))
+export const mix=(a,b,t)=>a+(b-a)*t
+export const smooth=(a,b,v)=>{let t=clamp((v-a)/(b-a));return t*t*(3-2*t)}
+export const damp=(a,b,k,t)=>mix(a,b,1-Math.exp(-k*t))
+export function random(seed){
+  return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+}
+const {sin,cos,abs,exp}=Math
+// Distances in metres along the trail. Alternating sweeps open up different views of the cirque.
+const keys=[
+ [-50,0],[4,0],[42,.42],[99,-.35],[170,.14],[228,-.72],[298,.21],[364,.34],[424,-.73],
+ [502,.38],[542,.5],[615,-.65],[710,.32],[760,-.18],[832,-.34],[897,.73],
+ [965,-.81],[1035,.89],[1080,.7],[1148,-.52],[1215,.16],[1263,.78],[1340,-.8],
+ [1406,-.18],[1455,-.51],[1530,.31],[1610,-.08],[1673,.73],[1741,-.35],[1793,.04],
+ [1845,-.54],[1909,.52],[1964,.03],[2017,-.64],[2078,.14],[2144,.71],[2199,-.15],
+ [2242,-.63],[2315,.04],[2340,0],[2600,0]]
+export const jumps=[[216,1.15,9],[474,1.5,10],[674,2.4,11],[1068,1.55,9],[1427,2.3,10],[1572,1.15,9],[1780,1.15,9],[1933,1.6,10],[2121,1.25,9],[2280,1.8,11],[2348,1.28,10]]
+function heading(s){
+  const k=keys.findIndex(x=>x[0]>s)
+  const [a,u]=keys[k-1], [b,v]=keys[k]
+  return mix(u,v,(1-cos(Math.PI*(s-a)/(b-a)))/2)
+}
+export function shape(s){
+  let h=2.8*sin(.019*s)+1.55*sin(.043*s)-1.2*sin(.08*s)+.29*cos(.115*s)+.14*sin(.18*s)
+  for(const [x,a,l] of jumps){
+    const t=(s-x)/l
+    if(abs(t)<=1)h+=a*.67*(.5+.5*cos(Math.PI*t))
+  }
+  return h
+}
+const base=shape(0),descent=(320+shape(LENGTH)-base)/LENGTH
+export const elevation=s=>shape(s)-base-s*descent
+export const forest=s=>smooth(1435,1640,s)*(1-.83*smooth(2310,2370,s))
+export const sector=s=>s<GATES[1]?0:s<GATES[2]?1:2
+const STEP=.5,OFFSET=35
+const rows=[]
+{
+  let x=0,z=OFFSET
+  for(let s=-OFFSET;s<=LENGTH+130;s+=STEP){
+    const a=heading(s),c=cos(a),n=sin(a),h=elevation(s)
+    const k=(heading(s+3)-heading(s-3))/6
+    const gr=(elevation(s+.25)-elevation(s-.25))*2
+    const w=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*forest(s)+Math.abs(k)*12
+    if(s>-OFFSET){
+      let step=STEP*Math.sqrt(1-clamp(gr*gr,0,.7)),b=(a+rows.at(-1).a)*.5
+      x+=step*sin(b);z-=step*cos(b)
+    }
+    rows.push({s,x,z,h,a,c,n,k,gr,w,bank:clamp(-k*5,-.195,.195),f:forest(s)})
+  }
+}
+export function line(s){
+  const i=clamp((s+OFFSET)/STEP,0,rows.length-1.001),a=rows[Math.floor(i)],b=rows[Math.floor(i)+1],t=i%1
+  if(!t)return a
+  return {s,x:mix(a.x,b.x,t),z:mix(a.z,b.z,t),h:mix(a.h,b.h,t),a:mix(a.a,b.a,t),
+    c:mix(a.c,b.c,t),n:mix(a.n,b.n,t),k:mix(a.k,b.k,t),gr:mix(a.gr,b.gr,t),w:mix(a.w,b.w,t),bank:mix(a.bank,b.bank,t),f:mix(a.f,b.f,t)}
+}
+export function roadHeight(r,u){
+  const t=u/r.w
+  const channel=exp(-((abs(t)-.44)**2)*74)
+  return r.h+r.bank*u-.064*t*t-.058*channel+.016*sin(r.s*1.63+u*.88)+.011*cos(r.s*2.9+u*1.2)
+}
+export function verge(r,u){
+  const d=abs(u)-r.w
+  if(d<=0)return roadHeight(r,u)
+  const right=u>0,s=r.s
+  const edge=roadHeight(r,Math.sign(u)*r.w)
+  const slope=mix(right?.71+.37*cos(s*.034):-.79+.34*sin(s*.037),.17+.18*cos(s*.06+u*.34),r.f)
+  const rough=.44*sin(u*1.24+s*.36)+.24*sin(s*.73-u*.8)+.22*cos(s*.15+u*3)+.09*sin(2.17*s-u*.83)
+  return edge + d*slope*smooth(0,4,d) + rough*smooth(.25,4,d) + (right?.5:.23)*smooth(0,1.15,d)
+}
+export function pos(r,u,h=verge(r,u)){return [r.x+u*r.c,h,r.z+u*r.n]}

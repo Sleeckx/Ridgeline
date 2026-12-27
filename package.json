@@ -1,0 +1,8 @@
+{
+  "name":"ridgeline-mx",
+  "private":true,
+  "type":"module",
+  "scripts":{"build":"node scripts/build.mjs","test":"node --test"},
+  "dependencies":{"three":"0.188.0"},
+  "devDependencies":{"esbuild":"0.28.2"}
+}
