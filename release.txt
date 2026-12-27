@@ -1,1 +1,1 @@
-0.1.2 Cache canonical navigation for Chrome and lock portrait viewport
+0.1.3 Versioned app assets and reliable updates for installed copies

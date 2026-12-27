@@ -1,15 +1,34 @@
 const CACHE='ridgeline-'+__VERSION__,FILES=__FILES__
 const root=new URL('./',self.location)
 const asset=path=>new URL(path==='index.html'?'./':path,root)
-self.addEventListener('install',event=>{
-  event.waitUntil((async()=>{
-    const cache=await caches.open(CACHE)
-    // Sites canonicalizes index.html with a 307. A redirected Response is invalid
-    // for a navigation intercepted by a service worker. Store the canonical URL.
-    await cache.addAll(FILES.map(path=>new Request(asset(path),{cache:'reload',redirect:'error'})))
-  })())
+const cacheKey=path=>{const key=asset(path);key.searchParams.set('asset',FILES[path]);return key}
+async function stage(){
+  const target=await caches.open(CACHE)
+  // Fingerprinted keys let unchanged, large textures and audio migrate locally.
+  // Never reuse an earlier shell or serve a redirect as a navigation.
+  const queue=Object.keys(FILES)
+  async function copy(){
+    while(queue.length){
+      const path=queue.shift(),key=cacheKey(path)
+      let response=await caches.match(key,{ignoreVary:true})
+      if(!response?.ok||response.redirected){
+        response=await fetch(key,{cache:'no-store',redirect:'error'})
+        if(!response.ok||response.redirected)throw Error('Missing asset '+path)
+        if(path==='index.html'){
+          const raw=await response.clone().text()
+          if(!raw.includes('name="release" content="'+__VERSION__+'"'))throw Error('Deployment in progress')
+        }
+      }
+      await target.put(key,response)
+    }
+  }
+  await Promise.all(Array.from({length:5},copy))
+}
+self.addEventListener('install',event=>event.waitUntil(stage()))
+self.addEventListener('message',e=>{
+  if(e.data?.type==='activate')e.waitUntil(self.skipWaiting())
+  if(e.data?.type==='version')e.ports[0]?.postMessage(__VERSION__)
 })
-self.addEventListener('message',e=>{if(e.data?.type==='activate')e.waitUntil(self.skipWaiting())})
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
   for(const name of await caches.keys())if(name.startsWith('ridgeline-')&&name!==CACHE)await caches.delete(name)
   await self.clients.claim()
@@ -18,10 +37,10 @@ self.addEventListener('fetch',event=>{
   const req=event.request,u=new URL(req.url)
   if(req.method!=='GET'||u.origin!==root.origin||!u.pathname.startsWith(root.pathname))return
   const path=u.pathname.slice(root.pathname.length)||'index.html'
-  if(!FILES.includes(path))return
+  if(!Object.hasOwn(FILES,path))return
   if(req.mode==='navigate'&&u.searchParams.has('update'))return
   event.respondWith((async()=>{
-    const hit=await caches.match(asset(path),{cacheName:CACHE,ignoreVary:true})
+    const hit=await caches.match(cacheKey(path),{cacheName:CACHE,ignoreVary:true})
     if(hit&&!hit.redirected)return hit
     return fetch(req)
   })())
