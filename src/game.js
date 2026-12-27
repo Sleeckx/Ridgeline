@@ -334,7 +334,7 @@ function paint(){
   $('progress').style.transform='scaleX('+p.s/LENGTH+')'
   $('pin').style.left=p.s/LENGTH*100+'%'
   $('left').textContent=LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m'
-  $('section').textContent=mode==='coast'?(personal?'Personal best':'Finish'):p.s>225&&p.s<620?'Upper Timber':p.s>732&&p.s<800?'Fir Bend':NAMES[p.section]
+  $('section').textContent=mode==='coast'?(personal?'Personal best':'Finish'):p.s>225&&p.s<620?'Upper Timber':p.s>732&&p.s<800?'Fir Bend':p.s>1210&&p.s<1317?'Glacier Falls':p.s>=1317&&p.s<1390?'Mirror Lake':NAMES[p.section]
   if(mode==='coast')$('left').textContent='Eagle Pass'
   $('brake').style.opacity=String(p.brake)
   const flight=p.air>.19&&!p.grounded&&!p.resetTime

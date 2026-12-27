@@ -1,4 +1,6 @@
 import {understory} from './forest.js'
+import {FALLS,LAKE_Y,cascades} from './basin.js'
+import {shoulder} from './shoulders.js'
 import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES} from './course.js'
 const {abs,PI,cos,sin}=Math
 export const SLAB=80
@@ -126,6 +128,63 @@ export function setDress(start){
     }
   }
   const distant=understory(start,SLAB,trees)
+  if(start>=1040&&start<1520){
+    const clear=(arr,test)=>{
+      let n=0
+      for(const entry of arr)if(!test(entry))arr[n++]=entry
+      arr.length=n
+    }
+    const bank=({r,u})=>r.s>1158&&r.s<1404&&u<-5&&u>=-238&&shoulder(r,u)[1]<LAKE_Y+.35
+    const clearing=({r,u,h})=>u<0
+      ?r.s>1202&&r.s<1390&&-u<61&&(h>2.7||-u<8)
+      :r.s>1228&&r.s<FALLS+14&&u<23
+    for(const a of [trees,distant])clear(a,t=>bank(t)||clearing(t))
+    clear(stones,t=>bank(t)||(t.u>0&&t.r.s>1234&&t.r.s<1318&&(t.h>1.3||abs(t.r.s-FALLS)<6))||(t.u<0&&t.r.s>1210&&t.r.s<1375&&t.h>.43))
+    clear(plants,t=>bank(t)||abs(t.r.s-FALLS)<6)
+    if(start===1280){
+      for(let i=0;i<62;i++){
+        const side=i%2?1:-1
+        const s=FALLS+side*sample(2.84,8.27)
+        const r=line(s),u=r.w+sample(1.31,7.36)
+        const size=.21+rand()**1.91*1.14
+        stones.push({r,u,w:size,h:size*sample(.63,1.14),d:size*sample(.9,1.49),yaw:rand()*Math.PI,tone:sample(.29,.64)})
+      }
+    }
+    // Broken shoreline, low young trees and dark wet talus.
+    for(let i=0;i<122;i++){
+      const s=start+rand()*SLAB
+      if(s<1176||s>1410)continue
+      const r=line(s),u=-sample(8,231),bed=shoulder(r,u)[1]
+      if(bed<LAKE_Y-.9||bed>LAKE_Y+23||-u<25||s>1330&&-u<40)continue
+      if(bed>LAKE_Y+1&&rand()>.21){
+        const h=sample(4.5,17)
+        distant.push({r,u,w:h*sample(.28,.4),h,species:Math.floor(4*rand()),yaw:sample(-3,3),light:sample(.67,1.02),distant:true})
+      }else{
+        const size=sample(.46,2.4)
+        block(r,u,size,size*.8,size*.97)
+      }
+    }
+    // Keep roots away from the lip, rock steps and both splash zones.
+    const channel=({r,u})=>{
+      const f=u>0?cascades[0]:cascades[1]
+      const [x,y,z]=shoulder(r,u)
+      const cross=(x-f.x)*f.nz-(z-f.z)*f.nx
+      const out=(x-f.x)*f.nx+(z-f.z)*f.nz
+      return out> -6&&out<12&&(abs(cross)<5.2||y<LAKE_Y+.93&&u<0)
+    }
+    for(let i=0;i<168;i++){
+      const s=start+rand()*SLAB
+      if(s<1255||s>1450)continue
+      const r=line(s),u=s>1355?-sample(24,128):sample(18,76)
+      const [x,bed,z]=shoulder(r,u)
+      if((u<0&&bed<LAKE_Y+1.43)||sin(x*.15-z*.061)<-.53)continue
+      const steep=abs(shoulder(r,u+1)[1]-shoulder(r,u-1)[1])*.5
+      if(steep>1.17)continue
+      const h=sample(5.1,14.4)*(1-.26*steep)
+      distant.push({r,u,w:h*sample(.28,.4),h,species:Math.floor(4*rand()),yaw:sample(-3,3),light:sample(.72,1.08),distant:true})
+    }
+    for(const a of [trees,distant])clear(a,channel)
+  }
   return {trees,stones,plants,signs,distant}
 }
 // Each 80 m strip occupies a 192x656 tile, with eight texels of end padding.

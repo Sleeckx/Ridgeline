@@ -1,5 +1,6 @@
 import {steerFork} from './steering.js'
 import {relaxed,balance} from './balance.js'
+import {wetZone,sprayRunoff} from './basin.js'
 import {clamp,mix,smooth,damp,line,roadHeight,verge,LENGTH,GATES,sector,openRidge} from './course.js'
 const {abs,sign,atan,sin,cos,max,min}=Math
 export const STEP=1/120
@@ -7,7 +8,7 @@ const ratios=[0,425,305,235,194,163]
 export function reset(){
   const r=line(0)
   return {s:0,fork:0,spin:0,spinRate:0,rearSpin:0,rearRate:0,u:0,velocity:0,v:0,vy:0,y:roadHeight(r,0),pitch:atan(r.gr),roll:0,steer:0,heading:r.a,
-    body:relaxed(),time:0,gear:1,rpm:1950,shift:0,throttle:0,brake:0,travel:0,sv:0,grounded:true,land:0,air:0,jump:0,
+    body:relaxed(),time:0,gear:1,rpm:1950,shift:0,throttle:0,brake:0,travel:0,sv:0,grounded:true,land:0,air:0,jump:0,mud:0,
     kick:0,rough:0,hopDelay:0,hopHeld:false,departure:null,resetTime:0,recoveries:0,resetAt:0,resetSpeed:0,guard:0,lastSafe:0,top:0,airtime:0,bestAir:0,splits:[],section:0,turn:0,shade:0,side:0,apex:0}
 }
 // Only the near physical surface is sampled here. The distant ring and all
@@ -100,7 +101,13 @@ function advance(p,dt,input){
   // Friction budget is shared by cornering and braking. On an outside line the bank adds grip.
   const inside=clamp(sign(corner)*p.u/r.w,-1,1)
   const demand=v*v*abs(k)
-  const grip=(10.6+abs(r.bank)*10)*(1-edge*.37)*(1-p.brake*.28)
+  // Sample the crossing independently of rendering. Retain the same
+  // surveyed wheel heights and let the tread shed mud over a few metres.
+  const wash=p.grounded&&wetZone(p.s)>0?sprayRunoff(p.u/r.w,p.s):null
+  const wet=wash?.pool||0
+  const targetMud=wash?clamp(.31*wash.damp+.56*wash.clay+.2*wet):0
+  p.mud=damp(p.mud,targetMud,targetMud>p.mud?18:4,dt)
+  const grip=(10.6+abs(r.bank)*10)*(1-edge*.37)*(1-p.brake*.28)*(1-.13*p.mud-.06*wet)
   const slip=clamp((demand-grip)*.08)
   const autoLift=smooth(.011,.037,max(abs(k),abs(next.k)*.86))*(1-.5*assist)
   p.throttle=damp(p.throttle,(1-p.brake)*(1-autoLift*.62),7,dt)
@@ -114,7 +121,7 @@ function advance(p,dt,input){
   const torque=(1-.047*(p.gear-1))*(1-.51*smooth(6700,8950,p.rpm))
   const power=(p.shift?.13:1)*p.throttle*torque*8.15
   const drag=.0047*v*v
-  const scrub=edge*(2.5+v*.27)+slip*(3+v*.14)+autoLift*1.66
+  const scrub=edge*(2.5+v*.27)+slip*(3+v*.14)+autoLift*1.66+clamp(v/11)*(.56*p.mud+.95*wet)
   let accel=p.grounded?power-drag-p.brake*13.8-scrub-9.81*sin(atan(r.gr))-.56:-drag*.27
   if(v<5&&p.brake<.15)accel=max(2.4,accel)
   p.v=clamp(v+accel*dt,0,42)
@@ -125,7 +132,7 @@ function advance(p,dt,input){
   const steer=p.steer*min(10.65,v*.67)*(.62+.38*control)
   const restoring=p.u*(.79+assist*1.19)*(1-.91*control)
   const target=steer-correction*(.68+.26*slip)*(1-control*.91)-restoring
-  p.velocity=damp(p.velocity,clamp(target,-.76*p.v,.76*p.v),p.grounded?7.4-edge*1.35:.54,dt)
+  p.velocity=damp(p.velocity,clamp(target,-.76*p.v,.76*p.v),p.grounded?7.4-edge*1.35-1.6*p.mud:.54,dt)
   p.u+=p.velocity*dt
   if(off<.84&&p.grounded)p.lastSafe=p.s
   p.kick=max(0,p.kick-dt*3)

@@ -9,7 +9,7 @@ typedef struct {float x,y,z,u,v,r,g,b,lat,water;} Vertex;
 typedef struct {float x,y,z,u,v,r,g,b,lat,water; int clip;} Point;
 typedef struct {int w,h;u32* data;} Mip;
 typedef struct {int count,repeat,alpha,type;Mip level[14];} Material;
-static Material materials[16];
+static Material materials[18];
 static Mip mountain;
 static Point projected[28672];
 static float matrix[16];
@@ -152,6 +152,11 @@ static void triangle(Point a,Point b,Point c,Material *m){
           base=blend(base,(Vec){granite.x*.84f,granite.y*.91f,granite.z},cliff);
         }
         color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
+      }else if(m->type==11){
+        color=lakeSurface(u,v,red*z,ray,z);
+      }else if(m->type==12){
+        color=spillColor(u,v,red*z,green*z,blue*z);
+        if(color.x<0)continue;
       }else if(m->type==8){
         Vec stone=gneiss(level,lod,ray,z,lat*z,water*z);
         color=(Vec){stone.x*red*z,stone.y*green*z,stone.z*blue*z};

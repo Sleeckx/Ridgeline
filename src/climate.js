@@ -58,7 +58,7 @@ export function snapshotFactory(field){
       forkAngle:p.fork,frontWheelAngle:p.spin,frontWheelSpeed:p.spinRate,
       rearWheelAngle:p.rearSpin,rearWheelSpeed:p.rearRate,
       time,station:p.s,quality,eye:[x,y,z],heading:p.heading,forest,
-      offset:p.u,speed:p.v,airborne:!p.grounded,airTime:p.air,aboveGround:p.jump,offRidge:!!p.departure,
+      offset:p.u,speed:p.v,mud:p.mud,airborne:!p.grounded,airTime:p.air,aboveGround:p.jump,offRidge:!!p.departure,
       zenithRGB:zenith,horizonRGB:horizon,sunVector:SUN,
       valleyFogColor:FOG_COLOR,valleyFogDensity:d,fogScaleHeight:FOG_SCALE_HEIGHT,
       puddleGlintTint:WATER_TINT,...water,

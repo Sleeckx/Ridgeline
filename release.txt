@@ -1,1 +1,1 @@
-0.4.3 Keep the screen awake while riding and exploring, release it in the background
+0.5.0 Ride past Glacier Falls and Mirror Lake with wet clay, cross-trail runoff, spray and spatial waterfall audio

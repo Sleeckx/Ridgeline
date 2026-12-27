@@ -1,4 +1,5 @@
 import {verge,mix,smooth,LENGTH} from './course.js'
+import {basinHeight,lakeSide,FALLS,cascades,shelfHeight} from './basin.js'
 const {abs,min,max,sin,cos,tanh,sign}=Math
 export function shoulder(r,u,beyond=0){
   const d=abs(u),side=sign(u)
@@ -20,6 +21,18 @@ export function shoulder(r,u,beyond=0){
     }
     h-=max(0,d-59)*(.45+.96*smooth(95,315,d))+(side===1?1.12:.45)*max(0,d-97)
     h-=smooth(322,550,d)*820
+  }
+  if(lakeSide(r.s,u)){
+    h=basinHeight(r.s,d,x,z,h)
+    if(r.s>1310&&r.s<1495)h=shelfHeight(cascades[1],d,x,z,h)
+  }
+  if(u>5.5&&r.s>1190&&r.s<1440)h=shelfHeight(cascades[0],d,x,z,h)
+  // The cut in the right bank catches the cascade and guides it down to
+  // the existing banked turn. No terrain correction reaches a riding line.
+  if(u>r.w+.18&&abs(r.s-FALLS)<14){
+    const weight=smooth(r.w+.18,r.w+1.6,u)*(1-smooth(10.3,15,u))*(1-smooth(3.1,10,abs(r.s-FALLS)))
+    const channel=r.h+r.bank*r.w+.095*(u-r.w)+.048*sin(z*.49+x*.86)
+    h=mix(h,channel,weight)
   }
   h-=smooth(23,340,abs(beyond))*1310
   return [x,h,z]

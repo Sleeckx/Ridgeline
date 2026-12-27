@@ -58,11 +58,12 @@ export async function makeRaster(canvas,wasm){
   function upload(mesh){
     const g=mesh.geometry,mat=mesh.material
     const name=mat.name,road=name==='road',massif=name==='massif',slope=name==='slope'
-    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9,machine:10}[name]||0
+    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9,machine:10,lake:11,spill:12}[name]||0
     let id=ids.get(mat)
     if(id===undefined){
-      id=ids.size
-      if(id>=13)throw new Error('Exceeded portable material slots')
+      // 13..15 are auxiliary images shared by all ground materials.
+      id=ids.size+(ids.size>=13?3:0)
+      if(id>=18)throw new Error('Exceeded portable material slots')
       ids.set(mat,id)
       register(mat.map,id,type,mat.alphaTest)
       if(road){
@@ -71,7 +72,7 @@ export async function makeRaster(canvas,wasm){
       }
     }
     const a=g.attributes,n=a.position.count
-    if(n>28672)throw new Error('Portable mesh batch too large')
+    if(n>28672&&!g.userData.columns)throw new Error('Portable mesh batch too large')
     const p=a.position.array,uv=a.uv.array,l=a.color.array,norm=a.normal.array
     const flow=a.drain?.array,bend=a.bend?.array
     const tiled=!!g.userData.columns
@@ -81,9 +82,9 @@ export async function makeRaster(canvas,wasm){
       const b=i*10,j=i*3
       interleaved[b]=p[j];interleaved[b+1]=p[j+1];interleaved[b+2]=p[j+2]
       interleaved[b+3]=uv[i*2];interleaved[b+4]=uv[i*2+1]
-      interleaved[b+5]=Math.sqrt(Math.max(0,l[j]))
-      interleaved[b+6]=road||slope||massif?l[j+1]:Math.sqrt(l[j+1])
-      interleaved[b+7]=road||slope||massif?l[j+2]:Math.sqrt(l[j+2])
+      interleaved[b+5]=type>=11?l[j]:Math.sqrt(Math.max(0,l[j]))
+      interleaved[b+6]=road||slope||massif||type>=11?l[j+1]:Math.sqrt(l[j+1])
+      interleaved[b+7]=road||slope||massif||type>=11?l[j+2]:Math.sqrt(l[j+2])
       if(road){
         const incidence=norm[j]*SUN[0]+norm[j+1]*SUN[1]+norm[j+2]*SUN[2]
         interleaved[b+5]*=Math.sqrt(Math.min(1.38,.49+1.6*Math.max(0,incidence)))

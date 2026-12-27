@@ -1,4 +1,7 @@
 import {shoulder} from './shoulders.js'
+import {waterLights} from './water-light.js'
+import {createTarn} from './tarn.js'
+import {lookAhead} from './basin.js'
 import {hdrAvailable,configureDisplay,exposureMeter} from './display.js'
 import {lightingAsset} from './light-atlas.js'
 import {createDust} from './dust.js'
@@ -100,15 +103,17 @@ function art(){
   return {flag,board,finish:sign('FINISH'),gate:sign('RIDGELINE MX')}
 }
 const grid=[.28,.62,1.1,1.65,2.45,3.8,5.6,8.2,12,17,23,30]
+const shelfGrid=grid.concat([4.7,6.4,7.3,9.1,10.1,11,13,14,15,16,18.3,19.7,21.2,25,27]).sort((a,b)=>a-b)
 function buildTerrain(o,s,reduced){
-  const b=o.road,steps=reduced?10:16,cols=steps+1+2*grid.length
+  const lateral=s===1280?shelfGrid:grid
+  const b=o.road,steps=reduced?10:16,cols=steps+1+grid.length+lateral.length
   const rows=reduced?SLAB:SLAB*2
   if(reduced)b.columns=cols
   for(let j=0;j<=rows;j++){
     const r=line(s+SLAB*j/rows),flow=drainage(r)
     for(let k=0;k<cols;k++){
       const n=k-grid.length
-      const u=n<0?-r.w-grid[-n-1]:n>steps?r.w+grid[n-steps-1]:r.w*(2*n/steps-1)
+      const u=n<0?-r.w-grid[-n-1]:n>steps?r.w+lateral[n-steps-1]:r.w*(2*n/steps-1)
       const dist=abs(u)-r.w,track=clamp(1-dist/1.26)
       const t=.5+u*.5/r.w,du=.008*sin(r.s*.49+u*.4)+.011*sin(r.s*.16+u*.71)
       const v=verge(r,u)
@@ -119,6 +124,13 @@ function buildTerrain(o,s,reduced){
       const [x,y]=shadeUV(s,r.s,u)
       const vertex=shoulder(r,u)
       vertex[1]-=smooth(23.5,32.5,abs(u))*6
+      if(lateral!==grid&&(j===0||j===rows)&&n>steps&&!grid.includes(lateral[n-steps-1])){
+        const d=lateral[n-steps-1],next=grid.findIndex(a=>a>d)
+        const a=grid[next-1],b=grid[next]
+        const left=shoulder(r,r.w+a),right=shoulder(r,r.w+b)
+        left[1]-=smooth(23.5,32.5,r.w+a)*6;right[1]-=smooth(23.5,32.5,r.w+b)*6
+        for(let id=0;id<3;id++)vertex[id]=mix(left[id],right[id],(d-a)/(b-a))
+      }
       const i=b.point(vertex,t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
       const turf=smooth(123,135,r.s-LENGTH+.051*u*u)
       b.drain.push((u/r.w)*(1-.83*turf)+1.23*turf,r.s,flow[0],flow[1])
@@ -286,6 +298,8 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     cockpit=createCockpit(scene,camera,tex.cockpit)
   }
   const range=outerRange(field,mats.massif),apron=skirt(mats.slope,renderer.software)
+  const water=renderer.software?{lake:{name:'lake'},spill:{name:'spill'}}:waterLights(atmosphere,reflections)
+  const tarn=createTarn(scene,water,renderer.software)
   const groups=[],placements=[],survey=[]
   // All sightlines, including large rock silhouettes, are populated before
   // frame one. Only the road tessellation and close detail stream in later.
@@ -301,7 +315,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     g.visible=false;groups.push(g);scene.add(g)
   }
   for(let s=-SLAB;s<=SLAB*3;s+=SLAB)create(s)
-  scene.add(apron,range)
+  scene.add(...apron,range)
   const stands=createStands(scene,mats,renderer.software)
   const machine=machineSurface(atmosphere,renderer.software)
   const steering=frontAssembly(scene,machine,renderer.software)
@@ -331,6 +345,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     camera.rotation.set(home?-.036:-.111+p.pitch*.46+.23*Math.atan(line(p.s+5+v*.28).gr)-min(.21,p.jump*.065)+bump*.21,-p.heading,-p.roll*(steady?.1:.34),'YXZ')
     camera.fov=home?83:86+6*boost+clamp(p.jump*.55,0,4)*impulse
     camera.near=.12
+    if(!steady)camera.rotation.y-=lookAhead(p.s)
     const external=flightCamera(camera,p,steady)
     camera.updateProjectionMatrix()
     if(p.coast&&!external){
@@ -349,6 +364,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     const stamp=now()
     rider.draw(p,external,stamp,steady)
     frame=snapshot(p,camera.position,stamp,quality)
+    frame.basinVisible=tarn(p.s,camera)
     frame.exposure=meter(p.s,stamp,r.f)
     frame.displayHDR=renderer.hdr===true
     frame.cockpit=home?[0,0,0]:bike

@@ -1,5 +1,6 @@
 import {line,roadHeight,LENGTH,random} from './course.js'
 import {clamp01,ramp,mix} from './alps.js'
+import {sprayRunoff,FALLS} from './basin.js'
 const {abs,max,min,sin,cos,exp,floor}=Math
 
 // Hydrology is a read-only survey of the original 120 Hz course. Catchments
@@ -77,18 +78,43 @@ export function rutAt(lateral,moisture,grain=.5,station=0){
   const roughness=mix(mix(mix(.85+.10*grain,.45+.2*grain,damp),.12+.13*grain,clay),.025+.03*grain,puddle)
   return {damp,clay,puddle,wetness:wet*damp,roughness}
 }
+export function surfaceAt(lateral,moisture,grain=.5,station=0){
+  const rut=rutAt(lateral,moisture,grain,station)
+  if(station<=FALLS-48||station>=FALLS+55)return rut
+  const wash=sprayRunoff(lateral,station,grain)
+  const damp=max(rut.damp,wash.damp),clay=max(rut.clay,wash.clay),puddle=max(rut.puddle,wash.pool)
+  const roughness=mix(mix(mix(.85+.10*grain,.45+.2*grain,damp),.12+.13*grain,clay),.025+.03*grain,puddle)
+  const wetness=max(rut.wetness,.46*wash.damp+.38*wash.clay,wash.pool)
+  return {damp,clay,puddle,wetness,roughness}
+}
+// Static survey of average moisture across a cross section. Store one
+// sample every half metre, so leaning or orbiting never repeats the survey.
+const widthAverage=new Float32Array(N).fill(-1)
+function averageAt(index){
+  if(widthAverage[index]>=0)return widthAverage[index]
+  let sum=0
+  for(let i=0;i<2;i++){
+    const side=i?1:-1,n=channels[i][index]
+    for(let k=0;k<12;k++)sum+=surfaceAt(side*(k+.5)/12,n,.5,index*step).wetness
+  }
+  return widthAverage[index]=sum/24
+}
 export function waterNear(s){
   let sum=0,pool=0,dist=100,level=0
   for(let j=0;j<40;j++){
-    const d=j*.6+1.6,r=line(s+d),moisture=drainage(r)
+    const d=j*.6+1.6,station=s+d
+    const k=min(N-1.001,max(0,station/step)),id=floor(k)
+    sum+=mix(averageAt(id),averageAt(id+1),k-id)
+    if(d>=16||pool>=1)continue
     for(let i=0;i<2;i++){
-      const n=moisture[i],side=i?1:-1
-      for(let f=-4;f<=4;f++)sum+=rutAt(side*(.44+.08*f),n,.5,r.s).wetness*.08
-      const w=rutAt(.44*side,n,.5,r.s).puddle
-      if(w>pool&&d<16){
+      const channel=channels[i],n=mix(channel[id],channel[id+1],k-id),side=i?1:-1
+      if(n<.694&&abs(station-FALLS)>55)continue
+      const w=surfaceAt(.44*side,n,.5,station).puddle
+      if(w>pool){
+        const r=line(station)
         pool=w;dist=d;level=roadHeight(r,side*.44*r.w)+.022
       }
     }
   }
-  return {averageTrailWetness:sum/80,puddleAmount:pool,puddleRange:dist,puddleY:level}
+  return {averageTrailWetness:sum/40,puddleAmount:pool,puddleRange:dist,puddleY:level}
 }

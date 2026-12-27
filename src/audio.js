@@ -1,6 +1,7 @@
 import {clamp,smooth,forest} from './course.js'
 import {tireMoisture} from './dust.js'
-const tracks=['woods','idle','motor','high','wind','wheels','gravel']
+import {FALLS,fallsSound,wetZone} from './basin.js'
+const tracks=['woods','idle','motor','high','wind','wheels','gravel','falls']
 const impacts=['spray','touchdown']
 
 // Sample after every fixed step. A fast rider can clear a narrow pocket
@@ -21,7 +22,7 @@ export function contacts(emit){
       emit('touchdown',.13+.59*Math.sqrt(p.land),1.16-.24*p.land,.052*p.roll)
     }
     let water=0
-    if(p.v>2.2&&!p.departure&&Math.abs(p.u)>.4){
+    if(p.v>2.2&&!p.departure&&(Math.abs(p.u)>.4||wetZone(p.s)>.03)){
       const front=tireMoisture(p.s+.72,p.u).puddle
       const rear=tireMoisture(p.s-.72,p.u).puddle
       water=Math.max(front,rear)
@@ -60,8 +61,11 @@ export class Mix{
       if(impacts.includes(name)){this.buffers[name]=data;return}
       const src=ctx.createBufferSource(),gain=ctx.createGain()
       src.buffer=data;src.loop=true;gain.gain.value=0
-      src.connect(gain).connect(this.out);src.start()
-      this.fx[name]={src,gain}
+      const side=name==='falls'?ctx.createStereoPanner():null
+      if(side)src.connect(gain).connect(side).connect(this.out)
+      else src.connect(gain).connect(this.out)
+      src.start()
+      this.fx[name]={src,gain,side}
       if(this.last)this.drive(...this.last)
     }catch(e){console.warn('Audio layer unavailable',name,e)}
   }
@@ -102,6 +106,11 @@ export class Mix{
     set('motor',(1-low)*(1-top*.88)*power,clamp(rev/4900,.6,1.69))
     set('high',top*power*.8,clamp(rev/7020,.74,1.38))
     set('woods',on?.07+.19*forest(p.s)+.13*(1-rush):.245)
+    if(ride&&Math.abs(p.s-FALLS)<210){
+      const [roar,pan]=fallsSound(p)
+      set('falls',roar)
+      this.fx.falls?.side.pan.setTargetAtTime(pan,t,.07)
+    }else set('falls',0)
     set('wind',rush*rush*.39,.68+.58*rush)
     set('wheels',p.grounded?rush*(.39+p.rough*.48+p.land*.7):0,.67+1.06*rush)
     set('gravel',p.grounded?rush*(.23+p.rough*1.08+p.land*.86+.58*p.brake):0,1.13+rush*.7)

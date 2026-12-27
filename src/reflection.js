@@ -2,6 +2,7 @@ import * as T from 'three/webgpu'
 import {Fn,uniform,float,vec2,vec3,vec4,dot,max,mix,smoothstep,atan,texture,clamp,saturate} from 'three/tsl'
 import {CENTER_X,CENTER_Z,SIZE} from './alps.js'
 import {WATER_TINT} from './climate.js'
+import {LAKE_Y} from './basin.js'
 
 // Low-cost angular occlusion from the actual mesh for both backends. On WebGPU
 // High only, a second view resolves the reflected faces, trees and cloud banks.
@@ -18,7 +19,8 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
   const forward=new T.Vector3(),up=new T.Vector3()
   const plane=new T.Plane(),clip=new T.Vector4(),q=new T.Vector4()
   let lastStation=-100,frame=0,lastPlane=-1e4
-  const reflected=Fn(([p,ray,ripple])=>{
+  const planeType=uniform(0)
+  const reflected=Fn(([p,ray,ripple,tarn])=>{
     const angle=atan(ray.x,ray.z.negate()).div(2*Math.PI).add(.5/w)
     const profile=texture(silhouette,vec2(angle,.5)).level(0)
     const elevation=profile.r.mul(1.5).sub(.2)
@@ -38,13 +40,14 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     const snow=smoothstep(770,1320,samplePos.y).mul(aspect)
     const face=mix(vec3(.021,.042,.093),vec3(.19,.39,.69),snow).add(vec3(.48,.31,.16).mul(direct).mul(snow.mul(1.46).add(.53)))
     const rock=atmosphere.aerial(face,samplePos)
-    const sky=mix(rock,atmosphere.sky(ray),crest)
+    const sky=mix(rock,tarn?atmosphere.skyRadiance(ray):atmosphere.sky(ray),crest)
     if(!allowed)return sky.mul(glint)
     const q=transform.mul(vec4(p,1))
     const coord=q.xy.div(max(.01,q.w)).mul(vec2(.5,-.5)).add(.5).add(ripple.mul(.61))
     const view=texture(target.texture,coord).level(0).rgb
     const edge=saturate(vec2(.5).sub(coord.sub(.5).abs()).mul(18))
-    return mix(sky,view,gain.mul(edge.x).mul(edge.y)).mul(glint)
+    const weight=tarn?planeType:planeType.oneMinus()
+    return mix(sky,view,gain.mul(weight).mul(edge.x).mul(edge.y)).mul(glint)
   })
   function update(snap,width,height){
     if(Math.abs(snap.station-lastStation)>2){
@@ -58,10 +61,12 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
       silhouette.needsUpdate=true
       lastStation=snap.station
     }
-    const show=allowed&&snap.quality==='High'&&snap.puddleAmount>.16&&snap.puddleRange<16&&snap.eye[1]>snap.puddleY+.12
-    gain.value=show?Math.min(1,snap.puddleAmount*1.6):0
+    const tarn=snap.station>1160&&snap.station<1374&&snap.eye[1]>LAKE_Y+.2
+    const show=allowed&&snap.quality==='High'&&(tarn||snap.puddleAmount>.16&&snap.puddleRange<16&&snap.eye[1]>snap.puddleY+.12)
+    planeType.value=tarn?1:0
+    gain.value=show?(tarn?1:Math.min(1,snap.puddleAmount*1.6)):0
     if(!show)return false
-    const y=snap.puddleY
+    const y=tarn?LAKE_Y:snap.puddleY
     // Reproject with the previous view between captures. No feedback loop:
     // reflective soil and cockpit only live on the main camera's layer.
     if(++frame%2===0&&Math.abs(lastPlane-y)<.37&&target.width===Math.ceil(width*.5))return false

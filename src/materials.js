@@ -3,6 +3,7 @@ import {Fn,If,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGe
 import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {DRY_ROUGHNESS,DAMP_ROUGHNESS,CLAY_ROUGHNESS,POOL_ROUGHNESS} from './water.js'
+import {FALLS} from './basin.js'
 const viewNormal=Fn(([world])=>normalize(cameraViewMatrix.mul(vec4(world,0)).xyz))
 const up=vec3(0,1,0)
 const model=(parameters={})=>new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.88,...parameters})
@@ -97,6 +98,28 @@ export const rutMask=Fn(([lateral,water,grain,station])=>{
     graduation(CLAY_ROUGHNESS,grain),clay),graduation(POOL_ROUGHNESS,grain),pool)
   return vec4(damp,clay,pool,rough)
 })
+// Runoff is local to the waterfall. Three broken, cross-slope channels
+// join the only two tyre depressions. Match sprayRunoff in basin.js.
+const fallMask=Fn(([u,station,grain])=>{
+  const mask=vec3(0).toVar()
+  const t=station.sub(FALLS)
+  If(t.greaterThan(-48).and(t.lessThan(55)).and(abs(u).lessThan(1.45)),()=>{
+    const shield=smoothstep(-48,-13,t).mul(smoothstep(16,55,t).oneMinus())
+    const eddy=sin(u.mul(9).add(t.mul(1.57))).mul(.14).add(sin(u.mul(25).sub(t.mul(2.23))).mul(.063)).add(grain.sub(.5).mul(.49))
+    const stream=abs(t.add(u.mul(.91)).add(eddy).add(sin(u.mul(4.2)).mul(.28)))
+    const lobe=abs(t.sub(3.85).add(u.mul(.48)).sub(eddy.mul(1.44)).add(cos(u.mul(5.43)).mul(.33)))
+    const trickle=abs(t.add(8.07).add(u.mul(.77)).add(eddy).add(cos(u.mul(11)).mul(.19)))
+    const flow=max(smoothstep(.39,1.26,stream).oneMinus(),
+      max(smoothstep(.23,.82,lobe).oneMinus().mul(.86),smoothstep(.13,.62,trickle).oneMinus().mul(.66)))
+    const earth=shield.mul(smoothstep(.93,1.42,abs(u)).oneMinus())
+    const low=sin(t.mul(1.71).add(u.mul(5))).mul(.22).add(cos(t.mul(.426).sub(u.mul(13))).mul(.19))
+      .add(sin(t.mul(3.43).add(u.mul(21))).mul(.13)).add(grain.sub(.5).mul(.52))
+    const clay=smoothstep(.04,.66,earth.mul(low.add(.63)))
+    const damp=max(clay,earth.mul(.98))
+    mask.assign(vec3(damp,clay,max(flow,smoothstep(.94,1.15,earth.mul(low.add(.57))).mul(.84))))
+  })
+  return mask
+})
 function ground(tex,a,mirror,hill){
   const m=new T.MeshPhysicalNodeMaterial({side:T.DoubleSide,metalness:0,specularIntensity:1})
   const p=positionWorld,n=normalWorldGeometry,drain=attribute('drain','vec4'),chart=attribute('chart','vec3')
@@ -109,7 +132,9 @@ function ground(tex,a,mirror,hill){
   const hollow=sin(drain.y.mul(3.21).add(lateral.mul(22.7))).mul(.014)
     .add(cos(drain.y.mul(7.23).sub(lateral.mul(16.65))).mul(.017))
   const wet=rutMask(lateral.add(hollow.mul(smoothstep(.43,.88,moisture))),moisture,grain,drain.y)
-  const damp=wet.x,clay=wet.y,puddle=smoothstep(.23,.82,wet.z)
+  const sheet=fallMask(lateral,drain.y,grain)
+  const damp=max(wet.x,sheet.x),clay=max(wet.y,sheet.y)
+  const puddle=smoothstep(.23,.82,max(wet.z,sheet.z))
   const runoff=smoothstep(.57,.81,x).mul(smoothstep(1.04,1.37,x).oneMinus()).mul(moisture)
     .mul(smoothstep(.12,.37,chips.g.add(sin(p.z.mul(1.27).add(x.mul(17))).mul(.11))))
   // Compute gradients uniformly before branching. The dry crown never needs
@@ -121,14 +146,16 @@ function ground(tex,a,mirror,hill){
     return out
   })()
   const fringe=x.add(cover.r.sub(.1).mul(.52)).add(chips.g.mul(.63)).add(sin(drain.y.mul(1.67)).mul(.029))
-  const edge=smoothstep(.889,1.184,fringe)
+  const edge=smoothstep(.889,1.184,fringe.sub(sheet.x.mul(.124)))
   const stain=packed.b.oneMinus()
   const crown=soil.mul(chips.mul(.9).add(vec3(.64,.91,1.03))).mul(detail.b.mul(.39).add(.83))
   const mud=crown.mul(float(1).sub(damp.mul(.4))).mul(mix(vec3(1),vec3(.49,.51,.56),clay))
   const substrate=mix(mud,vec3(.021,.016,.011),puddle.mul(.9))
   const albedo=mix(substrate,cover,edge)
   m.colorNode=albedo.mul(variation.r).mul(float(1).sub(stain.mul(.41)).sub(runoff.mul(.33)))
-  m.roughnessNode=mix(wet.w,float(.94),edge)
+  const rough=mix(mix(mix(graduation(DRY_ROUGHNESS,grain),graduation(DAMP_ROUGHNESS,grain),damp),
+    graduation(CLAY_ROUGHNESS,grain),clay),graduation(POOL_ROUGHNESS,grain),puddle)
+  m.roughnessNode=mix(rough,float(.94),edge)
   m.iorNode=mix(float(1.48),float(WATER_IOR),puddle)
   const wave=sin(p.x.mul(11).add(p.z.mul(14)).sub(a.time.mul(1.6))).mul(.63)
   const ripple=vec2(sin(p.x.mul(31).add(p.z.mul(18)).add(a.time.mul(3))).add(wave),
@@ -148,6 +175,7 @@ function ground(tex,a,mirror,hill){
     const ray=reflect(view,normal)
     const fresnel=pow(saturate(dot(view.negate(),normal)).oneMinus(),5).mul(1-WATER_F0).add(WATER_F0)
     const weight=saturate(clay.mul(.18).add(puddle.mul(.82))).mul(fresnel)
+      .add(sheet.y.mul(.038)).add(sheet.z.mul(.096)).mul(edge.oneMinus()).clamp()
     const lit=surface.toVar()
     If(weight.greaterThan(.0008),()=>{
       const glint=mirror.reflected(p,ray,ripple)

@@ -1,5 +1,6 @@
 import {line,verge,smooth,mix,clamp,random} from './course.js'
-import {drainage,rutAt} from './water.js'
+import {drainage,surfaceAt} from './water.js'
+import {cascades,wetZone} from './basin.js'
 import {SUN} from './alps.js'
 
 const {sin,cos,min,max,abs,atan2,floor,hypot}=Math
@@ -11,7 +12,7 @@ const sortDepth=(a,b)=>b.depth-a.depth
 // not read any particle state, including the read-only moisture survey.
 export function tireMoisture(s,u){
   const r=line(s)
-  return rutAt(u/r.w,drainage(r)[u<0?0:1],.5,s)
+  return surfaceAt(u/r.w,drainage(r)[u<0?0:1],.5,s)
 }
 
 export function createDust(groundLight){
@@ -27,10 +28,10 @@ export function createDust(groundLight){
   const stats={dust:0,drift:0,dirt:0,spray:0,shafts:0}
   const keys=['dust','drift','dirt','spray','shafts']
 
-  function add(x,y,z,rx,ry,angle,alpha,kind,r,g,b,seed){
+  function add(x,y,z,rx,ry,angle,alpha,kind,r,g,b,seed,far=51){
     if(alpha<.001||visible.length>=DUST_LIMIT)return
     const depth=-(x*view[2]+y*view[6]+z*view[10]+view[14])
-    if(depth<.27||depth>51)return
+    if(depth<.27||depth>far)return
     const d=depth*zoom
     const pad=max(rx,ry)
     if(abs(x*view[0]+y*view[4]+z*view[8]+view[12])>d*aspect+pad||
@@ -49,7 +50,7 @@ export function createDust(groundLight){
   function airCell(id){
     if(cells.has(id))return cells.get(id)
     const rng=random(Math.imul(0x9e3779b9,id+1139)),items=[]
-    const f=line(id*4+2).f
+    const f=line(id*4+2).f*(1-wetZone(id*4+2))
     const count=Math.floor(3+f*21)
     for(let i=0;i<count;i++){
       const s=id*4+4*rng(),u=(rng()*2-1)*5.35,r=line(s)
@@ -105,6 +106,39 @@ export function createDust(groundLight){
     }
   }
 
+  // Analytic jets and mist from both shelves of each cascade. Their motion
+  // uses absolute age. Nothing needs to spawn when the rider rounds a bend.
+  const spraySeed=random(0x171259)
+  const plume=Array.from({length:112},()=>({
+    seed:spraySeed(),across:spraySeed()*2-1,spin:spraySeed()*6.28,cycle:spraySeed(),radius:spraySeed()
+  }))
+  function spray(p){
+    if(p.s<1080||p.s>1438)return
+    for(const f of cascades){
+      const sheet=f===cascades[0],scale=f.width/4.15
+      const fade=smooth(f.s-221,f.s-145,p.s)*(1-smooth(f.s+22,f.s+49,p.s))
+      if(fade<.001)continue
+      const cost=level<.55?2:1
+      for(let j=0;j<(sheet?112:64);j+=cost){
+        const {cycle,across,spin,seed,radius}=plume[j]
+        const shelf=j%5===1,drop=j>69
+        let u=cycle+clock*(.35+.49*seed)*(drop?1.64:1)
+        u-=floor(u)
+        const width=shelf?2.54:4.22
+        const lift=drop?u*(1-u)*7.5:u*(2.2+radius*2.7)
+        const slide=f.reach*(shelf?.435:1)+u*(drop?3.14:3.85+1.9*seed)+.48*cos(spin+u*5)
+        const offset=across*(width+2.06*u)+.73*sin(5*u+spin)
+        const x=f.x+f.nx*slide+scale*f.nz*offset
+        const z=f.z+f.nz*slide-scale*f.nx*offset
+        const y=f.y-f.h*(shelf?.376:1)+lift*scale+.04
+        const extent=drop?.016+.035*radius:(shelf?.73:1.04)*(.83+1.96*u+.86*radius)*scale
+        const strength=smooth(0,.14,u)*(1-smooth(.34,1,u))*fade*(cost===1?1:1.43)
+        const alpha=drop?.66:shelf?.20:.32
+        add(x,y,z,extent*1.21,extent*(drop?2.11:1),spin+.72*u,strength*alpha,drop?DROP:HAZE,.71,.88,1.02,seed,246)
+      }
+    }
+  }
+
   function throwFrom(p,s,u,front,kind,wet,force,age){
     const r=line(s)
     const q=particles[head]
@@ -156,7 +190,8 @@ export function createDust(groundLight){
       const t=rand(),f=i<n&&rand()<(front.puddle>.3?.69:.29)
       const s=p.s-step*t+(f?.72:-.72),u=p.u-p.velocity*dt*t
       const moisture=tireMoisture(s,u)
-      const kind=i>=n?HAZE:rand()<moisture.puddle*.95?DROP:EARTH
+      const mist=wetZone(s)*moisture.wetness
+      const kind=i>=n?(mist>.25?DROP:HAZE):rand()<moisture.puddle*.95+mist*.22?DROP:EARTH
       throwFrom(p,s,u,f,kind,moisture,strength,dt*t)
     }
   }
@@ -175,7 +210,11 @@ export function createDust(groundLight){
     }
     if(!home){
       if(dt>0)emit(p,dt,steady)
-      if(!p.departure&&!p.resetTime)drifting(p,frame.forest,frame.wind,steady)
+      if(!p.departure&&!p.resetTime){
+        const soaked=wetZone(p.s)
+        drifting(p,frame.forest*(1-soaked),frame.wind,steady)
+        spray(p)
+      }
       for(const q of particles){
         if(q.end<=stamp)continue
         const {kind,size,seed}=q
