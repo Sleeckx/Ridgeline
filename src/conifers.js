@@ -46,7 +46,7 @@ export function conifer(variant,lod){
   // Every resolution contains identical trunk rings and silhouette branches.
   // Near geometry only adds detail. At a transition its new faces begin as
   // zero-area lines on the trunk, then unfold gradually over metres of travel.
-  const rings=[-1.6,.01,.69,3.8,7.88,11.86],sides=7
+  const rings=[-1.6,.64,11.86],sides=6
   for(let j=0;j<rings.length;j++){
     const y=rings[j],p=stem(max(0,y)),t=max(0,y)/12
     const radius=R*(1-.966*t**1.25)*(1+.92*(1-smooth(-.21,.68,y)))
@@ -64,11 +64,11 @@ export function conifer(variant,lod){
     taperedLimb(bark,new T.Vector3(0,.27,0),new T.Vector3(.84*cos(a),-.21,.84*sin(a)),R*.67,.014,5,.46)
   }
   const dead=random(871+variant)
-  if(lod<2)for(let i=0;i<(lod===0?15:6);i++){
-    bark.tier=i<6?1:2
+  if(lod<2)for(let i=0;i<(lod===0?10:3);i++){
+    bark.tier=i<3?1:2
     const y=.9+dead()*max(1.4,low),a=2.4*i,r=.28+dead()*.8,origin=stem(y)
     const end=origin.clone().add(new T.Vector3(cos(a)*r,-.15+dead()*.24,sin(a)*r))
-    taperedLimb(bark,origin,end,.032,.006,4,.63)
+    taperedLimb(bark,origin,end,.032,.006,3,.63)
   }
   const rotation=rand()*TAU
   for(let j=0;j<sections;j++){
@@ -84,7 +84,7 @@ export function conifer(variant,lod){
       const droop=mix(-.205,.223,t)+.125*jitter()
       const twist=.53*jitter(),incline=(.56+rand()*1.14)*(rand()>.5?-1:1)
       const light=(.68+.54*rand())*mix(.51,1.14,t)
-      const layer=(j%2===0&&k<3||j>=sections-2)?0:k<4?1:2
+      const layer=(j%2===0&&k<3||j>=sections-2)?0:k<3?1:2
       if(layer>2-lod)continue
       crown.tier=layer
       bark.tier=2
@@ -93,7 +93,7 @@ export function conifer(variant,lod){
         const p=axis.clone().add(new T.Vector3(dx*len*.69,droop*len*.69,dz*len*.69))
         taperedLimb(bark,axis,p,.041,.009,3,.6)
       }
-      const cols=layer===2?3:layer===1?2:1,rows=layer===2?2:1
+      const cols=layer===2?3:layer===1?2:1,rows=layer===2&&j<7?2:1
       const width=(.139+len*.318)*(layer===0?1.35:layer===1?1.12:1)
       for(let u=0;u<=cols;u++)for(let v=0;v<=rows;v++){
         const s=u/cols,q=v/rows

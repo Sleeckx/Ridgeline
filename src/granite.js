@@ -76,7 +76,7 @@ export function granite(variant,lod){
   if(lod===2){
     normal.set(rock.attributes.normal.array)
     for(let i=0;i<n;i++){
-      low[i*4+1]=-.39
+      for(let k=0;k<3;k++)low[i*4+k]=rock.attributes.position.array[i*3+k]
       low[i*4+3]=rock.attributes.color.getX(i)
     }
   }else{
@@ -100,9 +100,10 @@ export function granite(variant,lod){
   rock.setAttribute('parentNormal',new T.BufferAttribute(normal,3))
   return {rock}
 }
-export function stoneDetail(size,distance,radius){
-  const visible=smooth(.0033,.0075,size)*(1-smooth(88+radius,115+radius,distance))
-  const progress=visible*(1+smooth(.048,.116,size)+smooth(.166,.301,size))
+export function stoneDetail(size){
+  // The lowest mesh is the permanent silhouette. Only interior detail
+  // converges with distance. A large rock must never grow out of the trail.
+  const progress=1+smooth(.048,.116,size)+smooth(.166,.301,size)
   const lod=progress>2?0:progress>1?1:2
   return {lod,density:clamp(progress-2+lod)}
 }

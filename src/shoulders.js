@@ -1,4 +1,4 @@
-import {verge,mix,smooth} from './course.js'
+import {verge,mix,smooth,LENGTH} from './course.js'
 const {abs,min,max,sin,cos,tanh,sign}=Math
 export function shoulder(r,u,beyond=0){
   const d=abs(u),side=sign(u)
@@ -14,6 +14,10 @@ export function shoulder(r,u,beyond=0){
     const valley=r.h+(side===1?1:-1)*d*.55+rolling
     const amount=smooth(side>0?8:23,side>0?23:46,d)
     h=mix(h,valley,smooth(side>0?12:24,side>0?41:62,d))+amount*(crags+sin(x*1.25-z*.93)*.56)*(1-smooth(38,76,d))
+    if(r.s>LENGTH+38){
+      const ledge=r.h-(d-9)*(.28+.62*smooth(0,31,d-9))+(crags*.52+rolling*.25)*smooth(10,32,d)
+      h=mix(h,ledge,smooth(LENGTH+38,LENGTH+106,r.s)*smooth(9,24,d))
+    }
     h-=max(0,d-59)*(.45+.96*smooth(95,315,d))+(side===1?1.12:.45)*max(0,d-97)
     h-=smooth(322,550,d)*820
   }

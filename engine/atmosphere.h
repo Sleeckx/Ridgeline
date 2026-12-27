@@ -16,6 +16,17 @@ static inline Vec blend(Vec a,Vec b,float t){
 }
 static inline Vec rgb(u32 rgb){return (Vec){rgb&255,(rgb>>8)&255,(rgb>>16)&255};}
 static inline Vec gray(float f){return (Vec){f,f,f};}
+static float exposure;
+// One transfer per visible sample, with a cheap dark-pixel path. Keep values
+// above reference white through reflection/fog before compressing for SDR.
+static inline u32 display(Vec c){
+  float peak=MAX(c.x,MAX(c.y,c.z))*exposure;
+  if(peak<=197.f)return pack(c.x*exposure,c.y*exposure,c.z*exposure);
+  float x=peak-197.f,white=197.f+x*58.f/(58.f+x);
+  float glow=.31f*x/(x+284.f);
+  float scale=exposure*white*(1-glow)/peak,bias=glow*white;
+  return pack(c.x*scale+bias,c.y*scale+bias,c.z*scale+bias);
+}
 static inline float solar(Vec n){return n.x*env[6]+n.y*env[7]+n.z*env[8];}
 static inline float sinfFast(float t){
   float x=frac(t*.159154943f+.5f)*2-1;
@@ -134,7 +145,7 @@ API void sky(void){
         Vec left=blend(aa,ba,fy),right=blend(ab,bb,fy);
         for(int i=0;i<cols;i++)if(Z[id+i]<=0){
           Vec c=blend(left,right,i*(1.f/stride));
-          rgba[id+i]=pack(c.x,c.y,c.z);
+          rgba[id+i]=display(c);
         }
       }
     }

@@ -114,6 +114,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
   float uz=(c.u-a.u)*invh-du*xm, vz=(c.v-a.v)*invh-dv*xm, zz=(c.z-a.z)*invh-dz*xm;
   float az=1.f/(a.z+b.z+c.z),u0=(a.u+b.u+c.u)*az,v0=(a.v+b.v+c.v)*az;
   float footprint=MAX((ABS(du-dz*u0)+ABS(uz-zz*u0))*m->level[0].w,(ABS(dv-dz*v0)+ABS(vz-zz*v0))*m->level[0].h)*az*2.7f;
+  if(m->type==8)footprint=.408f*az*m->level[0].w/focal;
   int lod=0;
   while(footprint>2.0f&&lod<m->count-1){lod++;footprint*=.5f;}
   if(m->type==6&&lod>0)lod--;
@@ -143,8 +144,17 @@ static void triangle(Point a,Point b,Point c,Material *m){
         float h=env[18]+ray.y*z;
         float direct=SAT(blue*z)*localCloud;
         float incline=1-ABS(water*z);
-        Vec base=blend(rgb(sample(level,u,v,1)),sampleLevel(13,u*1.64f,v*1.33f,lod),ramp(.1f,.53f,incline-green*z*.076f));
+        float cliff=ramp(.1f,.46f,incline-green*z*.076f);
+        Vec base=rgb(sample(level,u,v,1));
+        if(cliff>.005f){
+          Mip rock=materials[13].level[(int)MIN(materials[13].count-1,MAX(0,lod-2))];
+          Vec granite=strata(rock,u*.43169f,h*.079f,v*.43169f,lat*z,water*z);
+          base=blend(base,(Vec){granite.x*.84f,granite.y*.91f,granite.z},cliff);
+        }
         color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
+      }else if(m->type==8){
+        Vec stone=gneiss(level,lod,ray,z,lat*z,water*z);
+        color=(Vec){stone.x*red*z,stone.y*green*z,stone.z*blue*z};
       }else{
         u32 value=level.data?sample(level,u,v,m->repeat):0xffffffff;
         if(m->alpha&&(value>>24)<(m->type==6?96:m->type==3?74:102))continue;
@@ -152,7 +162,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
       }
       color=aerial(color,ray,z);
       if(m->type==4)color=veilPeak(color,ray,z);
-      rgba[i]=pack(color.x,color.y,color.z);Z[i]=iz;
+      rgba[i]=display(color);Z[i]=iz;
     }
   }
 }
@@ -171,6 +181,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   if(count>28672)return;
   Material *m=materials+material;
   if(m->type==2)localCloud=cloudTransmission(env[17],env[18],env[19]);
+  exposure=root(MAX(.01f,env[27]));
   if((m->type==4||m->type==5)&&!lastUncovered)return;
   float shade=root(localCloud);
   // Instances are rotated around Y and scaled independently along each axis.
@@ -230,8 +241,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       n=unit((Vec){n.x*ix*model[0]+n.z*iz*model[8],n.y*iy,n.x*ix*model[2]+n.z*iz*model[10]});
       float sun=MAX(0,solar(n));
       if(m->type==8){
-        a.u=(ABS(n.x)>.71f?a.z:a.x)*.346f;
-        a.v=(ABS(n.y)>.68f?a.z:a.y)*.346f;
+        a.lat=n.x;a.water=n.y;
         a.r*=.43f+sun*.86f;a.g*=.48f+sun*.71f;a.b*=.57f+sun*.53f;
       }else if(m->type==9){
         a.r*=.66f+.65f*sun;a.g*=.7f+.46f*sun;a.b*=.77f+.32f*sun;
@@ -332,8 +342,10 @@ static inline int hidden(float x,float y,float z,float r,float h){
 }
 typedef struct {int first,count,start,total;float x,y,z,r,h;} Patch;
 API void terrain(Vertex *verts,u32 *index,Patch *patches,int count,int material){
-  skySpans(materials[material].type==4?1.f/220.f:1.f/12.f);
-  if(!lastUncovered)return;
+  if(materials[material].type!=2){
+    skySpans(materials[material].type==4?1.f/220.f:1.f/12.f);
+    if(!lastUncovered)return;
+  }
   for(int j=0;j<count;j++){
     Patch p=patches[j];
     if(hidden(p.x,p.y,p.z,p.r,p.h))continue;

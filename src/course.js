@@ -42,7 +42,16 @@ export function elevation(s){
   const ledge=-320-6.49*(1-exp(-t/28))+.21*sin(t*.097)
   return mix(road,ledge,smooth(.5,46,t))-smooth(138,170,t)*47
 }
-export const forest=s=>smooth(1435,1640,s)*(1-.83*smooth(2310,2370,s))
+// Keep the surveyed trail profile independent from the new woodland. Moving
+// the tree line must never change rut depths, the shoulder or lap distances.
+const profile=s=>smooth(1435,1640,s)*(1-.83*smooth(2310,2370,s))
+export function forest(s){
+  const spur=smooth(587,647,s)*(1-smooth(695,749,s))
+  const tarn=smooth(1210,1255,s)*(1-smooth(1385,1435,s))
+  const density=.949+.047*cos(s*.018)-.053*sin(s*.041)
+  return smooth(169,257,s)*(1-.92*spur)*(1-.49*tarn)*mix(Math.min(density,1),1,smooth(1450,1565,s))*(1-.83*smooth(2310,2370,s))
+}
+export const openRidge=r=>r.f<.65&&(r.s<1170||r.s>1530)
 export const sector=s=>s<GATES[1]?0:s<GATES[2]?1:2
 const STEP=.5,OFFSET=35
 const rows=[]
@@ -52,7 +61,7 @@ const rows=[]
     const a=heading(s),c=cos(a),n=sin(a),h=elevation(s)
     const k=(heading(s+3)-heading(s-3))/6
     const gr=(elevation(s+.25)-elevation(s-.25))*2
-    const w=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*forest(s)+Math.abs(k)*12+smooth(64,106,s-LENGTH)*3.1
+    const w=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*profile(s)+Math.abs(k)*12+smooth(64,106,s-LENGTH)*3.1
     if(s>-OFFSET){
       let step=STEP*Math.sqrt(1-clamp(gr*gr,0,.7)),b=(a+rows.at(-1).a)*.5
       x+=step*sin(b);z-=step*cos(b)
@@ -76,7 +85,7 @@ export function verge(r,u){
   if(d<=0)return roadHeight(r,u)
   const right=u>0,s=r.s
   const edge=roadHeight(r,Math.sign(u)*r.w)
-  const slope=mix(mix(right?.71+.37*cos(s*.034):-.79+.34*sin(s*.037),.17+.18*cos(s*.06+u*.34),r.f),-.25-.46*smooth(0,22,d),smooth(38,106,s-LENGTH))
+  const slope=mix(mix(right?.71+.37*cos(s*.034):-.79+.34*sin(s*.037),.17+.18*cos(s*.06+u*.34),profile(s)),-.25-.46*smooth(0,22,d),smooth(38,106,s-LENGTH))
   const rough=.44*sin(u*1.24+s*.36)+.24*sin(s*.73-u*.8)+.22*cos(s*.15+u*3)+.09*sin(2.17*s-u*.83)
   return edge + d*slope*smooth(0,4,d) + rough*smooth(.25,4,d) + (right?.5:.23)*smooth(0,1.15,d)
 }

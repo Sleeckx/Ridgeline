@@ -1,4 +1,6 @@
 import {shoulder} from './shoulders.js'
+import {hdrAvailable,configureDisplay,exposureMeter} from './display.js'
+import {lightingAsset} from './light-atlas.js'
 import {createDust} from './dust.js'
 import {airLight} from './airlight.js'
 import {flightCamera,flyingRig} from './airshot.js'
@@ -36,6 +38,7 @@ class Batch{
   }
   mesh(mat){
     const g=new T.BufferGeometry()
+    if(this.columns)g.userData.columns=this.columns
     g.setAttribute('position',new T.Float32BufferAttribute(this.xyz,3))
     g.setAttribute('uv',new T.Float32BufferAttribute(this.st,2))
     g.setAttribute('color',new T.Float32BufferAttribute(this.light,3))
@@ -100,6 +103,7 @@ const grid=[.28,.62,1.1,1.65,2.45,3.8,5.6,8.2,12,17,23,30]
 function buildTerrain(o,s,reduced){
   const b=o.road,steps=reduced?10:16,cols=steps+1+2*grid.length
   const rows=reduced?SLAB:SLAB*2
+  if(reduced)b.columns=cols
   for(let j=0;j<=rows;j++){
     const r=line(s+SLAB*j/rows),flow=drainage(r)
     for(let k=0;k<cols;k++){
@@ -198,10 +202,9 @@ function decor(o,items){
     }
   }
 }
-function makeSlab(m,s,reduced){
+function makeSlab(m,s,reduced,items,instances){
   const geom={},g=new T.Group()
   for(let k in m)if(k!=='massif'&&k!=='slope')geom[k]=new Batch()
-  const items=setDress(s)
   buildTerrain(geom,s,reduced)
   vegetation(geom,items,reduced)
   decor(geom,items)
@@ -214,8 +217,7 @@ function makeSlab(m,s,reduced){
     if(k!=='road'&&k!=='grass')mesh.layers.enable(1)
     g.add(mesh)
   }
-  g.userData.station=s
-  g.userData.instances=localInstances(items)
+  g.userData=instances.userData
   return g
 }
 function portableMaterials(tex){
@@ -231,16 +233,19 @@ async function platform(target,options){
   if(options.software)return makeRaster(target,options.wasm)
   try{
     if(navigator.gpu||document.createElement('canvas').getContext('webgl2')){
+      const extended=hdrAvailable(options.forceWebGL)&&!!navigator.gpu
       const renderer=new T.WebGPURenderer({canvas:target,antialias:false,alpha:false,powerPreference:'high-performance',
-        outputBufferType:T.HalfFloatType,forceWebGL:!!options.forceWebGL})
+        outputType:extended?T.HalfFloatType:undefined,outputBufferType:T.HalfFloatType,forceWebGL:!!options.forceWebGL})
       await renderer.init()
+      configureDisplay(renderer,extended)
       return renderer
     }
   }catch(error){if(options.requireGPU)throw error;console.warn('Graphics initialization',error.message)}
   return makeRaster(target,options.wasm)
 }
 async function loadTexture(loader,name){
-  const img=await loader.loadAsync('./assets/'+name+(name==='massif'?'.png':'.webp'))
+  const file=name==='shadows'?lightingAsset:name+(name==='massif'?'.png':'.webp')
+  const img=await loader.loadAsync('./assets/'+file)
   const t=img.isTexture?img:new T.Texture(img)
   t.name=name
   t.colorSpace=['massif','blocks','shadows','bark-xy','gneiss-xy'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
@@ -258,12 +263,13 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     init.then(r=>r.software?null:Promise.all(['blocks','cockpit','bark-xy','gneiss-xy'].map(load))),...names.map(load)])
   const field=unpackMassif(binary)
   const backend=renderer.software?'WebAssembly':renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
-  onStatus(backend)
+  onStatus(backend+(renderer.hdr?' · HDR':''))
   const lightCanvas=surface(LIGHT_W,LIGHT_H)
   const lightContext=lightCanvas.getContext('2d')
   lightContext.drawImage(tex.shadows.image,0,0,LIGHT_W,LIGHT_H)
   const lightMap=lightContext.getImageData(0,0,LIGHT_W,LIGHT_H).data
   const groundLight=(s,u)=>lightAt(lightMap,s,u)
+  const meter=exposureMeter(groundLight)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(88,.48,.12,23000)
   camera.rotation.order='YXZ'
   const snapshot=snapshotFactory(field),weather=weatherNoise()
@@ -280,8 +286,20 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     cockpit=createCockpit(scene,camera,tex.cockpit)
   }
   const range=outerRange(field,mats.massif),apron=skirt(mats.slope,renderer.software)
-  const groups=[]
-  const create=s=>{let g=makeSlab(mats,s,renderer.software);g.visible=false;groups.push(g);scene.add(g)}
+  const groups=[],placements=[],survey=[]
+  // All sightlines, including large rock silhouettes, are populated before
+  // frame one. Only the road tessellation and close detail stream in later.
+  for(let s=-SLAB;s<LOOKOUT_END;s+=SLAB){
+    const items=setDress(s),instances=localInstances(items)
+    survey.push({userData:{station:s,instances,outcrops:instances.filter(t=>!t.tree&&t.radius>.26)}})
+    placements.push(items)
+  }
+  const create=s=>{
+    const index=groups.length
+    const g=makeSlab(mats,s,renderer.software,placements[index],survey[index])
+    placements[index]=null
+    g.visible=false;groups.push(g);scene.add(g)
+  }
   for(let s=-SLAB;s<=SLAB*3;s+=SLAB)create(s)
   scene.add(apron,range)
   const stands=createStands(scene,mats,renderer.software)
@@ -326,11 +344,13 @@ export async function makeWorld(canvasElement,onStatus,options={}){
       g.visible=delta>-(p.coast?distance:15)-SLAB&&delta<distance+SLAB*.3
     }
     camera.userData.belowTrail=!!(p.coast||p.departure)
-    stands.update(groups,camera,quality,p.s,r.f)
+    stands.update(survey,camera,quality,p.s,r.f)
     steering.pose(camera,p,bike,home,external)
     const stamp=now()
     rider.draw(p,external,stamp,steady)
     frame=snapshot(p,camera.position,stamp,quality)
+    frame.exposure=meter(p.s,stamp,r.f)
+    frame.displayHDR=renderer.hdr===true
     frame.cockpit=home?[0,0,0]:bike
     frame.externalCamera=external
     frame.cameraView=p.chase?'chase':external?'ridge':'helmet'
@@ -344,6 +364,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     debris.update(p,camera,frame,steady,home)
     if(renderer.software)renderer.render(scene,camera,frame,debris)
     else{
+      renderer.toneMappingExposure=frame.exposure
       atmosphere.update(frame,home||p.coast?.progress===1)
       air()
       cockpit.pose(bike,home,brightness)

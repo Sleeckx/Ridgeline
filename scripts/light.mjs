@@ -1,6 +1,7 @@
 import {solarMask} from './cast.mjs'
 import {createCanvas} from '@napi-rs/canvas'
-import {writeFileSync as write} from 'node:fs'
+import {writeFileSync as write,readdirSync,unlinkSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {setDress,SLAB,TILES_X,TILES_Y} from '../src/scenery.js'
 import {random,clamp,verge} from '../src/course.js'
 import {SUN_AZIMUTH as sun,SUN_ELEVATION} from '../src/alps.js'
@@ -72,4 +73,10 @@ for(let id=0;id<TILES_X*TILES_Y;id++){
   for(const [a,b,c,d] of [[0,222,0,30],[222,132,30,132],[354,222,162,30]])
     out.drawImage(mask,a,id*640,b,h,x+c,y,d,h)
 }
-write('dist/assets/shadows.webp',atlas.toBuffer('image/webp',92))
+// Geometry and direct visibility must arrive as one version even on an
+// installed client with a stale network cache.
+const bytes=atlas.toBuffer('image/webp',92)
+const name='canopy-'+createHash('sha256').update(bytes).digest('hex').slice(0,16)+'.webp'
+write('dist/assets/'+name,bytes)
+write('src/light-atlas.js',"export const lightingAsset='"+name+"'\n")
+for(const f of readdirSync('dist/assets'))if(/^canopy-[0-9a-f]{16}\.webp$/.test(f)&&f!==name)unlinkSync('dist/assets/'+f)

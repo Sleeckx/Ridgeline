@@ -91,7 +91,7 @@ export async function makeRaster(canvas,wasm){
         interleaved[b+8]=x
         interleaved[b+9]=flow[i*4+(x<0?2:3)]
       }else{
-        interleaved[b+8]=type===8?Math.sqrt(a.parentRock.getW(i)):bend?.[i]||0
+        interleaved[b+8]=type===8?Math.sqrt(a.parentRock.getW(i)):slope?norm[j]:bend?.[i]||0
         interleaved[b+9]=a.branchTier?.array[i]??norm[j+1]
       }
     }
@@ -159,6 +159,7 @@ export async function makeRaster(canvas,wasm){
     frame.set(snapshot.puddleGlintTint,14);frame.set(snapshot.eye,17)
     frame[20]=snapshot.time;frame[21]=snapshot.localHaze;frame[22]=snapshot.fogScaleHeight
     frame.set(snapshot.cloudOffset,23);frame.set(snapshot.wind,25)
+    frame[27]=snapshot.exposure||1
     frame[29]=CENTER_X;frame[30]=CENTER_Z;frame[31]=1/SIZE
     frame.set(snapshot.silhouetteRidgeHeights,32)
     frame.set(snapshot.ridgeSlopes,224)

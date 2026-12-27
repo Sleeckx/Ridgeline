@@ -104,6 +104,16 @@ export function setDress(start){
     }
     for(const side of [-1,1]){
       signs.push({type:'flag',r:line(LENGTH+128),u:side*5.31,h:3.64,side})
+      for(let j=0;j<68;j++){
+        const s=sample(81,136),u=side*sample(12.2,56)
+        const h=sample(4.5,17)*(.81+.24*sin(u*.54+s*.37))
+        if(Math.abs(s-116)<9&&Math.abs(u)<24)continue
+        trees.push({r:line(LENGTH+s),u,w:h*sample(.28,.4),h,species:Math.floor(4*rand()),yaw:sample(-3,3),light:sample(.66,1.08)})
+      }
+      for(let i=0;i<18;i++){
+        const w=sample(.46,2.18),r=line(LENGTH+sample(89,133))
+        block(r,side*(r.w+w+sample(1.02,6.51)),w,w*sample(.41,1.23),w*sample(.88,1.42))
+      }
       for(const [s,u,h,k] of [[134,8.29,11,0],[138,9.43,8,2],[145,6.86,7,1],[142,11.73,15,0]]){
         trees.push({r:line(LENGTH+s+2*side),u:side*u,h:h*sample(.86,1.14),w:.35*h,species:k,yaw:sample(0,6.1),light:sample(.68,1.18)})
       }

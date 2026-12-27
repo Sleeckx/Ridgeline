@@ -1,5 +1,5 @@
 import {steeringPose} from './steering.js'
-import {line,clamp,mix,LENGTH,GATES,NAMES} from './course.js'
+import {line,clamp,mix,LENGTH,GATES,NAMES,openRidge} from './course.js'
 import {reset,step,STEP,beginCoast,coastStep} from './physics.js'
 import {openWorld} from './client-renderer.js'
 import {Mix} from './audio.js'
@@ -236,10 +236,11 @@ function lookAround(now){
     const scale=world.renderer.software?(exploring?.60:1):Math.min(1.86,ratio())
     if(k.scale!==scale){k.scale=scale;world.resize(scale,data.quality)}
     lookFrame=now
-    const offset=-clamp(k.yaw,-1.3,1.3)*.84
+    const angle=Math.atan2(Math.sin(k.yaw),Math.cos(k.yaw))
+    const offset=-clamp(angle,-1.3,1.3)*.84
     pose=[offset,Math.sin(k.look)*1.69,0]
     if(world.renderer.software){
-      $('bike').style.opacity=String(clamp((1.28-Math.abs(k.yaw))*2.8))
+      $('bike').style.opacity=String(clamp((1.28-Math.abs(angle))*2.8))
       if(!world.renderer.onframe)placeBike(pose)
     }
     render()
@@ -294,7 +295,7 @@ padEl.addEventListener('pointerdown',e=>{
 padEl.addEventListener('pointermove',e=>{
   if(mode==='finish'&&e.pointerId===lookTouch?.id){
     const c=p.coast
-    c.targetYaw=clamp(lookTouch.yaw+(lookTouch.x-e.clientX)*2/padEl.clientWidth,-2.62,2.52)
+    c.targetYaw=lookTouch.yaw+(lookTouch.x-e.clientX)*2.65/padEl.clientWidth
     c.targetLook=clamp(lookTouch.pitch+(e.clientY-lookTouch.y)*1.9/padEl.clientHeight,-.48,.61)
     return
   }
@@ -313,7 +314,7 @@ padEl.addEventListener('pointermove',e=>{
 // A deliberate, long left flick is an accessible alternative to holding
 // full lock. A new touch cancels it, and it releases as soon as we take off.
 padEl.addEventListener('pointerup',e=>{
-  if(mode!=='race'||touch?.id!==e.pointerId||line(p.s).f>=.65||p.departure||p.resetTime)return
+  if(mode!=='race'||touch?.id!==e.pointerId||!openRidge(line(p.s))||p.departure||p.resetTime)return
   const dx=touch.initial-e.clientX,dy=e.clientY-touch.y
   if(e.timeStamp-touch.started<460&&dx>touch.width*.34&&Math.abs(dy)<dx*.72&&dy<43){
     launchTime=p.v<5?1.88:1.04
@@ -328,7 +329,7 @@ function paint(){
   $('progress').style.transform='scaleX('+p.s/LENGTH+')'
   $('pin').style.left=p.s/LENGTH*100+'%'
   $('left').textContent=LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m'
-  $('section').textContent=mode==='coast'?(personal?'Personal best':'Finish'):NAMES[p.section]
+  $('section').textContent=mode==='coast'?(personal?'Personal best':'Finish'):p.s>225&&p.s<620?'Upper Timber':p.s>732&&p.s<800?'Fir Bend':NAMES[p.section]
   if(mode==='coast')$('left').textContent='Eagle Pass'
   $('brake').style.opacity=String(p.brake)
   const flight=p.air>.19&&!p.grounded&&!p.resetTime
@@ -361,7 +362,9 @@ function loop(t){
     acc+=dt
     while(acc>=STEP){
       acc-=STEP
-      if(coastStep(p,STEP)){paint();stopAtLookout();return}
+      const stopped=coastStep(p,STEP)
+      if(data.sound)mixAudio.contact(p)
+      if(stopped){paint();stopAtLookout();return}
     }
   }else{
     const old=p.section
@@ -376,7 +379,9 @@ function loop(t){
       }else if(!touch&&!keys.size)input.steer=0
       input.jump=hopQueued
       hopQueued=false
-      if(step(p,STEP,input)){finish();paint();render();return}
+      const crossed=step(p,STEP,input)
+      if(data.sound)mixAudio.contact(p)
+      if(crossed){finish();paint();render();return}
     }
     if(old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
   }

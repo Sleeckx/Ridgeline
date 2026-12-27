@@ -1,6 +1,6 @@
 import {steerFork} from './steering.js'
 import {relaxed,balance} from './balance.js'
-import {clamp,mix,smooth,damp,line,roadHeight,verge,LENGTH,GATES,sector} from './course.js'
+import {clamp,mix,smooth,damp,line,roadHeight,verge,LENGTH,GATES,sector,openRidge} from './course.js'
 const {abs,sign,atan,sin,cos,max,min}=Math
 export const STEP=1/120
 const ratios=[0,425,305,235,194,163]
@@ -131,7 +131,7 @@ function advance(p,dt,input){
   p.kick=max(0,p.kick-dt*3)
   // The left shoulder drops away on the open ridge. Nothing clamps lateral
   // movement at the edge marker. On the high side riders can climb the bank.
-  if(p.u < -r.w-.21&&p.velocity<-.6&&p.v>4.5&&r.f<.65){
+  if(p.u < -r.w-.21&&p.velocity<-.6&&p.v>4.5&&openRidge(r)){
     leaveRidge(p,r);return fly(p,dt,input)
   }
   if(abs(p.u)>r.w+3.45){startReturn(p);return false}

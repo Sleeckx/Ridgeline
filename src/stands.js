@@ -17,7 +17,7 @@ function instance(record,tree){
   matrix.scale(new T.Vector3(...scale))
   // Embed at least 15% of each stone. Trunks have flared underground roots.
   matrix.setPosition(x,tree?y-.08-1.5*smooth(10,25,abs(u))-.85*smooth(32,90,abs(u)):y-.18*h,z)
-  const radius=tree?sqrt(h*h+w*w)*.59:max(w,h,d)*1.32
+  const radius=tree?sqrt(h*h+w*w)*.61:max(w,h,d)*1.32
   const sphere=new T.Sphere(new T.Vector3(x,tree?y+h*.49:y,z),radius)
   const value=tree?record.light:record.tone
   const tint=new T.Color(value,value*(.97+.052*cos(x)),value*(.986+.04*sin(z*.828)))
@@ -108,20 +108,37 @@ export function createStands(scene,mats,portable){
     camera.updateMatrixWorld()
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(vp,camera.coordinateSystem)
-    const level=portable?.48:quality==='Speed'?.69:quality==='High'?1.16:.91
+    const level=portable?.46:quality==='Speed'?.64:quality==='High'?1.13:.83
     const far=(portable?229:quality==='Speed'?275:359)*(1-.26*forest)
     const extent=far*1.36
+    const stoneRange=portable?392:610
+    const stoneExtent=stoneRange*1.28
     horizon.update(camera,vp,station,extent)
+    // Narrow portrait frusta intersect many broad bounding spheres whose
+    // actual trunks and crowns are off screen. Test tighter vertical boxes.
+    const sides=frustum.planes
+    function outside(row){
+      const m=row.matrix.elements,y=m[13]+row.tall*.46
+      for(let i=0;i<4;i++){
+        const q=sides[i],n=q.normal
+        if(n.x*m[12]+n.y*y+n.z*m[14]+q.constant+
+          (abs(n.x)+abs(n.z))*row.spread+abs(n.y)*row.tall*.63<0)return true
+      }
+      return false
+    }
     triangles=0;visible=0
     for(const mesh of all)mesh.count=0
     for(const slab of groups){
-      if(abs(slab.userData.station+40-station)>extent+40)continue
-      for(const row of slab.userData.instances){
+      const gap=abs(slab.userData.station+40-station)-40
+      if(gap>stoneExtent)continue
+      const outliers=gap>extent
+      const candidates=outliers&&slab.userData.outcrops?slab.userData.outcrops:slab.userData.instances
+      for(const row of candidates){
         const {sphere,tree,radius,matrix,tint,variant}=row
         const range=abs(row.station-station)
-        if(range>=extent)continue
+        if(range>=(tree?extent:stoneExtent))continue
         const dist2=sphere.center.distanceToSquared(camera.position)
-        if(dist2>(tree?far*far:(115+radius)**2))continue
+        if(dist2>(tree?far*far:stoneRange*stoneRange)||(!tree&&dist2>radius*radius*840000))continue
         const dist=sqrt(dist2)
         if(!portable&&quality!=='Speed'&&dist<33+radius&&radius>.16){
           for(const caster of (tree?treeShadow:rockShadow)[variant]){
@@ -129,11 +146,11 @@ export function createStands(scene,mats,portable){
             place(caster,matrix,tint,tree,tree?2:1)
           }
         }
-        if(!frustum.intersectsSphere(sphere))continue
+        if(!frustum.intersectsSphere(sphere)||(tree&&outside(row)))continue
         if(camera.userData.subject&&dist<11+radius&&obscures(camera,row))continue
         if(dist>32&&horizon.hidden(row))continue
         const size=level*radius/max(1,dist)
-        if(size<(tree?.006:.0033))continue
+        if(tree&&size<.006)continue
         // Screen-space coverage is continuous. Both adjacent models retain
         // exactly the same core triangles when a layer crosses zero.
         const visibility=tree?(1-smooth(far*.68,far,dist))*(1-smooth(.77*extent,extent,range))*smooth(.006,.013,size):1

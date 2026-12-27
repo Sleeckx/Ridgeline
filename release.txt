@@ -1,1 +1,1 @@
-0.4.1 Animate the telescoping fork, swing arm, coil and planted boot, and cast a moving rider shadow
+0.4.2 Bring the forest to the first bend, support HDR, retain rock silhouettes and add tyre splash and suspension sounds

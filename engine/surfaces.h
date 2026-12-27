@@ -13,6 +13,33 @@ static inline Vec sampleLevel(int id,float u,float v,int lod){
   Material *m=&materials[id];
   return rgb(sample(m->level[(int)MIN(lod,m->count-1)],u,v,1));
 }
+// Use a single world-space UV field across a mineral face, never switch
+// axes per vertex. Skip negligible projections on near-axis-aligned faces.
+static inline Vec strata(Mip mip,float x,float y,float z,float nx,float ny){
+  float u=nx*nx,v=ny*ny,w=MAX(.0f,1-u-v);
+  u*=u;v*=v;w*=w;
+  float q=1/(u+v+w);
+  u*=q;v*=q;w*=q;
+  if(u>.984f)return rgb(sample(mip,z,y,1));
+  if(v>.984f)return rgb(sample(mip,x,z,1));
+  if(w>.984f)return rgb(sample(mip,x,y,1));
+  Vec a=u>.012f?rgb(sample(mip,z,y,1)):gray(0);
+  Vec b=v>.012f?rgb(sample(mip,x,z,1)):gray(0);
+  Vec c=w>.012f?rgb(sample(mip,x,y,1)):gray(0);
+  return (Vec){a.x*u+b.x*v+c.x*w,a.y*u+b.y*v+c.y*w,a.z*u+b.z*v+c.z*w};
+}
+static inline Vec gneiss(Mip mip,int lod,Vec ray,float z,float nx,float ny){
+  float x=env[17]+ray.x*z,y=env[18]+ray.y*z,w=env[19]+ray.z*z;
+  Vec stone=strata(mip,x*.222f,y*.222f,w*.222f,nx,ny);
+  float detail=sampleLevel(13,x*1.12f+w*.82f,y*1.12f-x*.16f,lod+1).y;
+  float mineral=(.59f+.0037f*detail)*(.68f+.36f*ramp(69,134,stone.y));
+  Vec base={stone.x*.89f*mineral,stone.y*.95f*mineral,stone.z*1.045f*mineral};
+  if(ny>.59f){
+    Vec moss=sampleLevel(14,x*.46f,w*.46f,lod);
+    base=blend(base,moss,.71f*ramp(.59f,.91f,ny)*ramp(78,128,moss.y-.09f*stone.x));
+  }
+  return base;
+}
 static inline Vec massifColor(Mip level,float u,float v,Vec ray,float z,float cloud){
   u32 atlas=sample(level,u,v,0);
   float nx=(atlas&255)/127.5f-1,nz=((atlas>>8)&255)/127.5f-1;

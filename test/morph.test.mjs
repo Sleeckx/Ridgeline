@@ -22,14 +22,22 @@ test('boulder detail starts on the same triangles across both switch distances',
     assert.ok(Math.abs(area(fine,'parentRock')-area(base,'position'))<.00001)
     for(const k of ['parentRock','parentNormal'])assert.ok(fine.attributes[k].array.every(Number.isFinite))
   }
-  let last=0
+  let last=1
   for(let i=0;i<3600;i++){
     const {lod,density}=stoneDetail(i/10000,18,1)
     const p=2-lod+density
+    assert.ok(p>=1)
     assert.ok(p>=last&&p-last<.04)
     last=p
   }
   assert.equal(last,3)
+})
+test('distant stone silhouettes stay full size beyond the former 115 m cutoff',()=>{
+  for(let i=0;i<4;i++){
+    const mesh=granite(i,2).rock
+    assert.equal(area(mesh,'position'),area(mesh,'parentRock'))
+  }
+  for(let d=90;d<610;d++)assert.deepEqual(stoneDetail(3/d,d,3),{lod:2,density:1})
 })
 test('portable terrain batches preserve all original triangles and attributes',()=>{
   const cols=24,rows=33,data=Float32Array.from({length:cols*rows*10},(_,i)=>i),ids=[]
