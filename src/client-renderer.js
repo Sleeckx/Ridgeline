@@ -1,6 +1,27 @@
 import {makeWorld} from './world.js'
 import {lightAt} from './scenery.js'
 
+// Generate the physical density and light field while the GPU initializes
+// and the track downloads. Transfer the volume once and release the worker.
+function prepareClouds(){
+  if(typeof Worker==='undefined')return
+  return new Promise(resolve=>{
+    let worker,timer
+    const finish=data=>{
+      clearTimeout(timer)
+      worker?.terminate()
+      resolve(data)
+    }
+    try{
+      worker=new Worker(import.meta.url,{type:'module',name:'Eagle Pass weather'})
+      worker.onerror=()=>finish()
+      worker.onmessage=({data})=>finish(data.volume)
+      timer=setTimeout(()=>finish(),7500)
+      worker.postMessage({type:'weather'})
+    }catch{finish()}
+  })
+}
+
 // Never let a backlog of rendered input states build up. While busy we only
 // remember the latest pose. A resize is delivered with the next actual frame.
 export function threadedScene(worker,target,onFailure){
@@ -57,7 +78,7 @@ export async function openWorld(target,onStatus,options,onFailure){
     try{
       const adapter=!options.forceWebGL&&await navigator.gpu?.requestAdapter({powerPreference:'high-performance'})
       if(adapter||document.createElement('canvas').getContext('webgl2')){
-        return await makeWorld(target,onStatus,{...options,forceWebGL:!adapter,requireGPU:true})
+        return await makeWorld(target,onStatus,{...options,forceWebGL:!adapter,requireGPU:true,clouds:prepareClouds()})
       }
     }catch(error){console.warn('Hardware graphics',error.message);replace()}
   }

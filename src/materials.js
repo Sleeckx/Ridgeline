@@ -78,7 +78,8 @@ function massif(tex,a,granite){
     const light=output.rgb.mul(shade).mul(a.cloudLight(p))
     const shadow=smoothstep(-.16,.22,aspect).mul(visibility).oneMinus()
     const cool=light.add(blue.mul(shadow)).add(vec3(.075,.033,.015).mul(saturate(aspect)).mul(visibility))
-    return vec4(a.aerial(cool,p),1)
+    const ray=p.sub(a.eye)
+    return vec4(a.scatter(a.aerial(cool,p),normalize(ray),length(ray)),1)
   })()
   return m
 }

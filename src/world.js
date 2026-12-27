@@ -273,7 +273,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     mats=portableMaterials(tex)
     renderer.weather?.(weather)
   }else{
-    atmosphere=createAtmosphere(renderer,scene,weather)
+    atmosphere=createAtmosphere(renderer,scene,weather,await options.clouds)
     for(const obj of scene.children)obj.layers.enable(1)
     reflections=createReflections(renderer,scene,camera,atmosphere,tex.massif)
     mats=gpuMaterials(tex,atmosphere,reflections)
@@ -341,7 +341,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     debris.update(p,camera,frame,steady,home)
     if(renderer.software)renderer.render(scene,camera,frame,debris)
     else{
-      atmosphere.update(frame,home)
+      atmosphere.update(frame,home||p.coast?.progress===1)
       air()
       cockpit.pose(bike,home,brightness)
       if(external)cockpit.panel.visible=false

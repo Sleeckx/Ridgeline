@@ -1,3 +1,4 @@
+import {cloudVolume} from './cumulus.js'
 import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {surface} from './canvas.js'
 import {DUST_LIMIT,STRIDE} from './dust.js'
@@ -5,7 +6,13 @@ import {terrainTiles} from './terrain-tiles.js'
 // The software path consumes the same plain frame, world meshes, compressed
 // height normals and contact atlas. It has no WebGL or WebGPU dependency.
 export async function makeRaster(canvas,wasm){
-  const module=await WebAssembly.instantiate(wasm||await (await fetch('./raster.wasm')).arrayBuffer())
+  if(!wasm){
+    if(typeof __RASTER__!=='undefined'){
+      const binary=__RASTER__
+      wasm=Uint8Array.fromBase64?Uint8Array.fromBase64(binary):Uint8Array.from(atob(binary),c=>c.charCodeAt(0))
+    }else wasm=await (await fetch('./raster.wasm')).arrayBuffer()
+  }
+  const module=await WebAssembly.instantiate(wasm)
   const engine=module.instance.exports,mem=engine.memory
   const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true})
   const scratch=surface()
@@ -137,7 +144,9 @@ export async function makeRaster(canvas,wasm){
   function weather(noise){
     const ptr=buffer(noise.byteLength)
     new Uint8Array(mem.buffer,ptr,noise.byteLength).set(noise)
-    engine.clouds(ptr)
+    const volume=cloudVolume(),field=buffer(volume.byteLength)
+    new Uint8Array(mem.buffer,field,volume.byteLength).set(volume)
+    engine.clouds(ptr,field)
   }
   function render(scene,camera,snapshot,debris){
     camera.updateMatrixWorld()

@@ -3,9 +3,9 @@
 typedef struct {float x,y,z;} Vec;
 typedef unsigned short u16;
 static float env[614];
-static u32 *cloudField;
+static u32 *cloudField,*cloudData;
 API float* environment(void){return env;}
-API void clouds(u32* data){cloudField=data;}
+API void clouds(u32* data,u32* volume){cloudField=data;cloudData=volume;}
 static inline float ease(float t){t=SAT(t);return t*t*(3-2*t);}
 static inline float ramp(float lo,float hi,float t){return ease((t-lo)/(hi-lo));}
 static inline float square(float x){return x*x;}
@@ -46,17 +46,7 @@ static inline u32 cloudSample(float u,float v){
   return bi(bi(cloudField[256*j+i],cloudField[256*j+i1],s),
     bi(cloudField[256*j1+i],cloudField[256*j1+i1],s),t);
 }
-static inline float deck(float x,float z,float scale,float offset,float speed,float lo){
-  float u=x*scale+env[23]*speed+offset,v=z*scale+env[24]*speed+offset;
-  u32 a=cloudSample(u,v),b=cloudSample(u*3.21f-env[23]*.43f,v*4.87f-env[24]*.43f);
-  float value=((a&255)*.84f+((a>>8)&255)*.12f+((b>>8)&255)*.155f-(b&255)*.1f)*.00392157f;
-  return ramp(lo,lo+(speed==1?.187f:.201f),value);
-}
-static inline float cloudTransmission(float x,float y,float z){
-  float d=(2760.f-y)/env[7],e=(4650.f-y)/env[7];
-  return 1-.27f*deck(x+env[6]*d,z+env[8]*d,.000098f,0,1,.516f)
-    -.117f*deck(x+env[6]*e,z+env[8]*e,.000057f,.45f,.64f,.56f);
-}
+#include "clouds.h"
 static inline Vec skyColor(Vec ray,int cloud){
   float h=SAT(ray.y),mu=SAT(solar(ray)),air=1-h;
   float forward=eighth(mu),glow=forward*forward;
@@ -68,45 +58,87 @@ static inline Vec skyColor(Vec ray,int cloud){
   };
   float peach=1-ramp(0,.42f,h);
   tone=(Vec){.72f*tone.x+.5f*peach,.79f*tone.y+.2f*peach,.92f*tone.z+.06f*peach};
-  if(cloud&&h>.02f){
-    float a=(2760-env[18])/h,b=(4650-env[18])/h;
-    float low=deck(env[17]+ray.x*a,env[19]+ray.z*a,.000098f,0,1,.516f);
-    float high=deck(env[17]+ray.x*b,env[19]+ray.z*b,.000057f,.45f,.64f,.56f);
-    float depth=SAT(low+high*.47f)*ramp(.03f,.16f,h);
-    if(depth>.001f){
-      float c=(2760-env[18])/(h+env[7]*.038f);
-      float rim=1-deck(env[17]+(ray.x+env[6]*.038f)*c,env[19]+(ray.z+env[8]*.038f)*c,.000098f,0,1,.516f);
-      float t=rim*.68f+low*.226f,edge=glow*(1.55f+3*eighth(glow))*(.87f*rim+.15f);
-      tone=blend(tone,(Vec){.235f+1.215f*t+edge,.29f+.778f*t+.71f*edge,.45f+.334f*t+.378f*edge},depth*.87f);
-    }
-    glow*=1-depth*.83f;
+  float veil=0;
+  if(cloud&&h>.03f){
+    float dist=(4700-env[18])/h;
+    veil=.24f*cirrus(env[17]+ray.x*dist,env[19]+ray.z*dist)*ramp(.03f,.16f,h);
+    tone=blend(tone,(Vec){1.39f,1.07f,.886f},veil);
   }
-  float shine=.59f*square(glow)+.95f*eighth(square(glow))+41.f*ramp(.99993f,.999983f,mu);
-  return (Vec){srgb(tone.x+shine),srgb(tone.y+.71f*shine),srgb(tone.z+.378f*shine)};
+  float shine=(.59f*square(glow)+.95f*eighth(square(glow))+41.f*ramp(.99993f,.999983f,mu))*(1-veil);
+  tone=(Vec){tone.x+shine,tone.y+.71f*shine,tone.z+.378f*shine};
+  if(cloud)tone=vapor(tone,ray,20000);
+  return (Vec){srgb(tone.x),srgb(tone.y),srgb(tone.z)};
+}
+// Neighbouring rays reuse recent lighting integrals. Probe directions are
+// independent of screen rotation. Refresh as soon as the eye, air mass or
+// small turbulent structures move by a fraction of a voxel. Reflections
+// and sky consult the same integrals. No view is rendered into an image.
+typedef struct {Vec rgb;float x,y,z,at;} SunProbe;
+#define BEAMS 32768
+static SunProbe probes[BEAMS];
+static u32 probeId[BEAMS];
+static inline Vec integrate(int x,int y,float scale){
+  u32 id=(x+256)+((y+256)<<10)+(scale>150?1<<21:0);
+  u32 key=(id*2654435761u)>>17;
+  SunProbe *p=probes+key;
+  float px=env[17]+env[23]*period,pz=env[19]+env[24]*period;
+  float age=env[20]-p->at;
+  if(probeId[key]==id&&age>=0&&age<1.1f){
+    float dd=square(px-p->x)+square(pz-p->z)+4*square(env[18]-p->y);
+    if(dd<328.f+(key&255))return p->rgb;
+  }
+  float u=x/scale,v=y/scale,r=u*u+v*v,t=1/(1+r);
+  Vec d={2*u*t,(1-r)*t,2*v*t};
+  Vec rgb=skyColor(d,1);
+  probeId[key]=id;
+  *p=(SunProbe){rgb,px,env[18],pz,env[20]};
+  return rgb;
+}
+static inline Vec skyLight(Vec ray){
+  if(ray.y<.10f||solar(ray)>.993f)return skyColor(ray,1);
+  float scale=W>340?183.f:108.f,f=scale/(1+ray.y);
+  float x=ray.x*f,y=ray.z*f;
+  int i=(int)__builtin_floorf(x),j=(int)__builtin_floorf(y);
+  return blend(blend(integrate(i,j,scale),integrate(i+1,j,scale),x-i),
+    blend(integrate(i,j+1,scale),integrate(i+1,j+1,scale),x-i),y-j);
+}
+// Interpolate the atmospheric radiance at a reduced rate. Keep a two-row
+// rolling cache so only uncovered neighbourhoods incur volume integration.
+// Full-resolution depth still resolves every branch and mountain edge.
+static Vec skyCache[2][1024];
+static inline Vec skyProbe(Vec *row,int k,int x,int y){
+  if(row[k].x<0)row[k]=skyLight(unit(screenRay(x,y)));
+  return row[k];
 }
 API void sky(void){
-  // Procedural atmosphere changes smoothly across several adjacent rays.
-  // Interpolate spans only inside the uncovered sky, preserving every pixel
-  // of the geometric ridgeline and fine needle silhouettes.
-  for(int y=0;y<H;y++){
-    int i=y*W,x=0;
-    while(x<W){
-      if(Z[i+x]>0){x++;continue;}
-      int end=x+1;
-      while(end<W&&Z[i+end]<=0)end++;
-      Vec last=skyColor(unit(screenRay(x,y)),1);
-      rgba[i+x]=pack(last.x,last.y,last.z);
-      x++;
-      while(x<end){
-        const int run=(int)MIN(5,end-x);
-        Vec next=skyColor(unit(screenRay(x+run-1,y)),1);
-        for(int j=0;j<run;j++){
-          Vec c=blend(last,next,(j+1.f)/run);
-          rgba[i+x+j]=pack(c.x,c.y,c.z);
+  const int stride=W>580?4:3;
+  const int width=(W+stride-1)/stride;
+  if(width>=1024)return;
+  Vec *a=skyCache[0],*b=skyCache[1];
+  for(int k=0;k<=width;k++)a[k].x=-1;
+  for(int y=0;y<H;y+=stride){
+    for(int k=0;k<=width;k++)b[k].x=-1;
+    int rows=(int)MIN(stride,H-y);
+    for(int x=0,k=0;x<W;x+=stride,k++){
+      int cols=(int)MIN(stride,W-x),any=0;
+      for(int j=0;j<rows&&!any;j++){
+        int id=(y+j)*W+x;
+        for(int i=0;i<cols;i++)any|=Z[id+i]<=0;
+      }
+      if(!any)continue;
+      Vec aa=skyProbe(a,k,x,y),ab=skyProbe(a,k+1,x+stride,y);
+      Vec ba=skyProbe(b,k,x,y+stride),bb=skyProbe(b,k+1,x+stride,y+stride);
+      for(int j=0;j<rows;j++){
+        int id=(y+j)*W+x;
+        float fy=j*(1.f/stride);
+        Vec left=blend(aa,ba,fy),right=blend(ab,bb,fy);
+        for(int i=0;i<cols;i++)if(Z[id+i]<=0){
+          Vec c=blend(left,right,i*(1.f/stride));
+          rgba[id+i]=pack(c.x,c.y,c.z);
         }
-        last=next;x+=run;
       }
     }
+    Vec *temp=a;a=b;b=temp;
   }
 }
 // Match the GPU's exponential optical depth, including thinning at altitude.
@@ -135,7 +167,7 @@ static inline Vec reflection(Vec ray,float ripple,float zWater){
   int i=(int)j%192,k=(i+1)%192;
   float h=LERP(env[224+i],env[224+k],j-i);
   float horizontal=root(MAX(.0001f,1-ray.y*ray.y)),slope=ray.y/horizontal;
-  if(!mountain.data||slope>=h+.006f)return skyColor(ray,1);
+  if(!mountain.data||slope>=h+.006f)return skyLight(ray);
   float d=LERP(env[416+i],env[416+k],j-i)*(.66f+.34f*SAT(slope/MAX(.08f,h)))/MAX(.18f,horizontal);
   float u=(env[17]+ray.x*(zWater+d)-env[29])*env[31]+.5f;
   float v=(env[19]+ray.z*(zWater+d)-env[30])*env[31]+.5f;
@@ -149,5 +181,5 @@ static inline Vec reflection(Vec ray,float ripple,float zWater){
   Vec crest={srgb(.021f+.169f*snow+.48f*kSun),srgb(.042f+.348f*snow+.31f*kSun),srgb(.093f+.597f*snow+.16f*kSun)};
   crest=aerial(crest,ray,d);
   if(slope<=h-.021f)return crest;
-  return blend(crest,skyColor(ray,1),ramp(h-.021f,h+.006f,slope));
+  return blend(crest,skyLight(ray),ramp(h-.021f,h+.006f,slope));
 }

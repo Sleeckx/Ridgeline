@@ -1,1 +1,1 @@
-{"version":"0.3.4","notes":"Smooth boulder silhouettes and lighting, cull occluded trees and accelerate terrain drawing"}
+{"version":"0.4.0","notes":"Ray-march drifting volumetric clouds, shade the peaks, and reflect them in isolated puddles"}

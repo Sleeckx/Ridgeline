@@ -53,7 +53,7 @@ export function snapshotFactory(field){
     const {x,y,z}=position,profile=horizonAt(x,y,z),forest=line(p.s).f
     if(abs(p.s-last)>.4||!water){water=waterNear(p.s);last=p.s}
     const h=(y+160)/1320,d=FOG_DENSITY*(1+.08*forest)
-    const cloudTime=time*.007
+    const cloudTime=-time*.00114
     return {
       forkAngle:p.fork,frontWheelAngle:p.spin,frontWheelSpeed:p.spinRate,
       rearWheelAngle:p.rearSpin,rearWheelSpeed:p.rearRate,

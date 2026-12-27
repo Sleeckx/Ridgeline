@@ -1,1 +1,1 @@
-0.3.4 Smooth boulder silhouettes and lighting, cull occluded trees and accelerate terrain drawing
+0.4.0 Ray-march drifting volumetric clouds, shade the peaks, and reflect them in isolated puddles

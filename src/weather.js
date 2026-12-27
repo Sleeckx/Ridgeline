@@ -1,7 +1,7 @@
 // Tileable noise for both renderers, not a coloured sky. Red holds billows,
 // green holds ridges and blue holds the high-frequency erosion term.
 export const WEATHER_RES=256
-export const CLOUDS=[[2760,.000098],[4650,.000057]]
+
 export function weatherNoise(){
   const n=WEATHER_RES,tex=new Uint8Array(n*n*4)
   const values=new Float32Array(n*n)

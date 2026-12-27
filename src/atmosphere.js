@@ -2,7 +2,8 @@ import * as T from 'three/webgpu'
 import {Fn,Loop,uniform,vec2,vec3,vec4,float,screenUV,texture,exp,normalize,atan,asin,cos,sin,clamp,smoothstep,pow,max,min,mix,select,dot,positionLocal,abs,sqrt,length,saturate} from 'three/tsl'
 import {SUN} from './alps.js'
 import {RAYLEIGH,OZONE,MIE,MIE_EXT,EARTH,ATMOSPHERE,SOLAR,LUT_SIZES,FOG_SCALE_HEIGHT,FOG_COLOR,FOG_DENSITY} from './climate.js'
-import {CLOUDS,WEATHER_RES} from './weather.js'
+import {WEATHER_RES} from './weather.js'
+import {cloudLighting} from './cloud-light.js'
 
 const pi=Math.PI
 const betaR=vec3(...RAYLEIGH),betaO=vec3(...OZONE)
@@ -95,7 +96,7 @@ function buildLUTs(renderer,sun,altitude){
   view.render(renderer)
   return {trans,multi,view}
 }
-export function createAtmosphere(renderer,scene,noise){
+export function createAtmosphere(renderer,scene,noise,volume){
   const sun=uniform(new T.Vector3(...SUN)),eye=uniform(new T.Vector3(0,1.52,0)),time=uniform(0)
   const altitude=uniform(1.92152),fog=uniform(new T.Vector3(...FOG_COLOR)),density=uniform(FOG_DENSITY),localHaze=uniform(.00072)
   const wind=uniform(new T.Vector2(.68,.24)),cloudOffset=uniform(new T.Vector2())
@@ -115,32 +116,19 @@ export function createAtmosphere(renderer,scene,noise){
   weather.wrapS=weather.wrapT=T.RepeatWrapping
   weather.magFilter=weather.minFilter=T.LinearFilter
   weather.needsUpdate=true
-  // Intersect two independent wind-sheared cloud decks in world space. The
-  // same sampling and advection project onto the inner and outer terrain.
-  const cloudDeck=(n,threshold,spread)=>Fn(([origin,ray])=>{
-    const deck=CLOUDS[n]
-    const uv=origin.xz.add(ray.xz.mul(float(deck[0]).sub(origin.y).div(max(ray.y,.026)))).mul(deck[1])
-      .add(cloudOffset.mul(n===0?1:.64)).add(n===0?0:.45)
-    const a=texture(weather,uv).level(0)
-    const b=texture(weather,uv.mul(vec2(3.21,4.87)).sub(cloudOffset.mul(.43))).level(0)
-    const value=a.r.mul(.84).add(a.g.mul(.12)).add(b.g.mul(.155)).sub(b.r.mul(.1))
-    return smoothstep(threshold,threshold+spread,value)
-  })
-  const low=cloudDeck(0,.516,.187),high=cloudDeck(1,.56,.201)
-  const cloudLight=Fn(([pos])=>float(1).sub(low(pos,sun).mul(.27)).sub(high(pos,sun).mul(.117)))
+  const clouds=cloudLighting(weather,eye,sun,cloudOffset,time,volume)
+  const {cloudLight,cirrus,scatter}=clouds
   const skyRadiance=Fn(([ray])=>texture(tables.view.target.texture,atmosphereUV(ray)).level(0).rgb)
   const sky=Fn(([ray])=>{
     const mu=clamp(dot(ray,sun),0,1)
     const a=skyRadiance(ray)
-    const stratus=low(eye,ray).toVar(),cirrus=high(eye,ray).toVar()
-    const exposed=float(1).sub(low(eye,normalize(ray.add(sun.mul(.038)))))
-    const depth=saturate(stratus.add(cirrus.mul(.47))).mul(smoothstep(.03,.16,ray.y))
-    const silver=pow(mu,18).mul(1.5).add(pow(mu,126).mul(3)).mul(exposed.mul(.87).add(.15))
-    const pearl=mix(vec3(.235,.29,.45),vec3(1.45,1.068,.784),exposed.mul(.68).add(stratus.mul(.226)))
+    const veil=cirrus(eye,ray).mul(.24).mul(smoothstep(.03,.16,ray.y))
     const glow=pow(mu,28).mul(.58).add(pow(mu,380).mul(1.58)).add(pow(mu,1800).mul(1.8))
     const disk=smoothstep(.99993,.999983,mu).mul(41)
     const light=vec3(1,.71,.378)
-    return mix(a.mul(vec3(.72,.79,.92)).add(vec3(.5,.2,.060).mul(smoothstep(.0,.42,ray.y).oneMinus())),pearl.add(light.mul(silver)),depth.mul(.87)).add(light.mul(glow.add(disk)).mul(float(1).sub(depth.mul(.83))))
+    const clear=a.mul(vec3(.72,.79,.92)).add(vec3(.5,.2,.060).mul(smoothstep(.0,.42,ray.y).oneMinus()))
+    const back=mix(clear,vec3(1.39,1.07,.886),veil).add(light.mul(glow.add(disk)).mul(veil.oneMinus()))
+    return scatter(back,ray,float(20000))
   })
   // One shared optical-distance function for every world material. The local
   // term saturates past the tree line. Fog becomes thinner high on the peaks.
@@ -189,6 +177,7 @@ export function createAtmosphere(renderer,scene,noise){
   scene.add(key,key.target,ambient)
   let lastShadow=-Infinity,lastPoint=new T.Vector3(1e6,0,0)
   function update(snap,rest){
+    clouds.samples.value=snap.quality==='High'?72:snap.quality==='Speed'?28:44
     bike.value.fromArray(snap.bikeContact)
     contactWeight.value=snap.contactWeight;machineLight.value=snap.machineLight
     time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
@@ -213,5 +202,5 @@ export function createAtmosphere(renderer,scene,noise){
     // animate every frame. Reuse the same cubemap and its mip storage.
     if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
   }
-  return {sun,eye,time,wind,contact,machineLight,nearShadow,aerial,sky,skyRadiance,cloudLight,weather,dome,update,tables,environment:env}
+  return {sun,eye,time,wind,contact,machineLight,nearShadow,aerial,sky,skyRadiance,cloudLight,scatter,weather,dome,update,tables,environment:env}
 }

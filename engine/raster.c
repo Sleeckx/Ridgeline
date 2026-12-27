@@ -148,6 +148,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
         color=(Vec){(value&255)*red*z,((value>>8)&255)*green*z,((value>>16)&255)*blue*z};
       }
       color=aerial(color,ray,z);
+      if(m->type==4)color=veilPeak(color,ray,z);
       rgba[i]=pack(color.x,color.y,color.z);Z[i]=iz;
     }
   }
