@@ -114,7 +114,7 @@ function stripTerrain(material,normal,offsets,rows,dense,portable){
     }
     g.setIndex(index.concat(far))
     g.setDrawRange(0,index.length)
-    mesh.userData.range={start:rows[0],end:rows.at(-1),full:index.length,far:far.length}
+    mesh.userData.range={start:rows[0],end:rows.at(-1),full:index.length,far:far.length,farColumns:keep.length}
   }
   return mesh
 }
@@ -124,7 +124,8 @@ export function rangeDetail(meshes,station,quality){
     if(!r)continue
     const distance=max(r.start-station,station-r.end)
     const threshold=quality==='High'?580:quality==='Speed'?265:354
-    const far=distance>threshold+(mesh.geometry.drawRange.start?0:45)
+    const far=distance>threshold+(r.distant?0:45)
+    r.distant=far
     mesh.geometry.setDrawRange(far?r.full:0,far?r.far:r.full)
   }
 }

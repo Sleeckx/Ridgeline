@@ -7,7 +7,7 @@ import {vistas,tourPose} from '../src/tour.js'
 import {streamY,falls,GORGE_Y,impact} from '../src/wildwater.js'
 import {cascades,LAKE_Y,wetZone} from '../src/basin.js'
 import {bay,galleryLight} from '../src/gallery-light.js'
-import {mirrorPlane} from '../src/reflection.js'
+import {createReflections,mirrorPlane} from '../src/reflection.js'
 import {gondola,wireHeight,terminal,spanPoint} from '../src/ropeway.js'
 import {buildSection,warmLandmarks,packSection,unpackSection} from '../src/track.js'
 import {roostProfile,createDust,tireMoisture,tyreTrail,DUST_LIMIT,STRIDE} from '../src/dust.js'
@@ -109,6 +109,36 @@ test('reflection captures require flat visible water and sufficient headroom',()
   Object.assign(view,{station:548,eye:[0,GORGE_Y+16,0],quality:'High',whitewater:2})
   assert.equal(mirrorPlane(view),GORGE_Y)
   assert.equal(mirrorPlane({...view,station:2014}),undefined)
+})
+test('the reflection camera keeps the main HDR format and reuses a still view',()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(76,.48,.12,23000)
+  camera.position.set(0,LAKE_Y+8,0)
+  camera.lookAt(0,LAKE_Y,-40)
+  camera.updateMatrixWorld()
+  let bound=null,captures=0
+  const renderer={
+    backend:{isWebGPUBackend:true},coordinateSystem:T.WebGPUCoordinateSystem,
+    setRenderTarget:x=>bound=x,getRenderTarget:()=>bound,
+    render(s,cam){
+      assert.equal(s,scene)
+      assert.ok(cam.position.y<LAKE_Y)
+      assert.equal(bound.texture.colorSpace,T.ColorManagement.workingColorSpace)
+      assert.equal(bound.texture.type,T.HalfFloatType)
+      assert.ok(Math.max(bound.width,bound.height)<=512)
+      captures++
+    }
+  }
+  const field=new Float32Array(192)
+  const snap={eye:camera.position.toArray(),station:1322,quality:'High',basinVisible:true,
+    ridgeSlopes:field,silhouetteRidgeHeights:field,ridgeDistances:field}
+  const mirror=createReflections(renderer,scene,camera,{},new T.Texture())
+  assert.ok(mirror.update(snap,1080,2250))
+  assert.equal(bound,null)
+  assert.equal(mirror.update(snap,1080,2250),false)
+  assert.equal(captures,1)
+  assert.ok(mirror.target)
+  assert.equal(mirror.update({...snap,quality:'Speed'},1080,2250),false)
+  assert.equal(mirror.target,null)
 })
 test('all landmark buffers survive worker transfer without invalid geometry or portable overflow',()=>{
   for(const portable of [false,true])for(const [s,names] of [[480,['iron','timber']],[560,['iron','timber']],

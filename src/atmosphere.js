@@ -114,6 +114,10 @@ export function createAtmosphere(renderer,scene,noise,volume){
       .add(saturate(dot(toe,toe)).oneMinus().mul(boot.z).mul(.59))
     return saturate(contactWeight.mul(ao)).oneMinus()
   })
+  // Build the sky with the same renderer state used at the first altitude
+  // update. Changing shadow mode afterwards invalidates Three's pipeline.
+  renderer.shadowMap.enabled=true
+  renderer.shadowMap.type=T.PCFShadowMap
   const tables=buildLUTs(renderer,sun,altitude)
   const weather=new T.DataTexture(noise,WEATHER_RES,WEATHER_RES,T.RGBAFormat)
   weather.wrapS=weather.wrapT=T.RepeatWrapping
@@ -165,8 +169,6 @@ export function createAtmosphere(renderer,scene,noise,volume){
   const key=new T.DirectionalLight(0xffc28a,6.1)
   key.position.copy(sun.value).multiplyScalar(7000)
   const ambient=new T.HemisphereLight(0xadcfff,0x80644e,.57)
-  renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFShadowMap
   key.castShadow=true
   const shadow=key.shadow
   Object.assign(shadow.camera,{left:-21,right:21,bottom:-12,top:12,near:.1,far:144})
