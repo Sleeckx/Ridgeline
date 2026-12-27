@@ -1,4 +1,4 @@
-import {prepareTrack,sectionGroup} from './track.js'
+import {prepareTrack,sectionGroup,warmOpening} from './track.js'
 import {waterLights} from './water-light.js'
 import {createTarn} from './tarn.js'
 import {lookAhead} from './basin.js'
@@ -237,7 +237,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     prepareFrame(opening,false,false,steeringPose(opening),1)
     rider.draw(opening,true,0,true)
     air(true)
-    try{await renderer.compileAsync(scene,camera)}
+    try{await warmOpening(groups,distance,()=>renderer.compileAsync(scene,camera))}
     catch(error){console.warn('Shader warmup unavailable',error.message)}
     finally{rider.draw(opening,false);air()}
   }

@@ -181,6 +181,29 @@ export function sectionGroup({station,geometry,instances},materials,portable){
   return group
 }
 
+// The first ten seconds cover roughly 245 m. Three only prepares geometry
+// in the compile camera's render list. Include the sections just around the
+// bend too, then restore normal culling before the first visible frame.
+export async function warmOpening(groups,viewDistance,compile){
+  const restore=[]
+  try{
+    for(const group of groups){
+      if(group.userData.station>viewDistance+3.5*SLAB)continue
+      const visible=group.visible
+      const culled=group.children.filter(mesh=>mesh.frustumCulled)
+      restore.push({group,visible,culled})
+      group.visible=true
+      for(const mesh of culled)mesh.frustumCulled=false
+    }
+    await compile()
+  }finally{
+    for(const {group,visible,culled} of restore){
+      group.visible=visible
+      for(const mesh of culled)mesh.frustumCulled=true
+    }
+  }
+}
+
 // One transferable array instead of cloning thousands of Three.js object
 // graphs. Keep double precision for the horizon and footprint tests.
 const STRIDE=29

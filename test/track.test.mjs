@@ -2,7 +2,8 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {LOOKOUT_END} from '../src/course.js'
 import {SLAB} from '../src/scenery.js'
-import {buildSection,packSection,unpackSection,prepareTrack} from '../src/track.js'
+import {buildSection,packSection,unpackSection,prepareTrack,warmOpening} from '../src/track.js'
+import {reset,step,STEP} from '../src/physics.js'
 
 test('worker transfer preserves trail geometry, the waterfall shelf, and placement data',()=>{
   for(const [station,portable] of [[0,false],[1280,true]]){
@@ -53,4 +54,25 @@ test('a stopped worker leaves a complete course ready before the first ride',asy
   assert.ok(sections.every(s=>s.geometry.road.userData.columns>0))
   assert.ok(sections.some(s=>s.geometry.finish))
   assert.ok(sections.some(s=>s.geometry.gate))
+})
+
+test('GPU warmup covers the first ten seconds and restores camera culling on failure',async()=>{
+  const rider=reset()
+  for(let i=0;i<10/STEP;i++)step(rider,STEP,{steer:0})
+  const groups=[]
+  for(let station=-SLAB;station<LOOKOUT_END;station+=SLAB){
+    groups.push({userData:{station},visible:station<200,
+      children:[{frustumCulled:true},{frustumCulled:false}]})
+  }
+  const initial=structuredClone(groups)
+  let warmed=[]
+  await assert.rejects(warmOpening(groups,214,async()=>{
+    warmed=groups.filter(g=>g.visible&&g.children.every(m=>!m.frustumCulled))
+      .map(g=>g.userData.station)
+    throw Error('Pipeline unavailable')
+  }),/Pipeline unavailable/)
+  assert.deepEqual(groups,initial)
+  const needed=groups.map(g=>g.userData.station).filter(s=>s<rider.s+214+.3*SLAB)
+  assert.ok(needed.every(s=>warmed.includes(s)))
+  assert.ok(warmed.length<groups.length/2)
 })

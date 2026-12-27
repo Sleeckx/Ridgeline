@@ -40,3 +40,5 @@ The browser renderer uses Three.js r188, WebGPURenderer and composable TSL nodes
 For graphics tests use `?renderer=webgl2` or `?renderer=wasm`. In Chrome DevTools, `window.RidgelineMX.snapshot()` returns the last rendered scene state. Enable **Show FPS** in Settings to see completed frames.
 
 On the software worker, **Show FPS** also reports the average draw time. If browser animation callbacks drop below 12 per second, the readout shows their frequency separately. The worker can finish more frames than the browser displays. During long gaps, `src/ride-clock.js` keeps controls and physics responsive while the game is visible.
+
+Run `node scripts/benchmark.mjs` to compare the first ten seconds of the same ride across builds on one machine. It samples 121 frames using the bundled WebAssembly renderer at a fixed Auto resolution. It reports draw times in milliseconds. Use a physical phone for display and input testing. The included WebAssembly binary was built with Zig 0.14.1.
