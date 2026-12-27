@@ -56,6 +56,9 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 #cameraBtn svg{width:53%;height:53%}
 #cameraBtn[data-view=chase]{background:#150e09a8;border-color:#ff8c43;color:#ff893d}
 #game[data-mode=coast] #cameraBtn{right:var(--pad)}
+/* Hide the helmet overlay as soon as chase is requested. An older worker
+   frame can still arrive while the first chase image is being drawn. */
+#game[data-view=chase] #bike{display:none}
 #game[data-view=chase] #hint{top:max(26cqh,calc(var(--top) + 145px))}
 #game[data-view=chase] #count{top:29%}
 #game[data-view=chase] #flight:not([hidden])~#hint{display:none}
