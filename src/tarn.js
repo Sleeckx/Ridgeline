@@ -1,8 +1,8 @@
 import * as T from 'three/webgpu'
-import {GORGE_Y,falls,streamY,riverWidth,bankXZ} from './wildwater.js'
+import {GORGE_Y,falls,streamY,riverWidth,bankXZ,plunge,horsetail,millrace,brook,terraces,rapids,larches,barHeight} from './wildwater.js'
 import {line,random,clamp,smooth,mix,SPAN,RIVER} from './course.js'
 import {shoulder} from './shoulders.js'
-import {LAKE_Y,cascades} from './basin.js'
+import {LAKE_Y,cascades,landing,glacier} from './basin.js'
 
 const {sin,cos,abs,min,max,sqrt,PI}=Math
 class MeshBuilder{
@@ -31,13 +31,14 @@ class MeshBuilder{
 }
 
 function waterPlane(material,portable){
-  const lake=new MeshBuilder()
+  const lake=new MeshBuilder(),[a,,b]=landing(1,0,3)
   lake.grid(portable?42:77,portable?65:104,(i,j)=>{
     const s=1158+j*246
     const start=4.4+smooth(1362,1378,s)*8
     const d=mix(start,238,i*(.34+.66*i))
     const [x,y,z]=shoulder(line(s),-d)
-    return lake.write([x,LAKE_Y,z],x*.061,z*.061,clamp((LAKE_Y-y)/10,0,1.25),clamp(d/49),clamp((s-1158)/246))
+    const shade=(1-smooth(4.5,9,abs(x-a)))*(1-smooth(6,11,abs(z-b)))
+    return lake.write([x,LAKE_Y,z],x*.054,z*.054,clamp((LAKE_Y-y)/7,0,1.25),shade,0)
   },true)
   const lakeMesh=lake.mesh(material)
   lakeMesh.renderOrder=90
@@ -47,41 +48,76 @@ function waterPlane(material,portable){
 export function lipPoint(f,u,drop,advance){
   return [f.x+advance*f.nx+u*f.nz,f.y-drop,f.z+advance*f.nz-u*f.nx]
 }
-// Parabolic water trajectories fall over two shelves, splitting into
-// cords with different initial speeds and turbulence. UV.y is fall time.
+// Build the water as one indexed mesh per site. The UV clock measures
+// seconds in free fall. It continues across successive lips and braids.
 function curtain(f,material,portable){
   const sheet=new MeshBuilder(),next=random(128+f.s)
-  const size=f.width/4.15
-  function ribbon(start,length,distance,origin,width,progress,seed,main){
-    const life=sqrt(2*length/9.81)
-    const drift=(next()-.5)*(main?.66:2.86)*size
-    const wave=next()*6.28
-    const bias=next()*.39
-    const extra=f.group!==undefined
-    sheet.grid(main?(extra?15:20):extra?2:3,portable?(extra?10:14):extra?16:23,(u,t)=>{
-      const drop=start+length*t*t
-      const dx=progress*t+.13*sin(t*16+u*2+seed)
-      const fan=mix(1,.64+1.12*t,t)+.13*sin(wave+14*t)+.18*seed*cos(t*28+seed*3)
-      const across=origin+drift*t+(u-.5)*width*fan+sin(t*12+wave)*.37*t*t
-      const crinkle=.31*sin(across*4.9+wave+t*7)+.123*cos(across*12.7+t*16)+.09*t*cos(31*t+wave)
-      const p=lipPoint(f,across,drop,distance+dx+crinkle)
-      const edge=sin(u*PI)
-      const plume=smooth(.62,1,t)
-      return sheet.write(p,across*.878+seed,life*t+bias,clamp(edge*(main?1.38:.79)),plume,main?.99:.48+.32*seed)
-    })
-  }
-  for(let stage=0;stage<2;stage++){
-    const start=stage?.371*f.h:-.06
-    const length=f.h*(stage?.65:.425)
-    const speed=(stage?.603:.407)*f.reach
-    const origin=stage?.4*f.reach:-.28
-    const width=stage?4.21:2.95
-    ribbon(start,length,origin,0,width*size,speed,.4,true)
-    for(let j=0;j<(f.group?(portable?5:9):13);j++){
-      const seed=next()
-      const center=(next()-.5)*(width+1.84)*size
-      ribbon(start,length,origin+next()*.56,center,(.14+.68*next())*size,speed*(.71+next()*.64),seed,false)
+  const long=f===plunge,short=f===brook||f===millrace
+  const stairs=f===terraces,split=f===horsetail
+  let base=0,from=0,time=0
+  for(const [to,depth] of f.steps){
+    const length=f.h*(depth-base),life=sqrt(2*length/9.81)
+    const stage=f.reach*(to-from),ribbonCount=portable?4:8
+    function ribbon(origin,dest,w,endWidth,main=true){
+      const seed=next(),wave=next()*6.28,lag=main?.036:next()*.33
+      const speed=main?1:.84+next()*.26
+      const rows=long?(portable?22:34):short?(portable?6:9):stairs?(portable?7:11):portable?14:22
+      const cols=main?max(3,Math.ceil(w*(portable?2.36:3.74))):2
+      sheet.grid(cols,rows,(u,t)=>{
+        const plume=smooth(.55,1,t)
+        const drift=long?1.7*t*t+.92*sin(7*t)*t:0
+        const stripe=mix(origin,dest,t)+drift
+        const fan=mix(w,endWidth,t*t)*(1+.114*sin(wave+14*t)+.06*seed*cos(t*27+seed*3))
+        const across=stripe+(u-.5)*fan+min(w,.39)*sin(11*t+wave)*t*t*.61
+        const ripple=.31*sin(across*4.9+wave+t*7)+.123*cos(across*12.7+t*16)+.09*t*cos(31*t+wave)
+        let drop=f.h*base-.045+(length+min(.097*length,.41))*t*t
+        let travel=f.reach*from-.14+stage*speed*t+ripple*(long?1.73:short?.37:.87)
+        if(f===millrace){
+          // The overshot wheel receives the lip tangentially. The film
+          // sheds from the buckets just below the axle into the race.
+          const angle=1.44*min(1,t/.68)
+          travel=t<.68?.04+.84*smooth(0,.18,t)+2.96*sin(angle):3.81+(t-.68)*1.32
+          drop=.096+3.01*(1-cos(angle))+smooth(.046,.37,t)*.43+max(0,t-.68)*(8.32+8.94*(t-.68))
+          travel+=.27*ripple
+        }
+        const p=lipPoint(f,across,drop,travel)
+        const edge=sin(u*PI)
+        const white=main?(long?.77:stairs?.96:short?.63:.9):.52
+        return sheet.write(p,across*(short?1.6:.83)+seed,time+life*t+lag,
+          clamp(edge*(main?1.31:.68)),plume,white)
+      })
     }
+    function jet(a,b,w,end,n){
+      ribbon(a,b,w,end)
+      for(let j=0;j<n;j++){
+        const side=next()-.5
+        const cord=(.031+next()*.094)*min(6,w)
+        ribbon(a+side*w*1.41,b+side*end*1.65,cord,cord*(1.07+next()*1.46),false)
+      }
+    }
+    if(long){
+      // A single wind-sheared drop. The isolated side ribbon separates
+      // at the brink then disintegrates into spray above the plunge pool.
+      jet(-2.04,-2.61,7.63,9.12,ribbonCount+2)
+      jet(4.26,5.51,1.78,1.16,4)
+    }else if(split){
+      if(!base)jet(0,.12,3.8,5.46,ribbonCount)
+      else{
+        jet(-1.36,-4.58,2.56,4.11,ribbonCount)
+        jet(1.47,3.61,1.48,2.79,ribbonCount)
+      }
+    }else if(stairs){
+      const bias=sin(14.5*base)
+      jet(-5.71+.77*bias,-6.8+.65*bias,3.17+bias,5.38,3)
+      jet(.074-bias,1.35*bias,5.88-.91*bias,8.14,4)
+      jet(6.11+.71*bias,6.6+bias,2.39+.74*bias,4.13,3)
+    }else if(f===millrace)jet(0,0,.98,1.62,4)
+    else if(f===brook){
+      jet(.65*cos(8*base),.73*sin(9*depth),1.83+base*2,3.37,3)
+    }else if(f===glacier){
+      jet(0,0,base?3.66:2.55,base?6.31:4.23,portable?8:13)
+    }
+    time+=life;from=to;base=depth
   }
   const mesh=sheet.mesh(material)
   mesh.renderOrder=84;mesh.layers.enable(1)
@@ -106,7 +142,7 @@ export function createTarn(scene,materials,portable){
 
 // A surface following the banks in trail coordinates. Tangent flow and
 // whitewater are stored per vertex, saving a river-bed lookup in the shader.
-// Reuse the lake and spill pipelines for all eleven waterfalls.
+// The blue attribute interpolates between the gorge, flats and rapids.
 function flowSurface(material,portable,start,finish,gorge){
   const water=new MeshBuilder()
   const rows=Math.ceil((finish-start)/(portable?2:1))
@@ -116,14 +152,18 @@ function flowSurface(material,portable,start,finish,gorge){
     const [x,z]=bankXZ(r,d),h=gorge?GORGE_Y:streamY(s)
     const bed=shoulder(r,d)[1]
     const depth=clamp((h-bed)*.29,0,1.08)
-    let wake=gorge?0:smooth(.11,.34,streamY(s-1)-h)*.59
+    const rapid=gorge?0:rapids(s)
+    const shoal=gorge?0:barHeight(s,-d)
+    const riffle=gorge?0:streamY(s-1)-h
+    const breaker=rapid*smooth(-.62,.92,sin(s*.89+cos(d*.94))+.34*sin(d*1.5+s*2.7))
+    let wake=gorge?0:max(smooth(.13,.41,riffle)*(.36+rapid*.18),smooth(-1.65,.18,shoal)*.51,breaker*.58)
     for(const f of falls){
       if(abs(s-f.s)>24)continue
       const dx=x-f.x-f.nx*f.reach,dz=z-f.z-f.nz*f.reach
       wake=max(wake,1-smooth(1.7,f.width*1.52,sqrt(dx*dx+dz*dz)))
     }
-    const crest=gorge?0:sin(d*2.9+s*1.3)*cos(.48*s+d)*(.047+wake*.127)
-    return water.write([x,h+crest,z],d*.125,s*.108,depth,wake,gorge?1.5:2.5)
+    const crest=gorge?0:sin(d*2.9+s*1.3)*cos(.48*s+d)*(.038+wake*.139)+breaker*.26
+    return water.write([x,h+crest,z],d*.125,s*.108,depth,wake,gorge?1.5:3.5-larches(s)+rapid)
   },!gorge)
   const mesh=water.mesh(material);mesh.renderOrder=90
   return mesh

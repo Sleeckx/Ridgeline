@@ -8,7 +8,7 @@ const {abs,sin,cos,max,min,sqrt,floor}=Math
 
 function instance(record,tree){
   const {w,h,d,r,u,yaw}=record
-  const loc=shoulder(r,u)
+  const loc=record.root??shoulder(r,u)
   const [x,y,z]=loc
   const i=tree?record.species:floor(abs(67*x+19*z))%4
   const scale=tree?[w/4.03,h/12,w/4.03]:[w,h,d]
@@ -16,7 +16,7 @@ function instance(record,tree){
   const matrix=new T.Matrix4().makeRotationY(angle)
   matrix.scale(new T.Vector3(...scale))
   // Embed at least 15% of each stone. Trunks have flared underground roots.
-  matrix.setPosition(x,tree?y-.08-1.5*smooth(10,25,abs(u))-.85*smooth(32,90,abs(u)):y-.18*h,z)
+  matrix.setPosition(x,record.root?y:tree?y-.08-1.5*smooth(10,25,abs(u))-.85*smooth(32,90,abs(u)):y-.18*h,z)
   const radius=tree?sqrt(h*h+w*w)*.61:max(w,h,d)*1.32
   const sphere=new T.Sphere(new T.Vector3(x,tree?y+h*.49:y,z),radius)
   const value=tree?record.light:record.tone

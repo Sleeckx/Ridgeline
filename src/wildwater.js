@@ -24,26 +24,47 @@ export function streamY(s){
   const k=clamp(2*(s-first),0,levels.length-1.0001),i=k|0
   return mix(levels[i],levels[i+1],k-i)
 }
-export const riverWidth=s=>26+5.4*sin(.046*s)+2.6*sin(.11*s)+1.3*cos(.18*s)
+// Stream power changes along the course. Shallow gravel flats open out
+// below the trees, then pinch to a much faster, boulder-strewn chute.
+export const rapids=s=>smooth(2110,2162,s)*(1-smooth(2266,2308,s))
+export const larches=s=>smooth(1802,1858,s)*(1-smooth(1920,1984,s))
+export const riverWidth=s=>26+5.4*sin(.046*s)+2.6*sin(.11*s)+1.3*cos(.18*s)+larches(s)*10-rapids(s)*8
+// The same survey is used for river depth, exposed bars and bow waves.
+export const shoals=[
+  // centre, distance to bank, half-length, half-width, crest above water
+  [1854,17,14,4.4,.51],[1886,20,20,6.1,1.52],[1900,25,11,4.7,.58],
+  [1928,14,9,3.8,.73],[1968,24,12,4,.65],[2050,16,10,3.9,.34],
+  [2152,13,6.8,3.9,.82],[2170,10.6,6.6,3.2,.39],[2198,14,10,5.2,.81],
+  [2223,10,7,3.8,.63],[2244,18,8,2.7,.63],[2271,13,7.8,3.6,.38]
+]
+export function barHeight(s,d){
+  let h=-3.6
+  for(const [a,b,len,w,height] of shoals){
+    if(abs(s-a)>len*1.52)continue
+    const u=(s-a)/len,v=(d-b-u*1.8-.67*sin(.54*s))/w
+    const q=v*v+u*u+.09*cos(s*3.1-d*.8)+.06*sin(d*2.7+s)
+    h=max(h,height-(height+3.6)*smooth(.13,1.65,q))
+  }
+  return h
+}
 export const gorgeWidth=s=>25+4.4*cos(.052*s)+3*sin(.27*s)
-function fall(s,u,floor,h,reach,width,group){
+function fall(s,u,floor,h,reach,width,group,form,steps){
   const r=line(s),[x,z]=bankXZ(r,u),side=sign(u)
   // Match the near bank's tangent. Further from the trail the offset grid
   // rotates towards the valley axis. Keep the impact point in the water.
   const a=r.a*(abs(u)>22?.58:1)
-  return {s,u,x,y:floor+h,z,h,reach,width,nx:-side*cos(a),nz:-side*sin(a),group}
+  return {s,u,x,y:floor+h,z,h,reach,width,nx:-side*cos(a),nz:-side*sin(a),group,form,steps}
 }
-export const falls=[
-  fall(585,-46,GORGE_Y-1,54,10,7.3,'gorge'),
-  fall(623,28,GORGE_Y-1.2,77,12,10.6,'gorge'),
-  fall(647,-30,GORGE_Y-1,64,10,5.9,'gorge'),
-  fall(1037,17,line(1037).h-.45,36,9.7,5.6,'veil'),
-  fall(1912,-riverWidth(1912)-5,streamY(1912)-1.4,28,8.75,6.1,'river'),
-  fall(2013,-riverWidth(2013)-4,streamY(2013)-1.37,46,9.7,7.2,'river'),
-  fall(2082,17.4,line(2082).h-.26,32,10,5.7,'ford'),
-  fall(2188,-riverWidth(2188)-3,streamY(2188)-1.5,33,8,7.5,'river'),
-  fall(2254,16.3,line(2254).h-.27,26,9.1,4.7,'ford')
-]
+// Shelf endpoints are [reach, vertical drop] as fractions of the total.
+// Each crest is shared by the rock profile, moving water and impact mist.
+export const plunge=fall(623,28,GORGE_Y-1.2,77,12,12.7,'gorge','plunge',[[1,1]])
+export const horsetail=fall(1037,17,line(1037).h-.45,32,9.7,7.2,'veil','fork',[[.32,.24],[1,1]])
+export const terraces=fall(2028,-riverWidth(2028)-10,streamY(2028)-1.21,13.8,15.2,18.3,'river','steps',
+  [[.23,.17],[.48,.46],[.76,.63],[1,1]])
+export const millrace=fall(2082,10.72,line(2082).h+.13,6.67,3.89,1.22,'ford','wheel',[[1,1]])
+export const brook=fall(2254,15.45,line(2254).h-.26,3.36,9.1,4.6,'ford','brook',
+  [[.34,.32],[.71,.69],[1,1]])
+export const falls=[plunge,horsetail,terraces,millrace,brook]
 export const isFreshet=f=>f.group==='veil'||f.group==='ford'
 export const nearestWash=s=>s<1171?1037:s<1694?1305:s<2168?2082:2254
 export function impact(f){
@@ -60,10 +81,22 @@ function ledge(f,r,d,x,z,height){
   const rough=.63*sin(x*.49-z*.87)+.46*cos(z*.31+x*.27)+.14*sin(z*2.35-x*.72)
   const crack=abs(sin(z*.56-x*.32))*.67+abs(sin(z*1.24+x*.21))*.33
   const cut=(v+edge*(rough*1.97+crack*2.4-1.46))/f.reach
-  // Water travels ballistically above two terraces. The recessed channel
-  // leaves slivers of the dark step visible between individual ribbons.
-  const wall=.39*smooth(-.067,.282,cut)+.49*smooth(.32,.61,cut)+.15*smooth(.58,.93,cut)
-  const face=mix(wall,smooth(-1.28,1.3,cut),edge*.5)
+  // Rock falls away faster than the water at each lip. The terraces
+  // have staggered bedrock seams and a dark wet apron at every landing.
+  let wall=0,from=0,base=0
+  for(const [into,depth] of f.steps){
+    const seam=f===terraces?.017*sin(across*2+base*17)+.008*rough:0
+    const t=(cut-from+seam)/(into-from)
+    wall+=(depth-base)*smooth(-.09,f===plunge?.48:.76,t)
+    from=into;base=depth
+  }
+  if(f===horsetail){
+    // Leave a basalt fin between the two branches of the stream.
+    const fin=1-smooth(.09,.33,abs(runnel(f,x,z)/f.width-.035*sin(cut*6)))
+    wall-=fin*smooth(.28,.61,cut)*(1-smooth(.62,.95,cut))*.42
+  }
+  if(f===millrace)wall=smooth(-1.88,-.75,cut) // the flume crosses an open wheel pit
+  const face=mix(wall,smooth(-1.28,1.3,cut),edge*(f===plunge?.2:.5))
   const cap=1.28+rough*2.71+crack*2.34+2.6*sin(x*.141+z*.13)
   const y=f.y-f.h*face-.42+edge*cap+max(0,-v-1)*.39
   const bank=smooth(r.w+.26,r.w+(isFreshet(f)?2.23:5.7),d)
@@ -82,6 +115,14 @@ export function riverTerrain(r,u,x,z,h){
     const cut=GORGE_Y-7+jiggle+bank*(60+rock)
     const opening=mix(mouth,depth,smooth(4.5,22,d))
     h=mix(h,cut,opening*(1-smooth(41,90,slope)))
+    // Three isolated rock needles on the far bank frame the open span.
+    if(u< -24&&s>538&&s<655){
+      const peak=(a,b,r,top)=>{
+        const q=((s-a)/r)**2+((d-b)/(r*.76))**2+.081*jiggle
+        return GORGE_Y-3+(1-smooth(.04,1.51,q))*(top+1.94*jiggle)
+      }
+      h=max(h,peak(582,53,21,52),peak(614,60,15.5,72),peak(629,47,12,43))
+    }
     if(s>=SPAN[0]&&s<=SPAN[1]&&d<4.2)h=min(h,r.h-.19)
   }
   if(byRiver(s)&&u< -r.w){
@@ -89,9 +130,13 @@ export function riverTerrain(r,u,x,z,h){
     const jitter=sin(x*.6-z*.34)*.63+.39*cos(z*1.37+x*.29)+.15*cos(x*2.2+z*.91)
     const edge=d-r.w,far=d-riverWidth(s)
     const water=streamY(s)
-    const shoal=water-2.95+.48*jitter+smooth(-4,1.4,far+jitter)*4.05
+    const shoal=water+max(-2.95+.48*jitter+smooth(-4,1.4,far+jitter)*4.05,barHeight(s,d))
     const bank=shoal+smooth(-1,15,far)*(6.6+1.6*jitter+6*cos(s*.05)+.37*far)+smooth(14,62,far)*7
     h=mix(h,bank,t*smooth(.08,3.8,edge+jitter*.35)*(1-smooth(52,104,far)))
+  }
+  if(abs(s-millrace.s)<15&&u>r.w){
+    const hollow=smooth(r.w+.26,5.5,d)*(1-smooth(12.8,19,d))*(1-smooth(5.1,15,abs(s-millrace.s)))
+    h=mix(h,r.h+.18+.11*sin(x-z),hollow)
   }
   if(d>r.w&&d<112&&(inGorge(s)||byRiver(s)||abs(s-1037)<62)){
     for(const f of falls){

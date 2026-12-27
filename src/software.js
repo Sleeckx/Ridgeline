@@ -1,6 +1,3 @@
-import {cascades} from './basin.js'
-import {impact} from './wildwater.js'
-import {line,GALLERY} from './course.js'
 import {cloudVolume} from './cumulus.js'
 import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {surface} from './canvas.js'
@@ -17,13 +14,6 @@ export async function makeRaster(canvas,wasm){
   }
   const module=await WebAssembly.instantiate(wasm)
   const engine=module.instance.exports,mem=engine.memory
-  // A short immutable chart for the covered trail. Each four-metre
-  // sample supplies a local frame for planar lamp and window highlights.
-  const roof=new Float32Array(mem.buffer,engine.gallery(),4*37)
-  for(let k=0;k<37;k++){
-    const r=line(GALLERY[0]+4*k)
-    roof.set([r.c,r.n,r.gr,r.bank],k*4)
-  }
   const ctx=canvas.getContext('2d',{alpha:false})
   const scratch=surface()
   const temp=scratch.getContext('2d',{willReadFrequently:true})
@@ -38,7 +28,6 @@ export async function makeRaster(canvas,wasm){
     }
     return base
   }
-  const [impactX,,impactZ]=impact(cascades[1])
   const cap=660000,rgba=buffer(cap*4),z=buffer(cap*4)
   const ids=new Map(),parts=new WeakMap(),images=new WeakMap()
   const matrices=buffer(16*512*4),tints=buffer(3*512*4)
@@ -80,7 +69,7 @@ export async function makeRaster(canvas,wasm){
   function upload(mesh){
     const g=mesh.geometry,mat=mesh.material
     const name=mat.name,road=name==='road',massif=name==='massif',slope=name==='slope'
-    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9,machine:10,lake:11,spill:12,airframe:13,timber:14}[name]||0
+    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9,machine:10,lake:11,spill:12,airframe:13,timber:14,arch:15}[name]||0
     let id=ids.get(mat)
     if(id===undefined){
       // 13..15 are auxiliary images shared by all ground materials.
@@ -116,7 +105,7 @@ export async function makeRaster(canvas,wasm){
         // instead of adding another interpolant to every terrain pixel.
         interleaved[b+9]=Math.abs(x)>1.49?-Math.max(0,1-Math.abs(norm[j+1])):flow[i*4+(x<0?2:3)]
       }else{
-        interleaved[b+8]=type===8?Math.sqrt(a.parentRock.getW(i)):slope?norm[j]:bend?.[i]||0
+        interleaved[b+8]=type===8?Math.sqrt(a.parentRock.getW(i)):slope||type===15?norm[j]:bend?.[i]||0
         interleaved[b+9]=a.branchTier?.array[i]??norm[j+1]
       }
     }
@@ -186,7 +175,6 @@ export async function makeRaster(canvas,wasm){
     frame.set(snapshot.cloudOffset,23);frame.set(snapshot.wind,25)
     frame[27]=snapshot.exposure||1
     frame[28]=snapshot.quality==='Speed'?0:1-(snapshot.pressure||0)*.76
-    frame[619]=impactX;frame[620]=impactZ
     frame.set(snapshot.tyreTrail,621)
     frame[29]=CENTER_X;frame[30]=CENTER_Z;frame[31]=1/SIZE
     frame.set(snapshot.silhouetteRidgeHeights,32)

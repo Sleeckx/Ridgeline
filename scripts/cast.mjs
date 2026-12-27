@@ -2,6 +2,7 @@ import {createCanvas,loadImage} from '@napi-rs/canvas'
 import {conifer} from '../src/conifers.js'
 import {granite} from '../src/granite.js'
 import {localInstances} from '../src/stands.js'
+import {archMesh,archRow} from '../src/arch.js'
 import {SUN_AZIMUTH as sun} from '../src/alps.js'
 const {cos,sin,min,max,ceil,floor,abs}=Math
 const image=await loadImage('dist/assets/bough.webp')
@@ -14,9 +15,10 @@ const models=Array.from({length:4},(_,i)=>({...conifer(i,0),...granite(i,1)}))
 // linear resolution. Drape the result into the banked track chart at export.
 export function solarMask(width,height,ppm,project){
   const W=2*width,H=2*height,visibility=new Uint8Array(W*H)
-  const X=new Float32Array(4096),Y=new Float32Array(4096),D=new Float32Array(4096)
+  const X=new Float32Array(8192),Y=new Float32Array(8192),D=new Float32Array(8192)
   function raster(geometry,matrix,r,u,needles,opacity){
     const p=geometry.attributes.position.array,st=geometry.attributes.uv.array,t=geometry.index.array
+    if(p.length>3*X.length)throw Error('Shadow caster exceeds scratch space')
     const m=matrix.elements,k=project(r),a=r.a-sun,dx=sin(a)*k,dz=-cos(a)*k
     for(let i=0;i<p.length;i+=3){
       const vx=p[i]*m[0]+p[i+2]*m[8],vz=p[i]*m[2]+p[i+2]*m[10]
@@ -62,6 +64,11 @@ export function solarMask(width,height,ppm,project){
     })
   }
   function composite(ctx){
+    // Same geometry as the track, kept in the local frame for projection.
+    const {vertices,triangles}=archMesh(false),r=archRow
+    const array=vertices.flatMap(({pos:[x,y,z]})=>[x-r.x,y-r.h,z-r.z])
+    const geometry={attributes:{position:{array},uv:{}},index:{array:triangles}}
+    raster(geometry,{elements:[1,0,0,0,0,1,0,0,0,0,1,0,r.x,r.h,r.z,1]},r,0,false,253)
     const data=ctx.getImageData(0,0,width,height),p=data.data
     for(let j=0;j<height;j++)for(let i=0;i<width;i++){
       const index=(j*width+i)*4,k=2*j*W+i*2

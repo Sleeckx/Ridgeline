@@ -1,7 +1,8 @@
-import {falls,streamY,riverWidth,byRiver,runnel,advance} from './wildwater.js'
+import {falls,streamY,riverWidth,byRiver,runnel,advance,shoals,millrace,terraces,brook} from './wildwater.js'
+import {archRow,archPoint} from './arch.js'
 import {understory} from './forest.js'
 import {galleryLight} from './gallery-light.js'
-import {FALLS,LAKE_Y,cascades} from './basin.js'
+import {FALLS,LAKE_Y,glacier} from './basin.js'
 import {shoulder} from './shoulders.js'
 import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES,onSpan,GALLERY,RIVER} from './course.js'
 const {abs,PI,cos,sin}=Math
@@ -168,7 +169,8 @@ export function setDress(start){
     }
     // Keep roots away from the lip, rock steps and both splash zones.
     const channel=({r,u})=>{
-      const f=u>0?cascades[0]:cascades[1]
+      if(u<0)return shoulder(r,u)[1]<LAKE_Y+.35
+      const f=glacier
       const [x,y,z]=shoulder(r,u)
       const cross=(x-f.x)*f.nz-(z-f.z)*f.nx
       const out=(x-f.x)*f.nx+(z-f.z)*f.nz
@@ -185,6 +187,15 @@ export function setDress(start){
       const h=sample(5.1,14.4)*(1-.26*steep)
       distant.push({r,u,w:h*sample(.28,.4),h,species:Math.floor(4*rand()),yaw:sample(-3,3),light:sample(.72,1.08),distant:true})
     }
+    // A few uneven groups of firs standing on the island and behind the pier.
+    for(let i=0;i<94;i++){
+      const s=start+rand()*SLAB
+      if(s<1356||s>1412)continue
+      const r=line(s),u=-sample(14,61),[x,y,z]=shoulder(r,u)
+      if(y<LAKE_Y+.82||y>LAKE_Y+9||x> -39||x> -64&&z> -1247)continue
+      const h=sample(4.5,15)
+      trees.push({r,u,w:h*sample(.28,.39),h,species:Math.floor(4*rand()),yaw:sample(-3,3),light:sample(.73,1.03)})
+    }
     for(const a of [trees,distant])clear(a,channel)
   }
   // The cuttings and shoreline are shared by the runtime and shadow bake.
@@ -199,6 +210,7 @@ export function setDress(start){
     for(const list of [trees,distant])prune(list,({r,u})=>deck({r,u})||(r.s>465&&r.s<669&&abs(u)<19&&u>0))
     for(const list of [plants,signs,stones])prune(list,({r,u})=>r.s>=516&&r.s<652&&abs(u)<26)
   }
+  if(start>=1280&&start<1360)prune(signs,t=>t.type==='flag'&&t.u<0&&t.r.s>1306)
   if(start>=1520&&start<=1760){
     const inside=({r,u})=>r.s>GALLERY[0]-5&&r.s<GALLERY[1]+6&&abs(u)<(u>0?11.2:8.6)
     for(const list of [trees,plants,stones,signs])prune(list,inside)
@@ -213,6 +225,24 @@ export function setDress(start){
       tree.h*=.67;tree.w*=.67
     }
     for(const list of [plants,stones,trees,distant])prune(list,stream)
+    // Gravel exposed by the low water holds saplings upstream. The
+    // narrower channel downstream can only hold rounded slabs of granite.
+    for(const [a,b,len,width] of shoals){
+      if(a<start||a>=start+SLAB)continue
+      for(let j=0;j<(a<2000?24:31);j++){
+        const s=a+sample(-.91,.91)*len,r=line(s),u=-b+sample(-.84,.84)*width
+        if(u> -r.w-1.6||-u>riverWidth(s)+1)continue
+        const base=shoulder(r,u)[1]-streamY(s)
+        if(base< -1.5)continue
+        if(a<=1900&&base>.53&&j%3===0){
+          const h=sample(4.3,12.5)
+          trees.push({r,u,w:h*.37,h,species:j%4,light:sample(.9,1.34),yaw:rand()*6.28})
+        }else{
+          const w=sample(.46,a<2000?1.34:1.96)
+          block(r,u,w,w*sample(.33,1.13),w*sample(.76,1.61))
+        }
+      }
+    }
     for(let i=0;i<94;i++){
       const s=start+rand()*SLAB
       if(s<RIVER[0]||s>RIVER[1])continue
@@ -242,7 +272,8 @@ export function setDress(start){
     for(const list of [trees,distant,stones,plants])prune(list,curtain)
     for(const f of falls){
       if(f.s<start||f.s>=start+SLAB)continue
-      for(let i=0;i<59;i++){
+      if(f===millrace)continue
+      for(let i=0;i<(f===brook?24:f===terraces?42:59);i++){
         const s=f.s+(i%2?1:-1)*sample(f.width*.53,f.width*1.6+6.2)
         const r=line(s),u=f.u-Math.sign(f.u)*sample(2,f.reach+1.6)
         const w=sample(.29,1.55)
@@ -253,6 +284,35 @@ export function setDress(start){
   if(start<1973&&start+SLAB>1946){
     // A maintained opening either side of the overhead tramway.
     for(const list of [trees,distant])prune(list,({r})=>abs(r.s-1960)<9.6)
+  }
+  if(start===2000){
+    // A ridge of younger firs behind the headrace.
+    for(let i=0;i<19;i++){
+      const r=line(2045+rand()*34),h=sample(4.5,10.6)
+      trees.push({r,u:sample(24,36),h,w:h*.36,species:i%4,light:sample(.72,1.03),yaw:rand()*PI})
+    }
+  }
+  if(archRow.s>=start&&archRow.s<start+SLAB){
+    // Root outcroppings and tufts in the rim, with a much sparser,
+    // wind-exposed crest. No extra geometry in the central riding lane.
+    for(const [x,y,z,h] of [[-6.3,12.76,.51,5.6],[-4.8,13.4,1.39,3.8],[-3.73,12.39,.46,2.52],
+      [1.32,13.98,.46,2.68],[3.35,15.15,-1.27,5.25],[5.16,17.42,.9,3.74]]){
+      distant.push({r:line(archRow.s-z),u:x,w:h*.41,h,species:1,yaw:x*2.92,light:1.04,
+        root:archPoint(x,y,z),distant:true})
+    }
+    for(const [x,y,z,h] of [[-16,13.3,1,6],[-12.6,14.4,1.37,8.5],[-10,15,-.4,4.9],
+      [7.6,18.3,-1.62,5.4],[10.95,22.6,-.66,7.49],[17.31,18.67,-1.81,10.54],
+      [20.1,14.71,-1.14,6.1],[23,14.1,-.75,8.82]]){
+      trees.push({r:line(archRow.s-z),u:x,w:h*.35,h,species:Math.floor(rand()*4),yaw:x*1.73,
+        light:.97,root:archPoint(x,y,z)})
+    }
+    for(const [x,y,z,w,h,d] of [[-11.68,4.11,4.15,3.8,7.82,5.17],[-12.41,8.21,6.35,3.42,5.96,2.13],
+      [-9.23,1.03,6.37,2.63,2.87,3.24],[-14.28,7.2,6.36,3.86,8.02,4.27],
+      [11.81,3.85,7.71,4.15,7.04,5.48],[12.15,12.41,7.11,3.63,6.76,3.55],
+      [15.25,8.7,6.9,5.75,7.91,3.84],[9.85,2.72,7.85,2.57,3.14,4.12],
+      [8.52,1.26,9.78,1.84,2.61,2.32]]){
+      stones.push({r:line(archRow.s-z),u:x,w,h,d,yaw:sample(.31,1),tone:sample(.63,1.11),root:archPoint(x,y,z)})
+    }
   }
   return {trees,stones,plants,signs,distant}
 }
