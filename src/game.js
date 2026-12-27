@@ -4,7 +4,12 @@ import {reset,step,STEP,beginCoast,coastStep} from './physics.js'
 import {openWorld} from './client-renderer.js'
 import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
+import {keepScreenAwake} from './awake.js'
 const $=id=>document.getElementById(id)
+const awake=keepScreenAwake(window,held=>{
+  const status=$('screenState')
+  if(status)status.textContent=held?' · Screen awake':''
+})
 const storage='ridgeline.1'
 let data={edgeView:true,chase:false,sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
@@ -164,7 +169,7 @@ function options(paused=false){
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Tap the camera to switch between helmet and chase views. Drag to steer, pull down to brake and swipe up to jump. On the open ridge, flick left across the screen or hold a hard left to launch off the edge.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>'+
+    '<p class="note">Tap the camera for helmet or chase view. Drag to steer, pull down to brake and swipe up to jump. On the open ridge, flick left across the screen to launch off the edge.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
     (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
   if(!paused)$('checkVersion').onclick=()=>{if(release.ready)release.apply();else release.check(true)}
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
