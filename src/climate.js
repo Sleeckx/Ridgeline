@@ -5,7 +5,7 @@ export const RAYLEIGH=[.005802,.013558,.0331],OZONE=[.00065,.001881,.000085]
 export const MIE=.0042, MIE_EXT=.00467, EARTH=6360, ATMOSPHERE=100, SOLAR=17
 export const LUT_SIZES={transmittance:[256,64],multiScatter:[32,32],skyView:[192,108]}
 export const WATER_F0=.02,WATER_IOR=(1+sqrt(WATER_F0))/(1-sqrt(WATER_F0))
-export const FOG_COLOR=[.147,.279,.467],FOG_DENSITY=.000093,FOG_SCALE_HEIGHT=1140
+export const FOG_COLOR=[.135,.24,.397],FOG_DENSITY=.000085,FOG_SCALE_HEIGHT=1140
 export const WATER_TINT=[.86,.94,1]
 import {waterNear} from './water.js'
 // Scalar counterpart of the GPU integration for the portable renderer. Distances

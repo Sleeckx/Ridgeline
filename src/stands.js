@@ -1,12 +1,13 @@
+import {shoulder} from './shoulders.js'
 import * as T from 'three/webgpu'
-import {clamp,pos,smooth,mix} from './course.js'
+import {clamp,smooth,mix} from './course.js'
 import {conifer} from './conifers.js'
 import {granite} from './granite.js'
 const {abs,sin,cos,max,min,sqrt,floor}=Math
 
 function instance(record,tree){
   const {w,h,d,r,u,yaw}=record
-  const loc=pos(r,u)
+  const loc=shoulder(r,u)
   const [x,y,z]=loc
   const i=tree?record.species:floor(abs(67*x+19*z))%4
   const scale=tree?[w/4.03,h/12,w/4.03]:[w,h,d]
@@ -14,15 +15,20 @@ function instance(record,tree){
   const matrix=new T.Matrix4().makeRotationY(angle)
   matrix.scale(new T.Vector3(...scale))
   // Embed at least 15% of each stone. Trunks have flared underground roots.
-  matrix.setPosition(x,tree?y-.08:y-.18*h,z)
+  matrix.setPosition(x,tree?y-.08-1.5*smooth(10,25,abs(u))-.85*smooth(32,90,abs(u)):y-.18*h,z)
   const radius=tree?sqrt(h*h+w*w)*.59:max(w,h,d)*1.32
   const sphere=new T.Sphere(new T.Vector3(x,tree?y+h*.49:y,z),radius)
   const value=tree?record.light:record.tone
   const tint=new T.Color(value,value*(.97+.052*cos(x)),value*(.986+.04*sin(z*.828)))
-  return {sphere,variant:i,tree,radius,matrix,tint}
+  return {sphere,variant:i,tree,radius,matrix,tint,station:r.s,distant:!!record.distant}
 }
 export function localInstances(items){
-  return items.trees.map(t=>instance(t,true)).concat(items.stones.map(t=>instance(t,false)))
+  return items.trees.map(t=>instance(t,true)).concat(items.stones.map(t=>instance(t,false)),
+    (items.distant||[]).map(t=>instance(t,true)))
+}
+export function canopyDetail(size,visibility=1){
+  const density=visibility*(1+smooth(.045,.126,size)+smooth(.174,.348,size))
+  return {density,lod:density>2?0:density>1?1:2}
 }
 export function createStands(scene,mats,portable){
   const all=[],group=new T.Group()
@@ -32,7 +38,7 @@ export function createStands(scene,mats,portable){
   function obscures(camera,row){
     sight.set(camera.position,camera.userData.subject)
     sight.closestPointToPoint(row.sphere.center,true,nearest)
-    const [x,y,z]=row.matrix.elements.slice(12,15)
+    const a=row.matrix.elements,x=a[12],y=a[13],z=a[14]
     const dx=nearest.x-x,dz=nearest.z-z
     if(row.tree){
       if(nearest.y>y+row.radius*1.85||nearest.y<y-.31)return false
@@ -41,6 +47,15 @@ export function createStands(scene,mats,portable){
     return row.radius>.4&&nearest.distanceToSquared(row.sphere.center)<(row.radius*.77+.37)**2
   }
   function bucket(geometry,material,capacity){
+    if(geometry.attributes.branchTier){
+      const shape=new T.BufferGeometry()
+      shape.index=geometry.index
+      Object.assign(shape.attributes,geometry.attributes)
+      const roots=new T.InstancedBufferAttribute(new Float32Array(4*capacity),4)
+      roots.setUsage(T.DynamicDrawUsage)
+      shape.setAttribute('treeRoot',roots)
+      geometry=shape
+    }
     const mesh=new T.InstancedMesh(geometry,material,capacity)
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     mesh.setColorAt(0,color)
@@ -57,29 +72,59 @@ export function createStands(scene,mats,portable){
       return Object.keys(models).map(name=>bucket(models[name],mats[name],cap))
     }))
   }
-  const woods=types(conifer,352),rocks=types(granite,512)
+  const woods=types(conifer,portable?512:1024),rocks=types(granite,512)
+  const makeCasters=family=>portable?[]:family.map(row=>row[family===rocks?2:1].map(({geometry,material})=>{
+    const mesh=bucket(geometry,material,224)
+    mesh.layers.set(2)
+    mesh.castShadow=true
+    return mesh
+  }))
+  const treeShadow=makeCasters(woods),rockShadow=makeCasters(rocks)
+  if(!portable)for(const mesh of all)if(!mesh.castShadow)mesh.receiveShadow=true
   scene.add(group)
-  function update(groups,camera,quality){
+  function update(groups,camera,quality,station=0,forest=0){
     camera.updateMatrixWorld()
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(vp,camera.coordinateSystem)
     const level=portable?.48:quality==='Speed'?.69:quality==='High'?1.16:.91
+    const far=(portable?229:quality==='Speed'?275:359)*(1-.26*forest)
+    const extent=far*1.36
     triangles=0;visible=0
     for(const mesh of all)mesh.count=0
     for(const slab of groups){
-      if(!slab.visible)continue
+      if(abs(slab.userData.station+40-station)>extent+40)continue
       for(const row of slab.userData.instances){
         const {sphere,tree,radius,matrix,tint,variant}=row
+        const range=abs(row.station-station)
+        if(range>=extent)continue
+        const dist=sphere.center.distanceTo(camera.position)
+        if(!portable&&quality!=='Speed'&&dist<33+radius&&radius>.16){
+          for(const caster of (tree?treeShadow:rockShadow)[variant]){
+            if(caster.count>=caster.instanceMatrix.count)continue
+            caster.setMatrixAt(caster.count,matrix)
+            if(tree){
+              const a=matrix.elements
+              caster.geometry.attributes.treeRoot.setXYZW(caster.count,a[12],a[13],a[14],2)
+            }
+            caster.setColorAt(caster.count++,tint)
+          }
+        }
         if(!frustum.intersectsSphere(sphere))continue
         if(camera.userData.subject&&obscures(camera,row))continue
-        const dist=sphere.center.distanceTo(camera.position)
-        if(dist>(tree?197:115)+radius)continue
+        if(dist>(tree?far:115+radius))continue
         const size=level*radius/max(1,dist)
         if(size<(tree?.006:.0033))continue
-        const lod=tree?(size>.286?0:size>.089?1:2):(size>.166?0:size>.048?1:2)
+        // Screen-space coverage is continuous. Both adjacent models retain
+        // exactly the same core triangles when a layer crosses zero.
+        const visibility=tree?(1-smooth(far*.68,far,dist))*(1-smooth(.77*extent,extent,range))*smooth(.006,.013,size):1
+        const {density,lod}=tree?canopyDetail(size,visibility):{density:1,lod:size>.166?0:size>.048?1:2}
         for(const mesh of (tree?woods:rocks)[variant][lod]){
           if(mesh.count>=mesh.instanceMatrix.count)continue
           mesh.setMatrixAt(mesh.count,matrix)
+          if(tree){
+            const a=matrix.elements
+            mesh.geometry.attributes.treeRoot.setXYZW(mesh.count,a[12],a[13],a[14],density)
+          }
           mesh.setColorAt(mesh.count++,tint)
         }
         visible++
@@ -89,7 +134,8 @@ export function createStands(scene,mats,portable){
       mesh.visible=mesh.count>0
       if(!mesh.visible)continue
       mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
-      triangles+=mesh.geometry.index.count*mesh.count/3
+      if(mesh.geometry.attributes.treeRoot)mesh.geometry.attributes.treeRoot.needsUpdate=true
+      if(!mesh.castShadow)triangles+=mesh.geometry.index.count*mesh.count/3
     }
   }
   return {group,update,get triangles(){return triangles},get visible(){return visible}}

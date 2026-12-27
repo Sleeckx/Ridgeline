@@ -1,1 +1,1 @@
-0.3.0 Launch off the ridge with a left flick, follow the bike in a new chase camera and choose the helmet view in Settings
+0.3.1 Thicken the forest, blend pine detail continuously and light the trail with moving shadows

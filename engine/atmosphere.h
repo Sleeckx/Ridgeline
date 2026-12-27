@@ -2,7 +2,7 @@
 // image is involved. Both the rays and the reflected silhouette move with eye.
 typedef struct {float x,y,z;} Vec;
 typedef unsigned short u16;
-static float env[416];
+static float env[608];
 static u32 *cloudField;
 API float* environment(void){return env;}
 API void clouds(u32* data){cloudField=data;}
@@ -50,12 +50,12 @@ static inline float deck(float x,float z,float scale,float offset,float speed,fl
   float u=x*scale+env[23]*speed+offset,v=z*scale+env[24]*speed+offset;
   u32 a=cloudSample(u,v),b=cloudSample(u*3.21f-env[23]*.43f,v*4.87f-env[24]*.43f);
   float value=((a&255)*.84f+((a>>8)&255)*.12f+((b>>8)&255)*.155f-(b&255)*.1f)*.00392157f;
-  return ramp(lo,lo+(speed==1?.174f:.189f),value);
+  return ramp(lo,lo+(speed==1?.187f:.201f),value);
 }
 static inline float cloudTransmission(float x,float y,float z){
   float d=(2760.f-y)/env[7],e=(4650.f-y)/env[7];
-  return 1-.27f*deck(x+env[6]*d,z+env[8]*d,.000098f,0,1,.485f)
-    -.117f*deck(x+env[6]*e,z+env[8]*e,.000057f,.45f,.64f,.51f);
+  return 1-.27f*deck(x+env[6]*d,z+env[8]*d,.000098f,0,1,.516f)
+    -.117f*deck(x+env[6]*e,z+env[8]*e,.000057f,.45f,.64f,.56f);
 }
 static inline Vec skyColor(Vec ray,int cloud){
   float h=SAT(ray.y),mu=SAT(solar(ray)),air=1-h;
@@ -66,16 +66,18 @@ static inline Vec skyColor(Vec ray,int cloud){
     LERP(env[1],env[4],d*air)+.23f*forward,
     LERP(env[2],env[5],d)+.325f*forward
   };
+  float peach=1-ramp(0,.42f,h);
+  tone=(Vec){.72f*tone.x+.5f*peach,.79f*tone.y+.2f*peach,.92f*tone.z+.06f*peach};
   if(cloud&&h>.02f){
     float a=(2760-env[18])/h,b=(4650-env[18])/h;
-    float low=deck(env[17]+ray.x*a,env[19]+ray.z*a,.000098f,0,1,.485f);
-    float high=deck(env[17]+ray.x*b,env[19]+ray.z*b,.000057f,.45f,.64f,.51f);
+    float low=deck(env[17]+ray.x*a,env[19]+ray.z*a,.000098f,0,1,.516f);
+    float high=deck(env[17]+ray.x*b,env[19]+ray.z*b,.000057f,.45f,.64f,.56f);
     float depth=SAT(low+high*.47f)*ramp(.03f,.16f,h);
     if(depth>.001f){
       float c=(2760-env[18])/(h+env[7]*.038f);
-      float rim=1-deck(env[17]+(ray.x+env[6]*.038f)*c,env[19]+(ray.z+env[8]*.038f)*c,.000098f,0,1,.485f);
-      float t=rim*.68f+low*.29f,edge=glow*(1.55f+3*eighth(glow))*(.87f*rim+.15f);
-      tone=blend(tone,(Vec){.46f+.69f*t+edge,.52f+.479f*t+.71f*edge,.62f+.21f*t+.378f*edge},depth*.87f);
+      float rim=1-deck(env[17]+(ray.x+env[6]*.038f)*c,env[19]+(ray.z+env[8]*.038f)*c,.000098f,0,1,.516f);
+      float t=rim*.68f+low*.226f,edge=glow*(1.55f+3*eighth(glow))*(.87f*rim+.15f);
+      tone=blend(tone,(Vec){.235f+1.215f*t+edge,.29f+.778f*t+.71f*edge,.45f+.334f*t+.378f*edge},depth*.87f);
     }
     glow*=1-depth*.83f;
   }
@@ -122,7 +124,7 @@ static inline Vec aerial(Vec c,Vec ray,float z){
     root(LERP(c.z*c.z,(env[11]+.044f*f)*65025,t))
   };
 }
-static inline Vec reflection(Vec ray,float ripple){
+static inline Vec reflection(Vec ray,float ripple,float zWater){
   ray.y=ABS(ray.y)+ripple;
   ray=unit(ray);
   float x=ABS(ray.x),z=ABS(ray.z),s=MIN(x,z)/MAX(.0001f,MAX(x,z));
@@ -132,8 +134,20 @@ static inline Vec reflection(Vec ray,float ripple){
   float j=frac((ray.x<0?-a:a)*.15915494f)*192;
   int i=(int)j%192,k=(i+1)%192;
   float h=LERP(env[224+i],env[224+k],j-i);
-  float peak=SAT((LERP(env[32+i],env[32+k],j-i)-620.f)/1770.f);
-  float slope=ray.y/root(MAX(.0001f,1-ray.y*ray.y));
-  Vec crest=blend((Vec){64,85,109},(Vec){159,185,215},peak*.83f);
-  return blend(crest,skyColor(ray,0),ramp(h-.021f,h+.006f,slope));
+  float horizontal=root(MAX(.0001f,1-ray.y*ray.y)),slope=ray.y/horizontal;
+  if(!mountain.data||slope>=h+.006f)return skyColor(ray,1);
+  float d=LERP(env[416+i],env[416+k],j-i)*(.66f+.34f*SAT(slope/MAX(.08f,h)))/MAX(.18f,horizontal);
+  float u=(env[17]+ray.x*(zWater+d)-env[29])*env[31]+.5f;
+  float v=(env[19]+ray.z*(zWater+d)-env[30])*env[31]+.5f;
+  u32 atlas=sample(mountain,u,v,0);
+  float nx=(atlas&255)/127.5f-1,nz=((atlas>>8)&255)/127.5f-1;
+  float ny=root(MAX(.0001f,1-nx*nx-nz*nz));
+  float direct=SAT(solar((Vec){nx,ny,nz}))*SAT(((atlas>>24)/255.f-.24f)/.76f);
+  float aspect=ramp(.33f,.56f,ny+(((atlas>>16)&255)/255.f-.5f)*.5f);
+  float snow=ramp(770,1320,env[18]+ray.y*(d-zWater))*aspect;
+  float kSun=direct*(.53f+1.46f*snow);
+  Vec crest={srgb(.021f+.169f*snow+.48f*kSun),srgb(.042f+.348f*snow+.31f*kSun),srgb(.093f+.597f*snow+.16f*kSun)};
+  crest=aerial(crest,ray,d);
+  if(slope<=h-.021f)return crest;
+  return blend(crest,skyColor(ray,1),ramp(h-.021f,h+.006f,slope));
 }

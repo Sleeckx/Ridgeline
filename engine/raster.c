@@ -10,6 +10,7 @@ typedef struct {float x,y,z,u,v,r,g,b,lat,water; int clip;} Point;
 typedef struct {int w,h;u32* data;} Mip;
 typedef struct {int count,repeat,alpha,type;Mip level[14];} Material;
 static Material materials[16];
+static Mip mountain;
 static Point projected[28672];
 static float matrix[16];
 static int W,H;
@@ -39,6 +40,7 @@ API void tex(int id,int level,int w,int h,u32* pixels,int repeat,int alpha,int t
   Material *m=&materials[id];
   m->count=level+1;m->repeat=repeat;m->alpha=alpha;m->type=type;
   m->level[level]=(Mip){w,h,pixels};
+  if(type==4&&level==0)mountain=m->level[level];
 }
 static inline u32 bi(u32 a,u32 b,int f){
   u32 x=a&0x00ff00ff,y=b&0x00ff00ff,l=(a>>8)&0x00ff00ff,r=(b>>8)&0x00ff00ff;
@@ -76,6 +78,13 @@ static inline void project(Point *p){
   const float iz=1.f/p->z;
   p->x=p->x*iz+W*.5f-.5f;p->y=p->y*iz+H*.5f-.5f;
   p->z=iz;p->u*=iz;p->v*=iz;p->r*=iz;p->g*=iz;p->b*=iz;p->lat*=iz;p->water*=iz;
+}
+static inline Point eyeSpace(Point p){
+  if(p.clip)return p;
+  p.z=1.f/p.z;
+  p.x=(p.x-W*.5f+.5f)*p.z;p.y=(p.y-H*.5f+.5f)*p.z;
+  p.u*=p.z;p.v*=p.z;p.r*=p.z;p.g*=p.z;p.b*=p.z;p.lat*=p.z;p.water*=p.z;
+  return p;
 }
 static void triangle(Point a,Point b,Point c,Material *m){
   if(a.y>b.y){Point t=b;b=a;a=t;}if(b.y>c.y){Point t=c;c=b;b=t;}if(a.y>b.y){Point t=b;b=a;a=t;}
@@ -119,7 +128,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
       if(m->type==2){
         color=dirtColor(level,lod,u,v,lat*z,water*z,red*z,green*z,blue*z,ray,z);
       }else if(m->type==4){
-        color=massifColor(level,u,v,ray,z);
+        color=massifColor(level,u,v,ray,z,water*z);
       }else if(m->type==5){
         float h=env[18]+ray.y*z;
         float direct=SAT(blue*z)*localCloud;
@@ -128,7 +137,7 @@ static void triangle(Point a,Point b,Point c,Material *m){
         color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
       }else{
         u32 value=level.data?sample(level,u,v,m->repeat):0xffffffff;
-        if(m->alpha&&(value>>24)<(m->type==6?112:102))continue;
+        if(m->alpha&&(value>>24)<(m->type==6?96:m->type==3?74:102))continue;
         color=(Vec){(value&255)*red*z,((value>>8)&255)*green*z,((value>>16)&255)*blue*z};
       }
       color=aerial(color,ray,z);
@@ -153,7 +162,16 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   if(m->type==4)skySpans(1.f/220.f);
   if(m->type==5)skySpans(1.f/12.f);
   if(m->type==2)localCloud=cloudTransmission(env[17],env[18],env[19]);
+  if((m->type==4||m->type==5)&&!lastUncovered)return;
   float shade=root(localCloud);
+  // Instances are rotated around Y and scaled independently along each axis.
+  // Compute the inverse-transpose factors once per instance.
+  float ix=0,iy=0,iz=0;
+  if(model&&m->type!=10){
+    ix=1/(square(model[0])+square(model[2]));
+    iy=1/model[5];
+    iz=1/(square(model[8])+square(model[10]));
+  }
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
     if(model&&m->type==10){
@@ -171,10 +189,15 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       a.g=a.g*(.68f+.59f*sun)+chrome*.42f;
       a.b=a.b*(.75f+.41f*sun)+chrome*.47f;
     }else if(model){
+      if(m->type==6||m->type==9){
+        float growth=ease(model[3]-a.water);
+        a.x*=growth;a.z*=growth;a.lat*=growth;
+        a.y*=ease(model[3]);
+      }
       float x=a.x*model[0]+a.z*model[8]+model[12],z=a.x*model[2]+a.z*model[10]+model[14];
       a.y=a.y*model[5]+model[13];a.x=x;a.z=z;
       Vec n=normals[i];
-      n=unit((Vec){n.x*model[0]+n.z*model[8],n.y*model[5],n.x*model[2]+n.z*model[10]});
+      n=unit((Vec){n.x*ix*model[0]+n.z*iz*model[8],n.y*iy,n.x*ix*model[2]+n.z*iz*model[10]});
       float sun=MAX(0,solar(n));
       if(m->type==8){
         a.u=(ABS(n.x)>.71f?a.z:a.x)*.346f;
@@ -204,17 +227,29 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       // Project every ~2 m longitudinally. Soft cloud features span kilometres.
       if((i&63)==0)shade=root(cloudTransmission(a.x,a.y,a.z));
       a.r*=shade;
-    }
+    }else if(m->type==4)a.water=-1;
     *p=(Point){x,y,z,a.u,a.v,a.r,a.g,a.b,a.lat,a.water,clip};
     if(z>=NEAR&&m->type==3)p->clip|=(z>110.f)<<5;
+    if(!p->clip)project(p);
   }
   for(int j=0;j<total;j+=3){
     Point *a=projected+index[j],*b=projected+index[j+1],*c=projected+index[j+2];
     if(a->clip&b->clip&c->clip)continue;
-    if((a->clip|b->clip|c->clip)&16)clipped(*a,*b,*c,m);
+    // Evaluate the broad cloud shadow once per visible mountain vertex.
+    if(m->type==4){
+      if(a->water<0){Vertex p=verts[index[j]];a->water=cloudTransmission(p.x,p.y,p.z)*(a->clip?1:a->z);}
+      if(b->water<0){Vertex p=verts[index[j+1]];b->water=cloudTransmission(p.x,p.y,p.z)*(b->clip?1:b->z);}
+      if(c->water<0){Vertex p=verts[index[j+2]];c->water=cloudTransmission(p.x,p.y,p.z)*(c->clip?1:c->z);}
+    }
+    int mask=a->clip|b->clip|c->clip;
+    if(!mask){
+      if((m->type==4||m->type==8)&&(b->x-a->x)*(c->y-a->y)>(b->y-a->y)*(c->x-a->x))continue;
+      triangle(*a,*b,*c,m);
+    }else if(mask&16)clipped(eyeSpace(*a),eyeSpace(*b),eyeSpace(*c),m);
     else{
       Point p=*a,q=*b,r=*c;
-      project(&p);project(&q);project(&r);triangle(p,q,r,m);
+      if(p.clip)project(&p);if(q.clip)project(&q);if(r.clip)project(&r);
+      triangle(p,q,r,m);
     }
   }
 }

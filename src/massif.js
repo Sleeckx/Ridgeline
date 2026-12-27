@@ -1,5 +1,6 @@
+import {shoulder} from './shoulders.js'
 import * as T from 'three/webgpu'
-import {line,pos,verge,mix,smooth,clamp,LOOKOUT_END} from './course.js'
+import {line,smooth,clamp,LOOKOUT_END} from './course.js'
 import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 const {abs,sin,cos,max,min}=Math
 
@@ -26,7 +27,7 @@ export function outerRange(field,material){
 // A continuous underskirt fills the inner aperture of the 16 km grid. At the
 // outer seam its walls descend below the deepest possible floor of the valley.
 export function skirt(material,portable=false){
-  const levels=portable?[0,11,16,23,30,46,74,119,215,356,568]:[0,5,11,15,19,23,29,37,48,64,87,120,164,217,310,434,568]
+  const levels=portable?[0,4,8,11,16,23,28,34,41,49,60,74,96,132,215,356,568]:[0,4,7,10,13,16,19,23,26,29,32,35,39,44,50,58,68,82,104,133,164,217,310,434,568]
   const cols=levels.length*2-1,rows=[]
   for(let s=-680;s<-35;s+=40)rows.push(s)
   for(let s=-35;s<=LOOKOUT_END+15;s+=portable?8:4)rows.push(s)
@@ -40,15 +41,8 @@ export function skirt(material,portable=false){
       const df=i-levels.length+1,side=Math.sign(df),d=levels[abs(df)]
       const k=cols*j+i
       const u=side*d
-      const onRidge=pos(r,u,verge(r,side*min(d,34)))
-      const bend=smooth(15,76,d)
-      const x=mix(onRidge[0],r.x+u,bend),z=mix(onRidge[2],r.z,bend)-beyond
-      const rolling=sin(x*.057+z*.037)*3.2+sin(x*.028-z*.065)*9.1+cos(z*.0081-x*.017)*13
-      const valley=r.h+(side===1?1:-1)*d*.55+rolling
-      let y=mix(onRidge[1]-1.51,valley,smooth(24,62,d))
-      y-=max(0,d-59)*(.45+.96*smooth(95,315,d))+(side===1?1.12:.45)*max(0,d-97)
-      y-=smooth(23,340,abs(beyond))*1310
-      y-=smooth(322,550,d)*820
+      const [x,h,z]=shoulder(r,u,beyond)
+      const y=h-(2.1+1.4*smooth(8,19,d))*(1-smooth(25,38,d))
       p.set([x,y,z],k*3);uv.set([x*.183,z*.183],k*2)
       if(i&&j)index.push(k-cols-1,k-cols,k,k-cols-1,k,k-1)
     }

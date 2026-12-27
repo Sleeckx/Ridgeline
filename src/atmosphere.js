@@ -115,7 +115,7 @@ export function createAtmosphere(renderer,scene,noise){
     const value=a.r.mul(.84).add(a.g.mul(.12)).add(b.g.mul(.155)).sub(b.r.mul(.1))
     return smoothstep(threshold,threshold+spread,value)
   })
-  const low=cloudDeck(0,.485,.174),high=cloudDeck(1,.51,.189)
+  const low=cloudDeck(0,.516,.187),high=cloudDeck(1,.56,.201)
   const cloudLight=Fn(([pos])=>float(1).sub(low(pos,sun).mul(.27)).sub(high(pos,sun).mul(.117)))
   const skyRadiance=Fn(([ray])=>texture(tables.view.target.texture,atmosphereUV(ray)).level(0).rgb)
   const sky=Fn(([ray])=>{
@@ -125,11 +125,11 @@ export function createAtmosphere(renderer,scene,noise){
     const exposed=float(1).sub(low(eye,normalize(ray.add(sun.mul(.038)))))
     const depth=saturate(stratus.add(cirrus.mul(.47))).mul(smoothstep(.03,.16,ray.y))
     const silver=pow(mu,18).mul(1.5).add(pow(mu,126).mul(3)).mul(exposed.mul(.87).add(.15))
-    const pearl=mix(vec3(.46,.52,.62),vec3(1.15,.999,.83),exposed.mul(.68).add(stratus.mul(.29)))
+    const pearl=mix(vec3(.235,.29,.45),vec3(1.45,1.068,.784),exposed.mul(.68).add(stratus.mul(.226)))
     const glow=pow(mu,28).mul(.58).add(pow(mu,380).mul(1.58)).add(pow(mu,1800).mul(1.8))
     const disk=smoothstep(.99993,.999983,mu).mul(41)
     const light=vec3(1,.71,.378)
-    return mix(a,pearl.add(light.mul(silver)),depth.mul(.87)).add(light.mul(glow.add(disk)).mul(float(1).sub(depth.mul(.83))))
+    return mix(a.mul(vec3(.72,.79,.92)).add(vec3(.5,.2,.060).mul(smoothstep(.0,.42,ray.y).oneMinus())),pearl.add(light.mul(silver)),depth.mul(.87)).add(light.mul(glow.add(disk)).mul(float(1).sub(depth.mul(.83))))
   })
   // One shared optical-distance function for every world material. The local
   // term saturates past the tree line. Fog becomes thinner high on the peaks.
@@ -158,15 +158,39 @@ export function createAtmosphere(renderer,scene,noise){
     lastEnv=time
   }
   captureSky(0)
-  scene.environmentIntensity=.58
-  const key=new T.DirectionalLight(0xffdbac,5.25)
+  scene.environmentIntensity=.49
+  const key=new T.DirectionalLight(0xffc28a,6.1)
   key.position.copy(sun.value).multiplyScalar(7000)
-  const ambient=new T.HemisphereLight(0xadcfff,0x80644e,.66)
-  scene.add(key,ambient)
+  const ambient=new T.HemisphereLight(0xadcfff,0x80644e,.57)
+  renderer.shadowMap.enabled=true
+  renderer.shadowMap.type=T.PCFShadowMap
+  key.castShadow=true
+  const shadow=key.shadow
+  Object.assign(shadow.camera,{left:-25,right:25,bottom:-17,top:17,near:.1,far:144})
+  shadow.camera.layers.set(2)
+  shadow.mapSize.set(960,640)
+  shadow.filterNode=Fn(({depthTexture,shadowCoord})=>texture(depthTexture,shadowCoord.xy).compare(shadowCoord.z))
+  shadow.autoUpdate=false
+  shadow.normalBias=.023;shadow.bias=-.00017;shadow.radius=1.1
+  shadow.intensity=.98
+  const shadowPower=uniform(1)
+  const nearShadow=Fn(([p])=>smoothstep(12,26,length(p.sub(eye))).oneMinus().mul(shadowPower))
+  scene.add(key,key.target,ambient)
+  let lastShadow=-Infinity,lastPoint=new T.Vector3(1e6,0,0)
   function update(snap,rest){
     time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
     wind.value.fromArray(snap.wind);cloudOffset.value.fromArray(snap.cloudOffset)
     density.value=snap.valleyFogDensity;localHaze.value=snap.localHaze
+    shadowPower.value=snap.quality==='Speed'?0:1
+    shadow.intensity=.98*shadowPower.value
+    if(shadowPower.value&&(snap.externalCamera||eye.value.distanceToSquared(lastPoint)>22||snap.time-lastShadow>.35)){
+      const yaw=snap.heading
+      const x=eye.value.x+Math.sin(yaw)*8.5,y=eye.value.y-.6,z=eye.value.z-Math.cos(yaw)*8.5
+      const target=key.target.position.set(x,y,z)
+      key.position.copy(target).addScaledVector(sun.value,72)
+      shadow.needsUpdate=true
+      lastShadow=snap.time;lastPoint.copy(eye.value)
+    }
     if(Math.abs(eye.value.y-previousSkyY)>24){
       altitude.value=snap.skyAltitudeKm
       tables.view.render(renderer)
@@ -176,5 +200,5 @@ export function createAtmosphere(renderer,scene,noise){
     // animate every frame. Reuse the same cubemap and its mip storage.
     if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
   }
-  return {sun,eye,time,wind,aerial,sky,skyRadiance,cloudLight,weather,dome,update,tables,environment:env}
+  return {sun,eye,time,wind,nearShadow,aerial,sky,skyRadiance,cloudLight,weather,dome,update,tables,environment:env}
 }

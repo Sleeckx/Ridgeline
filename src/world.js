@@ -1,3 +1,4 @@
+import {shoulder} from './shoulders.js'
 import {flightCamera,flyingRig} from './airshot.js'
 import {machineSurface} from './machine.js'
 import {frontAssembly} from './wheels.js'
@@ -41,6 +42,12 @@ class Batch{
       g.setAttribute('chart',new T.Float32BufferAttribute(this.chart,3))
     }
     if(['bough','bark','grass','flag'].includes(mat.name))g.setAttribute('bend',new T.Float32BufferAttribute(this.bend,1))
+    if(mat.name==='bark'){
+      const roots=new Float32Array(this.xyz.length/3*4)
+      for(let j=3;j<roots.length;j+=4)roots[j]=3
+      g.setAttribute('treeRoot',new T.BufferAttribute(roots,4))
+      g.setAttribute('branchTier',new T.BufferAttribute(new Float32Array(this.xyz.length/3),1))
+    }
     g.setIndex(this.idx);g.computeVertexNormals();g.computeBoundingSphere()
     return new T.Mesh(g,mat)
   }
@@ -104,7 +111,9 @@ function buildTerrain(o,s,reduced){
         curve=clamp((verge(r,u+.77)+verge(r,u-.77)-2*v)*1.6,-1,1)
       }
       const [x,y]=shadeUV(s,r.s,u)
-      const i=b.point(pos(r,u,v),t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
+      const vertex=shoulder(r,u)
+      vertex[1]-=smooth(23.5,32.5,abs(u))*6
+      const i=b.point(vertex,t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
       const turf=smooth(123,135,r.s-LENGTH+.051*u*u)
       b.drain.push((u/r.w)*(1-.83*turf)+1.23*turf,r.s,flow[0],flow[1])
       b.chart.push(r.c,r.n,curve)
@@ -113,7 +122,7 @@ function buildTerrain(o,s,reduced){
   }
 }
 function billboard(b,r,u,w,h,base,light,st,angle=0,high=light){
-  const p=pos(r,u),dx=cos(angle)*w/2,dz=sin(angle)*w/2
+  const p=shoulder(r,u),dx=cos(angle)*w/2,dz=sin(angle)*w/2
   const [x,y,z]=p
   b.quad([x-dx,y+base,z-dz],[x+dx,y+base,z+dz],[x+dx,y+h,z+dz],[x-dx,y+h,z-dz],light,st,high)
 }
@@ -196,6 +205,10 @@ function makeSlab(m,s,reduced){
   decor(geom,items)
   for(let k in geom)if(geom[k].xyz.length){
     const mesh=geom[k].mesh(m[k])
+    if(!reduced){
+      mesh.receiveShadow=true
+      if(k!=='road'){mesh.castShadow=true;mesh.layers.enable(2)}
+    }
     if(k!=='road'&&k!=='grass')mesh.layers.enable(1)
     g.add(mesh)
   }
@@ -260,7 +273,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   }else{
     atmosphere=createAtmosphere(renderer,scene,weather)
     for(const obj of scene.children)obj.layers.enable(1)
-    reflections=createReflections(renderer,scene,camera,atmosphere)
+    reflections=createReflections(renderer,scene,camera,atmosphere,tex.massif)
     mats=gpuMaterials(tex,atmosphere,reflections)
     cockpit=createCockpit(scene,camera,tex.cockpit)
   }
@@ -303,12 +316,12 @@ export async function makeWorld(canvasElement,onStatus,options={}){
       camera.rotation.y-=p.coast.yaw
       camera.rotation.x=mix(camera.rotation.x,.065,blend)+p.coast.look
     }
-    if(next<LOOKOUT_END&&next-p.s<distance+SLAB)createNext()
+    if(next<LOOKOUT_END&&next-p.s<distance+3*SLAB)createNext()
     for(let g of groups){
       const delta=g.userData.station-p.s
       g.visible=delta>-(p.coast?distance:15)-SLAB&&delta<distance+SLAB*.3
     }
-    stands.update(groups,camera,quality)
+    stands.update(groups,camera,quality,p.s,r.f)
     steering.pose(camera,p,bike,home,external)
     rider.draw(p,external)
     frame=snapshot(p,camera.position,now(),quality)

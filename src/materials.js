@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {Fn,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGeometry,positionLocal,cameraViewMatrix,normalWorldGeometry,output,normalize,pow,dot,sin,cos,abs,min,max,exp,clamp,saturate,smoothstep,mix,select,reflect,length} from 'three/tsl'
+import {Fn,If,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGeometry,positionLocal,cameraViewMatrix,normalWorldGeometry,output,normalize,pow,dot,sin,cos,abs,min,max,exp,clamp,saturate,smoothstep,mix,select,reflect,length} from 'three/tsl'
 import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {DRY_ROUGHNESS,DAMP_ROUGHNESS,CLAY_ROUGHNESS,POOL_ROUGHNESS} from './water.js'
@@ -21,37 +21,49 @@ const facets=Fn(([p,n])=>n.add(vec3(sin(p.z.mul(1.1)),0,cos(p.x.mul(1.7))).mul(.
 
 // Slope, convex ridges and local height compete for the same surface. High
 // stones interrupt the turf near the blend, and scree settles under the cliffs.
-function hillside(tex,granite){
-  return Fn(([p,n,curve])=>{
-    const turf=texture(tex.floor,p.xz.mul(.25)).rgb
-    const rock=granite(p,n,float(.182))
-    const shale=texture(tex.rock,p.xz.mul(1.54)).rgb
-    const soil=texture(tex.dirt,p.xz.mul(.71)).rgb
-    const height=rock.r.mul(.68).add(shale.g.mul(.18)).sub(turf.g.mul(.89))
+function hillside(tex){
+  const band=p=>vec2(p.z.mul(.88).add(p.x.mul(.62)),p.y.sub(p.x.mul(.24)).add(p.z.mul(.31))).mul(.0325)
+  return Fn(([p,n,curve,dx,dy])=>{
+    const sample=(map,axis,scale)=>texture(map,p[axis].mul(scale)).grad(dx[axis].mul(scale),dy[axis].mul(scale)).rgb
+    const turf=sample(tex.floor,'xz',.25)
+    const w=pow(abs(n),vec3(4))
+    const weights=w.div(max(.0001,w.x.add(w.y).add(w.z)))
+    const rock=sample(tex.rock,'zy',.079).mul(weights.x)
+      .add(sample(tex.rock,'xz',.079).mul(weights.y))
+      .add(sample(tex.rock,'xy',.079).mul(weights.z))
+    const shale=sample(tex.rock,'xz',1.54)
+    const soil=texture(tex.gneiss,band(p)).grad(band(dx).mul(.607),band(dy).mul(.607)).rgb
+    const height=rock.r.mul(.68).add(shale.g.mul(.19)).add(soil.g.mul(1.25)).sub(turf.g.mul(.96)).sub(.17)
     const incline=float(1).sub(abs(n.y)).add(curve.mul(-.073)).add(height.mul(.34)).add(micro(p).mul(.17))
-    const cliff=smoothstep(.22,.47,incline)
+    const cliff=smoothstep(.138,.39,incline)
     const broken=smoothstep(.073,.25,incline.add(soil.g.mul(.21)))
-    const slate=mix(shale.mul(vec3(.79,.81,.89)),soil.mul(.68),.31)
+    const slate=mix(shale.mul(vec3(.58,.68,.85)),soil.mul(vec3(.49,.54,.69)),.48)
     const grass=turf.mul(vec3(.75,.99,.67)).mul(micro(p).add(.99))
-    return mix(mix(grass,slate,broken),rock.mul(vec3(.83,.88,.97)),cliff)
+    return mix(mix(grass,slate,broken),rock.mul(vec3(.66,.79,.92)).mul(soil.mul(3.24).add(.35)),cliff)
   })
 }
 function massif(tex,a,granite){
   const m=model({roughness:.89})
   const p=positionWorld
   const chart=p.xz.sub(vec2(CENTER_X,CENTER_Z)).div(SIZE).add(.5)
-  const atlas=texture(tex.massif,chart)
+  const atlas=texture(tex.massif,chart).bias(-.93)
   const axis=atlas.rg.mul(2).sub(1)
   const high=vec3(axis.x,max(.0002,float(1).sub(dot(axis,axis))).sqrt(),axis.y)
-  const n=normalize(mix(normalWorldGeometry,high,.91))
-  const g=granite(p,n,float(1/305))
-  const fine=texture(tex.rock,p.xz.mul(.023)).rgb
+  const bed=normalize(mix(normalWorldGeometry,high,.89))
+  const g=granite(p,bed,float(1/540))
+  const detailCoord=vec2(p.x.add(p.z.mul(.82)),p.y.add(p.x.mul(.33)).sub(p.z.mul(.31))).div(vec2(565,395))
+  const detail=texture(tex['gneiss-xy'],detailCoord).bias(-1.3).rgb
+  const rough=detail.rg.mul(2).sub(1)
+  const n=normalize(bed.add(vec3(rough.x,rough.y,rough.x.negate()).mul(.34)))
+  const fine=texture(tex.gneiss,detailCoord).bias(-1.17).rgb
   const bowl=atlas.b.sub(.5),aspect=dot(n,a.sun),slope=n.y
-  const altitude=p.y.add(bowl.mul(740)).sub(aspect.mul(186)).add(g.r.sub(.21).mul(516))
-  const snow=smoothstep(730,1370,altitude).mul(smoothstep(.28,.65,slope.add(bowl.mul(.53))))
+  const grain=detail.b.sub(.58).add(g.r.sub(.17).mul(2.1))
+  const altitude=p.y.add(bowl.mul(665)).sub(aspect.mul(93)).add(grain.mul(465))
+  const ice=slope.add(bowl.mul(.57)).add(grain.mul(.35))
+  const snow=smoothstep(782,1270,altitude).mul(smoothstep(.325,.515,ice))
   const cliffs=smoothstep(.54,.89,slope).oneMinus()
-  const glacier=mix(vec3(.46,.64,.83),vec3(.91,.957,1),smoothstep(.2,.82,n.y.add(bowl.mul(.44))))
-  const graniteFace=g.mul(vec3(.35,.39,.5)).mul(fine.r.mul(.92).add(.77))
+  const glacier=mix(vec3(.31,.52,.76),vec3(.85,.935,.96),smoothstep(.23,.82,ice))
+  const graniteFace=g.mul(vec3(.57,.60,.69)).mul(fine.r.mul(1.45).add(.86))
   const shale=mix(vec3(.16,.155,.16),fine.mul(vec3(.58,.58,.67)),.64)
   const turf=texture(tex.floor,p.xz.div(247)).rgb.mul(vec3(.23,.48,.42))
   const bare=smoothstep(-380,626,altitude.sub(slope.mul(273)))
@@ -61,11 +73,11 @@ function massif(tex,a,granite){
   m.roughnessNode=mix(float(.92),float(.53),snow)
   const visibility=atlas.a.sub(.24).div(.76).clamp()
   const shade=mix(vec3(.29,.47,.86),vec3(1),visibility)
-  const blue=vec3(.018,.04,.083).add(glacier.mul(snow).mul(vec3(.15,.23,.37)))
+  const blue=vec3(.008,.015,.032).add(glacier.mul(snow).mul(vec3(.116,.198,.256)))
   m.outputNode=Fn(()=>{
     const light=output.rgb.mul(shade).mul(a.cloudLight(p))
     const shadow=smoothstep(-.16,.22,aspect).mul(visibility).oneMinus()
-    const cool=light.add(blue.mul(shadow))
+    const cool=light.add(blue.mul(shadow)).add(vec3(.075,.033,.015).mul(saturate(aspect)).mul(visibility))
     return vec4(a.aerial(cool,p),1)
   })()
   return m
@@ -93,23 +105,33 @@ function ground(tex,a,mirror,hill){
   const detail=texture(tex.blocks,uv()).rgb
   const packed=texture(tex.shadows,variation.gb).rgb
   const grain=detail.b.oneMinus().mul(.68).add(chips.g.mul(1.43)).clamp()
-  const wet=rutMask(lateral,moisture,grain,drain.y)
-  const damp=wet.x,clay=wet.y,puddle=wet.z
+  const hollow=sin(drain.y.mul(3.21).add(lateral.mul(22.7))).mul(.014)
+    .add(cos(drain.y.mul(7.23).sub(lateral.mul(16.65))).mul(.017))
+  const wet=rutMask(lateral.add(hollow.mul(smoothstep(.43,.88,moisture))),moisture,grain,drain.y)
+  const damp=wet.x,clay=wet.y,puddle=smoothstep(.23,.82,wet.z)
   const runoff=smoothstep(.57,.81,x).mul(smoothstep(1.04,1.37,x).oneMinus()).mul(moisture)
     .mul(smoothstep(.12,.37,chips.g.add(sin(p.z.mul(1.27).add(x.mul(17))).mul(.11))))
-  const cover=hill(p,n,chart.z)
+  // Compute gradients uniformly before branching. The dry crown never needs
+  // six cliff texture reads or the triplanar blend, including on WebGL 2.
+  const cover=Fn(()=>{
+    const dx=p.dFdx().toVar(),dy=p.dFdy().toVar()
+    const out=vec3(0).toVar()
+    If(x.greaterThan(.61),()=>{out.assign(hill(p,n,chart.z,dx,dy))})
+    return out
+  })()
   const fringe=x.add(cover.r.sub(.1).mul(.52)).add(chips.g.mul(.63)).add(sin(drain.y.mul(1.67)).mul(.029))
   const edge=smoothstep(.889,1.184,fringe)
   const stain=packed.b.oneMinus()
-  const crown=soil.mul(chips.mul(.9).add(vec3(.77,.87,.96)))
+  const crown=soil.mul(chips.mul(.9).add(vec3(.64,.91,1.03))).mul(detail.b.mul(.39).add(.83))
   const mud=crown.mul(float(1).sub(damp.mul(.4))).mul(mix(vec3(1),vec3(.49,.51,.56),clay))
-  const substrate=mix(mud,vec3(.039,.021,.011),puddle.mul(.81))
+  const substrate=mix(mud,vec3(.021,.016,.011),puddle.mul(.9))
   const albedo=mix(substrate,cover,edge)
   m.colorNode=albedo.mul(variation.r).mul(float(1).sub(stain.mul(.41)).sub(runoff.mul(.33)))
   m.roughnessNode=mix(wet.w,float(.94),edge)
   m.iorNode=mix(float(1.48),float(WATER_IOR),puddle)
-  const ripple=vec2(sin(p.x.mul(39).add(p.z.mul(7)).add(a.time.mul(3.2))),
-    cos(p.z.mul(31).sub(p.x.mul(11)).add(a.time.mul(2.7)))).mul(.007).mul(a.wind.x.add(.46))
+  const wave=sin(p.x.mul(11).add(p.z.mul(14)).sub(a.time.mul(1.6))).mul(.63)
+  const ripple=vec2(sin(p.x.mul(31).add(p.z.mul(18)).add(a.time.mul(3))).add(wave),
+    cos(p.z.mul(24).sub(p.x.mul(6)).add(a.time.mul(2.7))).sub(wave)).mul(.0032).mul(a.wind.x.add(.44))
   const grad=detail.rg.mul(2).sub(1)
   const grainNormal=vec3(chart.x.mul(grad.x).sub(chart.y.mul(grad.y)),0,chart.y.mul(grad.x).add(chart.x.mul(grad.y)))
   const bump=normalize(n.add(grainNormal.mul(float(.41).sub(clay.mul(.21)))))
@@ -117,40 +139,49 @@ function ground(tex,a,mirror,hill){
   const normal=normalize(mix(mix(bump,puddleNormal,puddle),facets(p,n),edge))
   m.normalNode=viewNormal(normal)
   m.outputNode=Fn(()=>{
-    const shadow=mix(vec3(.28,.45,.69),vec3(1),packed.r)
+    const shadow=mix(vec3(.28,.45,.69),vec3(1),mix(packed.r,float(1),a.nearShadow(p).mul(.87)))
     const occlusion=float(.18).add(packed.g.mul(.82))
-    const surface=output.rgb.mul(shadow).mul(occlusion).mul(a.cloudLight(p))
+    const cloud=a.cloudLight(p).toVarying('vTrailCloud')
+    const surface=output.rgb.mul(shadow).mul(occlusion).mul(cloud)
     const view=normalize(p.sub(a.eye))
     const ray=reflect(view,normal)
-    const glint=mirror.reflected(p,ray,ripple)
     const fresnel=pow(saturate(dot(view.negate(),normal)).oneMinus(),5).mul(1-WATER_F0).add(WATER_F0)
-    const weight=saturate(clay.mul(.13).add(puddle.mul(.82))).mul(fresnel)
-    const lit=mix(surface,glint.mul(occlusion),weight)
+    const weight=saturate(clay.mul(.18).add(puddle.mul(.82))).mul(fresnel)
+    const lit=surface.toVar()
+    If(weight.greaterThan(.0008),()=>{
+      const glint=mirror.reflected(p,ray,ripple)
+      lit.assign(mix(lit,glint.mul(occlusion),weight))
+    })
     return vec4(a.aerial(lit,p),1)
   })()
   return m
 }
+const crownScale=Fn(()=>smoothstep(0,1,attribute('treeRoot','vec4').w.sub(attribute('branchTier','float'))))
+const growingTree=Fn(()=>{
+  const root=attribute('treeRoot','vec4'),span=crownScale()
+  return mix(root.xyz,positionLocal,vec3(span,smoothstep(0,1,root.w),span))
+})
 function propMat(name,map,a){
   const pine=name==='bough',plants=name==='grass'||pine,cloth=name==='flag'
   const card=plants||cloth
-  const m=model({alphaTest:pine?.44:card?.39:0})
-  const tile=map?(pine?texture(map,uv()).bias(-1.07):texture(map,uv())):vec4(1)
+  const m=model({alphaTest:pine?.356:plants?.29:card?.39:0})
+  const tile=map?(plants?texture(map,uv()).bias(-1.28):texture(map,uv())):vec4(1)
   const p=positionWorld
   const albedo=tile.rgb.mul(variation)
   m.colorNode=albedo
   if(card){
-    m.opacityNode=tile.a
+    m.colorNode=vec4(albedo,tile.a)
     const rise=attribute('bend','float')
     m.positionNode=Fn(()=>{
-      const pos=pine?positionLocal:positionGeometry
+      const pos=pine?growingTree():positionGeometry
       const phase=pos.x.mul(.28).add(pos.z.mul(.207)).add(a.time.mul(1.87))
       const gust=sin(phase).add(sin(phase.mul(.57).add(a.time.mul(1.3))).mul(.48))
-      const amt=rise.mul(pine?.143:cloth?.092:.062).mul(a.wind.x.add(.36))
+      const amt=rise.mul(pine?.143:cloth?.092:.062).mul(a.wind.x.add(.36)).mul(pine?crownScale():1)
       const wave=cloth?sin(uv().x.mul(8.7).add(a.time.mul(5.4)).add(pos.y.mul(1.83))).mul(uv().x):float(0)
       return pos.add(vec3(gust.mul(.81),wave.mul(.28),wave.add(gust.mul(.31))).mul(amt))
     })()
   }
-  const scatter=plants?(pine?.24:.42):.78
+  const scatter=plants?(pine?.156:.21):.56
   // Translucent needles and fabric remain legible on backlit portions.
   m.emissiveNode=albedo.mul(scatter)
   m.outputNode=Fn(()=>{
@@ -159,29 +190,35 @@ function propMat(name,map,a){
     const forward=pow(saturate(dot(normalize(p.sub(a.eye)),a.sun)),4)
     const ex=attribute('bend','float')
     const scatter=smoothstep(.22,.91,ex).mul(smoothstep(.36,.86,tile.a).oneMinus().add(.42))
-    const sunEdge=albedo.mul(vec3(2.26,1.15,.42)).mul(scatter.mul(.67).add(forward.mul(1.09)))
-    const needles=rgb.mul(vec3(.77,.85,1.01)).add(vec3(.003,.011,.018)).add(sunEdge)
+    const facing=dot(normalWorldGeometry,a.sun).abs()
+    const sunEdge=albedo.mul(vec3(1.56,1.37,.78)).mul(scatter.mul(facing.mul(.65).add(.39)).add(forward.mul(1.07)))
+    const needles=rgb.mul(vec3(.68,.82,1.02)).add(vec3(.002,.009,.014)).add(sunEdge)
     return vec4(a.aerial(needles,p),output.a)
   })()
   return m
 }
 function outcrop(tex,a){
   const m=model({roughness:.79})
-  const p=positionWorld,n=normalWorldGeometry
+  const p=positionWorld,bed=normalWorldGeometry
+  const face=normalize(p.dFdx().cross(p.dFdy()))
+  const facet=select(dot(bed,face).lessThan(0),face.negate(),face)
+  const n=normalize(mix(bed,facet,.35))
   const w=pow(abs(n),vec3(5)),f=w.div(max(.0001,w.x.add(w.y).add(w.z)))
-  const coord=p.mul(.346)
-  const tile=(map,st)=>texture(map,st).rgb
+  const coord=p.mul(.222)
+  const tile=(map,st)=>texture(map,st).bias(-.86).rgb
   const g=tile(tex.gneiss,coord.zy).mul(f.x).add(tile(tex.gneiss,coord.xz).mul(f.y)).add(tile(tex.gneiss,coord.xy).mul(f.z))
   const grit=texturedRock(tex)(p,n,float(1.12))
   const cracks=tex['gneiss-xy']
   const grad=st=>tile(cracks,st).rg.mul(2).sub(1)
   const sx=grad(coord.zy),sy=grad(coord.xz),sz=grad(coord.xy)
   const dent=vec3(0,sx.y,sx.x).mul(f.x).add(vec3(sy.x,0,sy.y).mul(f.y)).add(vec3(sz.xy,0).mul(f.z))
-  const stone=normalize(n.add(dent.mul(.67)))
+  const stone=normalize(n.add(dent.mul(.92)))
   const moss=texture(tex.floor,p.xz.mul(.46)).rgb
-  const mossLine=smoothstep(.71,.97,n.y).mul(smoothstep(.10,.24,moss.g.sub(g.r.mul(.12)))).mul(.64)
-  m.colorNode=mix(g.mul(grit.mul(1.41).add(.53)).mul(vec3(.79,.8,.93)),moss.mul(.56),mossLine).mul(variation)
-  m.roughnessNode=clamp(grit.r.mul(.39).add(.71),.6,.93)
+  const mossLine=smoothstep(.59,.91,n.y).mul(smoothstep(.065,.19,moss.g.sub(g.r.mul(.11)))).mul(.83)
+  const mineral=g.mul(grit.mul(1.89).add(.51)).mul(vec3(.73,.85,1.06))
+  const fracture=smoothstep(.047,.23,g.g).mul(.47).add(.61)
+  m.colorNode=mix(mineral.mul(fracture),moss.mul(.73),mossLine).mul(variation)
+  m.roughnessNode=clamp(grit.r.mul(.61).add(.609),.58,.95)
   m.normalNode=viewNormal(stone)
   const ambient=vec3(.009,.013,.024).mul(variation)
   m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p)).add(ambient),p),1))()
@@ -189,6 +226,7 @@ function outcrop(tex,a){
 }
 function barkMaterial(tex,a){
   const m=model({roughness:.925})
+  m.positionNode=growingTree()
   const tile=texture(tex.bark,uv()).rgb,height=texture(tex['bark-xy'],uv()).rg.mul(2).sub(1)
   const n=normalWorldGeometry,bump=vec3(n.z.mul(height.x),height.y,n.x.negate().mul(height.x))
   const p=positionWorld
@@ -198,13 +236,16 @@ function barkMaterial(tex,a){
   return m
 }
 export function gpuMaterials(tex,a,reflections){
-  const granite=texturedRock(tex),hill=hillside(tex,granite)
+  const granite=texturedRock(tex),hill=hillside(tex)
   const slope=model()
-  slope.colorNode=hill(positionWorld,normalWorldGeometry,variation.g).mul(variation.r)
+  slope.colorNode=hill(positionWorld,normalWorldGeometry,variation.g,positionWorld.dFdx(),positionWorld.dFdy()).mul(variation.r)
   slope.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld)),positionWorld),1))()
   const m={road:ground(tex,a,reflections,hill),massif:massif(tex,a,granite),slope,
     rock:outcrop(tex,a),bark:barkMaterial(tex,a)}
   for(const name of ['bough','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)
-  for(const name in m)m[name].name=name
+  for(const name in m){
+    m[name].name=name
+    if(!['massif','slope'].includes(name))m[name].receivedShadowNode=Fn(([shadow])=>mix(float(1),shadow,a.nearShadow(positionWorld)))
+  }
   return m
 }

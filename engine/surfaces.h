@@ -13,7 +13,7 @@ static inline Vec sampleLevel(int id,float u,float v,int lod){
   Material *m=&materials[id];
   return rgb(sample(m->level[(int)MIN(lod,m->count-1)],u,v,1));
 }
-static inline Vec massifColor(Mip level,float u,float v,Vec ray,float z){
+static inline Vec massifColor(Mip level,float u,float v,Vec ray,float z,float cloud){
   u32 atlas=sample(level,u,v,0);
   float nx=(atlas&255)/127.5f-1,nz=((atlas>>8)&255)/127.5f-1;
   float slope=root(MAX(.0001f,1-nx*nx-nz*nz));
@@ -21,16 +21,16 @@ static inline Vec massifColor(Mip level,float u,float v,Vec ray,float z){
   float aspect=solar((Vec){nx,slope,nz}),light=MAX(0,aspect)*visibility;
   float x=env[17]+ray.x*z,y=env[18]+ray.y*z,w=env[19]+ray.z*z;
   float tex=sampleLevel(13,(ABS(nx)>.68f?w:x)/305.f,(slope>.68f?w:y)/305.f,3).x/255.f;
-  float altitude=y+bowl*740-aspect*186+(tex*tex-.21f)*516;
-  float snow=ramp(730,1370,altitude)*ramp(.28f,.65f,slope+bowl*.53f);
+  float grain=(tex*tex-.17f)*2.1f;
+  float altitude=y+bowl*665-aspect*93+grain*465;
+  float snow=ramp(782,1270,altitude)*ramp(.325f,.515f,slope+bowl*.57f+grain*.35f);
   float shale=ramp(.54f,.89f,slope),bare=ramp(-380,626,altitude-slope*273);
   float grade=(.75f+tex*.72f);
   Vec grit=blend((Vec){26,38,53},blend((Vec){23,40,44},(Vec){52,64,76},bare),shale);
   Vec glacier={127+17*slope,161+18*slope,206+10*slope};
   Vec c=blend(grit,glacier,snow);
-  float cloud=cloudTransmission(x,y,w);
-  float direct=light*(.6f+tex*.67f)*cloud;
-  return (Vec){c.x*grade+direct*(185+snow*70),c.y*grade+direct*(119+snow*37),c.z*grade+direct*(63+snow*25)};
+  float direct=light*(.51f+tex*.79f)*cloud;
+  return (Vec){c.x*grade+direct*(242+snow*53),c.y*grade+direct*(151+snow*45),c.z*grade+direct*(87+snow*35)};
 }
 static inline Vec dirtColor(Mip level,int lod,float u,float v,float lateral,float water,float value,float su,float sv,Vec ray,float z){
   Vec shade=contact(su,sv);
@@ -50,11 +50,13 @@ static inline Vec dirtColor(Mip level,int lod,float u,float v,float lateral,floa
   float pool=0,clay=0;
   if(edge>.13f&&edge<.76f&&water>.065f){
     float station=v*7,center=.44f+.026f*sinfFast(station*1.73f+lateral*3)+.014f*sinfFast(station*4.7f+lateral*8+1.57f);
-    float channel=expMinus(square(edge-center)*LERP(74,38,ramp(.61f,1,water)));
+    float hollow=.014f*sinfFast(station*3.21f+lateral*22.7f)+.017f*sinfFast(station*7.23f-lateral*16.65f+1.5708f);
+    float channel=expMinus(square(ABS(lateral+hollow*ramp(.43f,.88f,water))-center)*LERP(74,38,ramp(.61f,1,water)));
     float wet=SAT(channel*(.13f+.94f*water)+.24f*(grain-.5f));
     float damp=ramp(.21f,.45f,wet)*ramp(.07f,.25f,water);
     clay=ramp(.45f,.69f,wet)*ramp(.31f,.53f,water);
     pool=ramp(.694f,.824f,water+.077f*(grain-.5f))*ramp(.565f,.746f,wet);
+    pool=ramp(.23f,.82f,pool);
     value*=(1-.225f*damp)*(1-.24f*clay)*(1-.38f*pool);
   }
   float occlusion=(.36f+shade.y*.64f)*(.77f+shade.z*.23f);
@@ -64,10 +66,10 @@ static inline Vec dirtColor(Mip level,int lod,float u,float v,float lateral,floa
   c.y*=value*(.565f+light*.46f);
   c.z*=value*(.67f+light*.26f);
   if(clay>.05f||pool>.02f){
-    float ripple=sinfFast(u*117+v*201+env[20]*2.7f)*.006f;
-    Vec reflected=reflection(ray,ripple);
+    float ripple=sinfFast(u*117+v*201+env[20]*2.7f)*.0032f*(env[25]+.44f);
+    Vec reflected=reflection(ray,ripple,z);
     float fresnel=.02f+.98f*fifth(1-SAT(ABS(ray.y)/root(ray.x*ray.x+ray.y*ray.y+ray.z*ray.z)));
-    float reflectionGain=SAT((.077f*clay+.91f*pool)*fresnel);
+    float reflectionGain=SAT((.18f*clay+.82f*pool)*fresnel);
     float rim=(1-pool)*clay*env[13]*145.f;
     float f=reflectionGain*occlusion;
     c=(Vec){root(LERP(square(c.x),square(reflected.x)*env[14],f))+rim,root(LERP(square(c.y),square(reflected.y)*env[15],f))+rim,root(LERP(square(c.z),square(reflected.z)*env[16],f))+rim};

@@ -74,6 +74,7 @@ export function flyingRig(scene,mat,front,portable){
     posePart(rider,local.makeTranslation(0,rise*.46,0).premultiply(bike))
     local.makeRotationFromEuler(euler.set(-pitch*.38-.061,-p.fork*.52,-roll*.56,'YXZ'))
     posePart(helm,local.setPosition(0,1.675+rise*.55,-.185).premultiply(bike))
+    for(const m of group.children){m.layers.enable(2);m.castShadow=true;m.receiveShadow=true}
     for(const {side,upper,fore} of arms){
       A.set(.209*side,1.425+rise*.46,-.033)
       B.set(.433*side,1.325+rise,-.05-.23*p.fork*side)

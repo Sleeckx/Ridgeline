@@ -1,3 +1,4 @@
+import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {surface} from './canvas.js'
 // The software path consumes the same plain frame, world meshes, compressed
 // height normals and contact atlas. It has no WebGL or WebGPU dependency.
@@ -7,6 +8,7 @@ export async function makeRaster(canvas,wasm){
   const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true})
   const scratch=surface()
   const temp=scratch.getContext('2d',{willReadFrequently:true})
+  let preparedMassif=false
   let head=Number(engine.__heap_base.value),image,W,H
   function buffer(bytes){
     const base=head
@@ -72,12 +74,14 @@ export async function makeRaster(canvas,wasm){
       interleaved[b+6]=road||slope||massif?l[j+1]:Math.sqrt(l[j+1])
       interleaved[b+7]=road||slope||massif?l[j+2]:Math.sqrt(l[j+2])
       if(road){
+        const incidence=norm[j]*SUN[0]+norm[j+1]*SUN[1]+norm[j+2]*SUN[2]
+        interleaved[b+5]*=Math.sqrt(Math.min(1.38,.49+1.6*Math.max(0,incidence)))
         const x=flow[i*4]
         interleaved[b+8]=x
         interleaved[b+9]=flow[i*4+(x<0?2:3)]
       }else{
         interleaved[b+8]=bend?.[i]||0
-        interleaved[b+9]=norm[j+1]
+        interleaved[b+9]=a.branchTier?.array[i]??norm[j+1]
       }
     }
     new Uint32Array(mem.buffer,index,g.index.count).set(g.index.array)
@@ -94,7 +98,10 @@ export async function makeRaster(canvas,wasm){
     if(!obj.visible)return
     const {v,n,index,count,id,normals}=parts.get(obj)||upload(obj)
     if(normals){
-      new Float32Array(mem.buffer,matrices,obj.count*16).set(obj.instanceMatrix.array.subarray(0,obj.count*16))
+      const transforms=new Float32Array(mem.buffer,matrices,obj.count*16)
+      transforms.set(obj.instanceMatrix.array.subarray(0,obj.count*16))
+      const roots=obj.geometry.attributes.treeRoot
+      if(roots)for(let i=0;i<obj.count;i++)transforms[i*16+3]=roots.array[i*4+3]
       new Float32Array(mem.buffer,tints,obj.count*3).set(obj.instanceColor.array.subarray(0,obj.count*3))
       engine.instances(v,n,index,count,id,matrices,tints,normals,obj.count)
     }else engine.batch(v,n,index,count,id)
@@ -108,15 +115,23 @@ export async function makeRaster(canvas,wasm){
     camera.updateMatrixWorld()
     const focal=H*.5*camera.projectionMatrix.elements[5]
     new Float32Array(mem.buffer,engine.camera(),16).set(camera.matrixWorldInverse.elements)
-    const frame=new Float32Array(mem.buffer,engine.environment(),416)
+    const frame=new Float32Array(mem.buffer,engine.environment(),608)
     frame.set(snapshot.zenithRGB,0);frame.set(snapshot.horizonRGB,3)
     frame.set(snapshot.sunVector,6);frame.set(snapshot.valleyFogColor,9)
     frame[12]=snapshot.valleyFogDensity;frame[13]=snapshot.averageTrailWetness
     frame.set(snapshot.puddleGlintTint,14);frame.set(snapshot.eye,17)
     frame[20]=snapshot.time;frame[21]=snapshot.localHaze;frame[22]=snapshot.fogScaleHeight
     frame.set(snapshot.cloudOffset,23);frame.set(snapshot.wind,25)
+    frame[29]=CENTER_X;frame[30]=CENTER_Z;frame[31]=1/SIZE
     frame.set(snapshot.silhouetteRidgeHeights,32)
     frame.set(snapshot.ridgeSlopes,224)
+    frame.set(snapshot.ridgeDistances,416)
+    // The road can reflect the mountain atlas on the very first frame.
+    if(!preparedMassif){
+      const mountain=scene.children.find(m=>m.material?.name==='massif')
+      if(mountain&&!parts.has(mountain))upload(mountain)
+      preparedMassif=true
+    }
     engine.begin(W,H,rgba,z,focal)
     // Keep nearer objects ahead of the massif. The procedural sky is evaluated
     // only for pixels still uncovered after depth-tested 3D geometry.

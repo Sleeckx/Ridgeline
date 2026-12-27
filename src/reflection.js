@@ -1,10 +1,11 @@
 import * as T from 'three/webgpu'
-import {Fn,uniform,vec2,vec3,vec4,dot,max,mix,smoothstep,atan,texture,clamp,saturate} from 'three/tsl'
+import {Fn,uniform,float,vec2,vec3,vec4,dot,max,mix,smoothstep,atan,texture,clamp,saturate} from 'three/tsl'
+import {CENTER_X,CENTER_Z,SIZE} from './alps.js'
 import {WATER_TINT} from './climate.js'
 
 // Low-cost angular occlusion from the actual mesh for both backends. On WebGPU
 // High only, a second view resolves the reflected faces, trees and cloud banks.
-export function createReflections(renderer,scene,camera,atmosphere){
+export function createReflections(renderer,scene,camera,atmosphere,massif){
   const w=192,data=new Uint8Array(w*4)
   const silhouette=new T.DataTexture(data,w,1,T.RGBAFormat)
   silhouette.wrapS=T.RepeatWrapping
@@ -23,8 +24,21 @@ export function createReflections(renderer,scene,camera,atmosphere){
     const elevation=profile.r.mul(1.5).sub(.2)
     const slope=ray.y.div(max(.001,ray.xz.length()))
     const crest=smoothstep(elevation.sub(.021),elevation.add(.006),slope)
-    const rock=mix(vec3(.048,.084,.144),vec3(.39,.5,.68),profile.g.mul(.73).add(profile.b.mul(.2)))
-    const sky=mix(rock,atmosphere.skyRadiance(ray),crest)
+    // Intersect a sloping apron under the actual silhouette. Reuse its
+    // normal/occlusion field, so the lit ridge changes with the reflected ray.
+    const facetHeight=saturate(slope.div(max(.08,elevation)))
+    const reach=profile.b.mul(255/.026).mul(facetHeight.mul(.34).add(.66))
+    const samplePos=p.add(ray.mul(reach.div(max(.18,ray.xz.length()))))
+    const uv=samplePos.xz.sub(vec2(CENTER_X,CENTER_Z)).div(SIZE).add(.5)
+    const field=texture(massif,uv).level(.46)
+    const axis=field.rg.mul(2).sub(1)
+    const up=max(.0001,float(1).sub(dot(axis,axis))).sqrt()
+    const direct=saturate(dot(vec3(axis.x,up,axis.y),atmosphere.sun)).mul(saturate(field.a.sub(.24).div(.76)))
+    const aspect=smoothstep(.33,.56,up.add(field.b.sub(.5).mul(.5)))
+    const snow=smoothstep(770,1320,samplePos.y).mul(aspect)
+    const face=mix(vec3(.021,.042,.093),vec3(.19,.39,.69),snow).add(vec3(.48,.31,.16).mul(direct).mul(snow.mul(1.46).add(.53)))
+    const rock=atmosphere.aerial(face,samplePos)
+    const sky=mix(rock,atmosphere.sky(ray),crest)
     if(!allowed)return sky.mul(glint)
     const q=transform.mul(vec4(p,1))
     const coord=q.xy.div(max(.01,q.w)).mul(vec2(.5,-.5)).add(.5).add(ripple.mul(.61))

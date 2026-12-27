@@ -1,3 +1,4 @@
+import {understory} from './forest.js'
 import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES} from './course.js'
 const {abs,PI,cos,sin}=Math
 export const SLAB=80
@@ -114,7 +115,8 @@ export function setDress(start){
       if(i%3===0){const w=.12+rand()**3*.62;block(r,u,w,w*sample(.32,.68),w*sample(.67,1.14))}
     }
   }
-  return {trees,stones,plants,signs}
+  const distant=understory(start,SLAB,trees)
+  return {trees,stones,plants,signs,distant}
 }
 // Each 80 m strip occupies a 192x656 tile, with eight texels of end padding.
 export function shadeUV(slab,station,offset){
