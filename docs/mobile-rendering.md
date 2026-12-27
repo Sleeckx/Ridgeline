@@ -1,0 +1,37 @@
+# Rendering Eagle Pass on a phone
+
+## Where the frame budget goes
+
+- The track worker constructs each of the 33 batches before the countdown. The terrain, bridge, gallery, cables and lamps are static. Only the rider, suspension, aircraft, cabins, water, weather, shadows and airborne particles need to change during a ride. The renderer prepares representative materials ahead of their first appearance and restores culling even when shader compilation fails.
+- Auto measures completed frames and tunes resolution during the countdown. It also measures how many triangles would go into visible trees and stones. It reduces distant detail gradually when the scene exceeds the current geometry budget. Camera cuts reset that history. A second index range shares mountain vertices with the detailed mesh.
+- Sun and occlusion on the bridge deck and in the gallery are baked into the track vertices. The sky and cloud field modulate broad illumination. Backlit needles and leaves transmit a little warm light. Wet clay darkens while its surface film reflects light. A moving wheel displaces the water and leaves compressed lug marks.
+- Small pools use the mountain silhouette, a compact sky lookup and, inside the gallery, local approximations for the lamps and openings. WebGPU can also capture a clipped reflection of the real scene on the lake and gorge. Auto restricts that extra camera to the tour when it has headroom. High can enable it on a ride. The fallback projects rays into the existing depth buffer for near reflections. At low resolution it reuses rough soil lighting within a 2×2 group of pixels.
+- The portable renderer tests a terrain patch’s projected bounding box against the depth buffer. Patches crossing the near plane remain eligible. The updated bounds produced identical pixels in an offscreen comparison of 122 helmet, chase and tour views on the same machine at 181×376.
+- The air effects share one depth-tested batch. The rear wheel samples the actual surface. Throttle, tyre rotation, speed, braking, side slip, terrain and landing force affect the roost. A contact above a bridge joint can produce a sound but never ejects dirt. The gallery blends four damped stereo reflections into the engine and tyre sounds while the open-air ambience falls away.
+
+## References
+
+The implementation draws on general techniques from the following talks and papers. Published budgets for other engines and hardware do not predict frame rates for this game.
+
+- [Mobile rendering in HypeHype, SIGGRAPH 2025](https://advances.realtimerendering.com/s2025/#hypehype) covers bandwidth limits on phones. [SLIM, SIGGRAPH 2026](https://advances.realtimerendering.com/s2026/#slim) explores geometry budgets and screen coverage.
+- [Tencent, SIGGRAPH 2024](https://advances.realtimerendering.com/s2024/#tencent), [Roughton, SIGGRAPH 2024](https://advances.realtimerendering.com/s2024/#roughton) and [Dinkov et al., I3D 2024](https://dl.acm.org/doi/10.1145/3651292) cover simplified shadows, baked directional illumination and hybrid lighting.
+- [Nubis Cubed, SIGGRAPH 2023](https://www.guerrilla-games.com/read/nubis-cubed) and [Smolder, SIGGRAPH 2026](https://advances.realtimerendering.com/s2026/#smolder) discuss volumetric effects. [Epic’s planar reflection guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/planar-reflections-in-unreal-engine) explains their cost. [GPU Gems](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-2-rendering-water-caustics) discusses water caustics.
+- [Android texture guidance](https://developer.android.com/games/optimize/textures), [Castaño on alpha coverage](https://www.ludicon.com/castano/blog/articles/computing-alpha-mipmaps/) and [Filament on specular antialiasing](https://google.github.io/filament/main/materials.html#anti-aliasing-specularantialiasing) cover mip selection and shimmer.
+- [Three.js renderer documentation](https://threejs.org/docs/pages/Renderer.html#compileAsync) and [WebGPU pipeline compilation](https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/createRenderPipelineAsync) describe async shader preparation.
+
+## A texture check on the game’s actual assets
+
+This test counted texels passing the game’s alpha thresholds, then repeated the count after averaging alpha within complete square blocks. This estimates mip behavior before GPU filtering.
+
+| Asset | Threshold | Original | 16 × 16 blocks | 64 × 64 blocks |
+| --- | ---: | ---: | ---: | ---: |
+| Pine bough | 0.356 | 47.85% | 49.48% | 53.65% |
+| Ground flora | 0.290 | 57.02% | 59.24% | 64.96% |
+
+Coverage increased at coarse levels. Increasing alpha to rescue distant foliage could thicken those silhouettes further. Compare eased bias in motion across both cameras.
+
+## What to verify on a phone
+
+Compare a cold launch, the opening ten seconds, each landmark’s approach, repeated camera switches and a restart. Record the median, 95th percentile, worst frame, and the number of frames exceeding 50 ms. At 60 Hz one refresh takes 16.7 ms. At 30 Hz it takes 33.3 ms. Measure frame intervals independently from worker completion times and optional GPU timings. Repeat after ten minutes to catch sustained thermal throttling.
+
+[Tokey et al., I3D 2026](https://research.nvidia.com/publication/2026-05_impact-graphical-fidelity-and-frame-time-stutter-first-person-shooter-game) found pronounced loss of perceived smoothness from frame-time spikes in a first-person shooter. Their 21-person study used 225 and 675 ms spikes, so its results do not define a racing-game budget. The [Android frame pacing guide](https://developer.android.com/games/sdk/frame-pacing) explains display cadence. Chrome documents [optional GPU timestamps](https://developer.chrome.com/blog/new-in-webgpu-121) and MDN documents [long animation frames](https://developer.mozilla.org/en-US/docs/Web/API/PerformanceLongAnimationFrameTiming).

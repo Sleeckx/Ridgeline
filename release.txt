@@ -1,1 +1,1 @@
-0.5.8 Synchronize chase view with cockpit removal on slow displays
+0.6.0 Eagle Gorge, Echo Gallery, glacial river, live track tour and surface-aware roost

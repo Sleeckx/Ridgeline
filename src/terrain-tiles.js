@@ -1,6 +1,7 @@
 // Lay out small patches of a regular grid for the portable renderer. Keep
 // every original triangle, diagonal and vertex attribute. Only shared edge
 // values are duplicated. The GPU uses the single original indexed grid.
+export const PATCH_WORDS=10
 export function terrainTiles(source,index,cols,alloc,memory){
   const rows=source.length/(10*cols)
   const tiles=[],stride=10,side=10
@@ -10,11 +11,11 @@ export function terrainTiles(source,index,cols,alloc,memory){
     tiles.push({x,y,w,h})
     vertices+=w*h
   }
-  const ptr=alloc(vertices*stride*4),idx=alloc(index.length*4),info=alloc(tiles.length*9*4)
+  const ptr=alloc(vertices*stride*4),idx=alloc(index.length*4),info=alloc(tiles.length*PATCH_WORDS*4)
   const positions=new Float32Array(memory.buffer,ptr,vertices*stride)
   const triangles=new Uint32Array(memory.buffer,idx,index.length)
-  const bounds=new Float32Array(memory.buffer,info,tiles.length*9)
-  const records=new Uint32Array(memory.buffer,info,tiles.length*9)
+  const bounds=new Float32Array(memory.buffer,info,tiles.length*PATCH_WORDS)
+  const records=new Uint32Array(memory.buffer,info,tiles.length*PATCH_WORDS)
   let a=0,b=0,c=0
   for(const {x,y,w,h} of tiles){
     records[c]=a;records[c+1]=w*h;records[c+2]=b;records[c+3]=(w-1)*(h-1)*6
@@ -36,9 +37,10 @@ export function terrainTiles(source,index,cols,alloc,memory){
       }
     }
     bounds[c+4]=(x0+x1)*.5;bounds[c+5]=(y0+y1)*.5;bounds[c+6]=(z0+z1)*.5
-    bounds[c+7]=.5*Math.max(x1-x0,z1-z0)+.03
+    bounds[c+7]=.5*(x1-x0)+.03
     bounds[c+8]=.5*(y1-y0)+.03
-    c+=9
+    bounds[c+9]=.5*(z1-z0)+.03
+    c+=PATCH_WORDS
   }
   return {ptr,idx,info,count:tiles.length}
 }

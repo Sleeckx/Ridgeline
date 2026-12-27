@@ -103,7 +103,9 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 .meta{font-size:clamp(13px,3.55cqw,20px);color:#b4c2cd}
 .record{font:var(--display);font-size:min(15cqw,8.8cqh);color:#ff7f32;margin:-.16em 0 .3em}
 #update{position:absolute;right:var(--pad);bottom:calc(22cqh + env(safe-area-inset-bottom));z-index:4;font-weight:800;background:#fff;color:#111;box-shadow:0 3px 18px #0007;border-radius:30px;padding:10px 17px;font-size:15px;gap:5px}
-#fps{position:absolute;top:calc(var(--top) + 35px);left:var(--pad);color:white;z-index:1;font:600 12px Barlow;pointer-events:none;text-shadow:0 1px 3px black}
+#fps{position:absolute;top:calc(var(--top) + clamp(34px,8cqw,52px) + 1px);left:var(--pad);padding:2px 6px;border-radius:4px;background:#06111eca;color:#fff;z-index:5;font:800 clamp(11px,2.9cqw,15px)/1.1 Barlow;letter-spacing:.045em;font-variant-numeric:tabular-nums;pointer-events:none}
+#game[data-mode=tour] #fps{top:calc(var(--top) + clamp(42px,10.4cqw,56px) + 6px)}
+#game[data-mode=tour] #tour:has(#tourOverlay[hidden])~#fps{display:none}
 #message{top:48%;white-space:normal;width:max-content;max-width:85%;z-index:10;pointer-events:none}
 @container (aspect-ratio > .542){
  #track{margin-top:2.6cqh}
@@ -141,3 +143,42 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 #hideStats{position:absolute;top:var(--top);right:var(--pad)}
 #showStats{position:absolute;bottom:var(--btm);left:50%;transform:translateX(-50%)}
 #game[data-mode=finish] #effects{opacity:.52}
+.playModes{display:grid;grid-template-columns:1.36fr 1fr;gap:1.2cqw;align-items:stretch}
+.playModes button{white-space:nowrap;gap:1.4cqw;font-size:min(6.22cqw,3.8cqh)}
+#start{clip-path:polygon(5.5% 0,100% 0,94.5% 100%,0 100%)}
+#tourBtn{position:relative;font:var(--display);font-size:min(4.93cqw,3cqh);text-transform:uppercase;letter-spacing:.02em;isolation:isolate;text-shadow:0 1px 5px #0007}
+#tourBtn::before{content:'';position:absolute;inset:0 4%;z-index:-1;background:linear-gradient(115deg,#182637ef,#0c131bea);transform:skewX(-11deg);border:1px solid #ffffff73}
+#tourBtn svg{width:1.14em;height:1.14em;stroke-width:2}
+#game[data-mode=tour] #bike{display:none}
+#game[data-mode=tour] #effects{opacity:.38}
+#tour{z-index:4}
+#tourLens,#tourOverlay{position:absolute;inset:0}
+#tourLens{touch-action:none;cursor:grab}
+#tourLens:active{cursor:grabbing}
+#tourOverlay{display:flex;flex-direction:column;justify-content:space-between;padding:var(--top) var(--pad) var(--btm);pointer-events:none;background:linear-gradient(#04132399,transparent 17%,transparent 62%,#0710197d 75%,#06090eec);text-shadow:0 2px 6px #0009}
+#tourOverlay button{pointer-events:auto}
+#tourOverlay .round{background:#0917288c;backdrop-filter:none}
+#tourOverlay .brand{margin-left:1cqw;font-size:5.7cqw}
+#zoom{font-weight:800;font-size:4cqw;font-variant-numeric:tabular-nums}
+#tourName{font-size:min(10.3cqw,6.6cqh);letter-spacing:-.008em;line-height:1;white-space:nowrap;margin:.22em 0 -.16em}
+#tourReel{display:flex;margin:0 -.48cqw .38cqh}
+#tourReel button{height:max(36px,5.2cqh);flex:1;position:relative;display:block}
+#tourReel button::before,#tourReel button::after{content:'';display:block;position:absolute;inset:calc(50% - 2px) .48cqw auto;height:4px;transform:skewX(-18deg);background:#ffffff55}
+#tourReel button::after{transform-origin:left;transform:skewX(-18deg) scaleX(var(--progress,0));background:#fff}
+#tourReel button[aria-current]::before{background:#ff681b82}
+#tourReel button[aria-current]::after{background:#ff761e}
+#transport{display:flex;align-items:center;gap:2.3cqw}
+#transport .round{flex:none;width:max(42px,11.4cqw)}
+#transport svg{width:1.42em;height:1.42em}
+#prevView svg{transform:scaleX(-1)}
+#playTour{background:#fff;color:var(--ink)}
+#rideHere{height:max(47px,12.4cqw);min-height:44px;clip-path:polygon(6% 0,100% 0,94% 100%,0 100%);font-size:5.6cqw;gap:1.3cqw;margin-left:.6cqw;text-shadow:none}
+#rideHere svg{width:1.01em;height:1.01em}
+#tour .guide{margin-top:1.8cqh;font-size:3.58cqw;color:#e3e7ed}
+@container (height < 510px){
+ #tour .guide{display:none}
+ #transport{gap:1.7cqw}
+ #transport .round{width:10cqw;min-width:32px}
+ #rideHere{height:40px;min-height:40px}
+ #tourReel button{height:31px}
+}

@@ -1,11 +1,12 @@
 import {steeringPose} from './steering.js'
-import {line,clamp,mix,LENGTH,GATES,NAMES,openRidge} from './course.js'
-import {reset,step,STEP,beginCoast,coastStep} from './physics.js'
+import {line,clamp,mix,LENGTH,GATES,NAMES,openRidge,placeName} from './course.js'
+import {reset,practiceAt,step,STEP,beginCoast,coastStep} from './physics.js'
+import {tourPlayer} from './tour-player.js'
 import {openWorld} from './client-renderer.js'
 import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 import {keepScreenAwake} from './awake.js'
-import {paceControl,openingScale,frameCounter} from './pace.js'
+import {paceControl,openingScale,frameCounter,fpsMeter} from './pace.js'
 import {rideClock} from './ride-clock.js'
 const $=id=>document.getElementById(id)
 const awake=keepScreenAwake(window,held=>{
@@ -13,9 +14,11 @@ const awake=keepScreenAwake(window,held=>{
   if(status)status.textContent=held?' · Screen awake':''
 })
 const storage='ridgeline.1'
-let data={edgeView:true,chase:false,sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
+let data={edgeView:true,chase:false,sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
 if(data.quality==='Detail')data.quality='High'
+// Earlier saves always wrote the old debug overlay's default of false.
+if(!data.compactFPS){data.fps=true;data.compactFPS=true}
 const params=new URLSearchParams(location.search)
 const graphics={forceWebGL:params.get('renderer')==='webgl2'||params.has('forceWebGL'),software:params.get('renderer')==='wasm'}
 const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
@@ -26,7 +29,18 @@ let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
 let lookTouch,personal,lookTime=0,lookFrame=0
 let manualHelmet=null
 let touch=null,launchTime=0,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer
-let pace,rememberedScale,completed,perfTime=0,frames=0,refreshes=0,lastDrawMs=0
+let pace,rememberedScale,completed
+const meter=fpsMeter()
+function beginMeter(){
+  completed=frameCounter(world.renderer)
+  meter.reset()
+  $('fps').textContent='– FPS'
+}
+function updateMeter(dt,delivered){
+  if(!data.fps)return
+  const fps=meter.sample(dt,delivered)
+  if(fps!==undefined)label('fps',fps+' FPS')
+}
 const keys=new Set()
 function notify(message){
   $('message').textContent=message;$('message').hidden=false
@@ -40,14 +54,17 @@ function time(t){
 function updateButtons(){
   $('update').hidden=!release.ready||mode!=='home'
   if($('checkVersion'))$('checkVersion').textContent=release.ready?'Update game':'Check for updates'
-  $('sound').querySelector('use').setAttribute('href',data.sound?'#volume':'#quiet')
-  $('sound').setAttribute('aria-label',data.sound?'Mute sound':'Enable sound')
+  for(const id of ['sound','tourSound']){
+    $(id).querySelector('use').setAttribute('href',data.sound?'#volume':'#quiet')
+    $(id).setAttribute('aria-label',data.sound?'Mute sound':'Enable sound')
+  }
   $('bestTime').textContent=time(data.best)
   $('bestTime').parentNode.hidden=!data.best
 }
 handleReleases(updateButtons,notify)
 $('update').onclick=()=>release.apply()
 function change(value){
+  if(mode==='tour'&&value!=='tour')tour.end()
   mode=value;$('game').dataset.mode=mode
   cancelAnimationFrame(idleFrame)
   const live=mode==='count'||mode==='race'||mode==='coast'
@@ -55,11 +72,12 @@ function change(value){
   $('timerMark').setAttribute('href',mode==='coast'?'#flag':'#clock')
   if(mode!=='finish')lookTouch=null
   $('home').hidden=!['home','settings','loading','error'].includes(mode)
+  $('tour').hidden=mode!=='tour'
   $('hud').hidden=!live
   $('cameraBtn').hidden=!(live||mode==='finish')
   $('load').hidden=mode!=='loading'
   $('modal').hidden=!['pause','settings','error','configure','install','installing'].includes(mode)
-  $('fps').hidden=!(live&&data.fps)
+  $('fps').hidden=!((live||mode==='tour')&&data.fps)
   if(!live){clock.stop();releaseTouch();keys.clear();hopQueued=false;launchTime=0}
   updateButtons()
   mixAudio.drive(mode,p,data.sound)
@@ -86,14 +104,14 @@ function placeBike([x,y,angle]){
 }
 function render(){
   const menu=mode==='home'||mode==='settings'
-  p.chase=!menu&&data.chase
+  p.chase=!menu&&!p.tour&&data.chase
   p.edgeView=data.edgeView&&manualHelmet!==p.departure
   const external=p.chase||!!(p.departure&&p.edgeView)
-  const view=external?'chase':'helmet'
+  const view=p.tour?'tour':external?'chase':'helmet'
   if($('cameraBtn').dataset.view!==view){
     $('cameraBtn').dataset.view=$('game').dataset.view=view
     $('cameraBtn').setAttribute('aria-label',external?'Switch to helmet view':'Switch to chase view')
-    $('world').setAttribute('aria-label',external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
+    $('world').setAttribute('aria-label',p.tour?'Panoramic track tour of Eagle Pass':external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
   }
   world.draw(p,data.reduce,menu,pose,brightness)
   if(world.renderer.software&&!world.renderer.onframe)$('bike').hidden=world.snapshot.externalCamera
@@ -138,6 +156,7 @@ function mount(){
       if(!['home','settings'].includes(mode))placeBike(frame.cockpit)
     }
     if(mode==='home'||mode==='settings')menuView(w.renderer.completedFrames===0)
+    else if(mode==='tour'){rideQuality();beginMeter();tour.resume()}
     else if(mode!=='loading'){rideQuality();render()}
     $('bike').hidden=!w.renderer.software
     $('preparing').hidden=true
@@ -166,6 +185,34 @@ function home(){
   p=reset();change('home');menuView();$('start').focus({preventScroll:true})
   release.check()
 }
+const tour=tourPlayer({
+  draw(state,dt,playing){
+    if(!world||mode!=='tour')return
+    p=state
+    const done=completed()
+    updateMeter(dt,done)
+    if(playing&&pace){
+      const scale=pace.sample(dt,done)
+      if(scale!==undefined)world.resize(scale,data.quality)
+    }
+    render()
+    mixAudio.drive(mode,p,data.sound)
+  },
+  toggle,close:home,ride:station=>start(station)
+})
+async function explore(){
+  if(mode!=='home')return
+  if(data.sound)mixAudio.start()
+  change('loading')
+  const w=await mount()
+  if(!w){home();notify('Could not load the track tour');return}
+  rideQuality()
+  beginMeter()
+  pose=[0,0,0];brightness=1
+  change('tour')
+  tour.begin(data.reduce)
+}
+$('tourBtn').onclick=explore
 function options(paused=false){
   const back=paused?pause:home
   change(paused?'configure':'settings')
@@ -196,23 +243,24 @@ async function install(){
 function pause(){
   change('pause')
   dialog('Paused','Track 01','Eagle Pass','<div class="line">'+NAMES[p.section]+'<b>'+time(p.time)+'</b></div><div class="line">To finish<b>'+Math.ceil(LENGTH-p.s)+' m</b></div>',
-    [['Resume',resume],['Restart ride',start],['Settings',()=>options(true)],['Exit ride',home]],resume)
+    [['Resume',resume],['Restart ride',()=>start(p.start)],['Settings',()=>options(true)],['Exit ride',home]],resume)
 }
 function resume(){
   if(data.sound)mixAudio.start()
   change('count');count=1.1;revive()
 }
 function finish(){
-  personal=!data.best||p.time<data.best
+  personal=!p.practice&&(!data.best||p.time<data.best)
   if(personal){data.best=p.time;data.splits=[...p.splits,p.time];save()}
   beginCoast(p)
   releaseTouch();keys.clear();hopQueued=false
   change('coast')
   const splits=[0,...p.splits,p.time]
-  $('personal').textContent=personal?'PERSONAL BEST':'FINISH'
+  $('personal').textContent=p.practice?'PRACTICE':personal?'PERSONAL BEST':'FINISH'
   $('rideTime').textContent=time(p.time)
   const cell=(title,value)=>'<div><small>'+title+'</small><b>'+value+'</b></div>'
-  $('splits').innerHTML=NAMES.map((name,i)=>cell(name,time(splits[i+1]-splits[i]))).join('')
+  $('splits').innerHTML=p.practice?'':NAMES.map((name,i)=>cell(name,time(splits[i+1]-splits[i]))).join('')
+  $('viewSplits').hidden=!!p.practice
   $('metrics').innerHTML=cell('Top speed',Math.round(p.top*3.6)+' km/h')+
     cell('Airtime',p.airtime.toFixed(1)+' s')+cell('Best jump',p.bestAir.toFixed(1)+' s')
   $('splits').hidden=true
@@ -233,7 +281,7 @@ $('viewSplits').onclick=()=>{
   $('viewSplits').setAttribute('aria-expanded',String(visible))
   $('viewSplits').textContent=visible?'Less':'Splits'
 }
-$('again').onclick=start
+$('again').onclick=()=>start(p.start)
 $('exit').onclick=home
 function stopAtLookout(){
   change('finish')
@@ -268,18 +316,15 @@ function lookAround(now){
   idleFrame=requestAnimationFrame(lookAround)
 }
 function revive(){
-  acc=0;frames=0;perfTime=0;refreshes=0
-  lastDrawMs=world.renderer.drawMs||0
-  $('fps').textContent=''
-  completed=frameCounter(world.renderer)
+  acc=0;beginMeter()
   pace?.resume()
   last=clock.start(world.renderer.completedFrames!=null)
 }
-async function start(){
+async function start(station){
   if(mode==='loading')return
   if(data.sound)mixAudio.start()
   $('bike').style.opacity=''
-  p=reset();elapsed=0;hintEnd=0;change('loading')
+  p=Number.isFinite(station)?practiceAt(station):reset();elapsed=0;hintEnd=0;change('loading')
   const w=await mount()
   if(!w){
     change('error')
@@ -290,7 +335,7 @@ async function start(){
   rideQuality()
   pose=[0,0,0];brightness=1
   count=2.55;change('count');paint();render()
-  $('hint').innerHTML='<svg><use href="#drag"/></svg>Steer &nbsp;·&nbsp; ↑ Jump &nbsp;·&nbsp; ↓ Brake'
+  $('hint').innerHTML=p.practice?'Practice &nbsp;·&nbsp; Drag to steer':'<svg><use href="#drag"/></svg>Steer &nbsp;·&nbsp; ↑ Jump &nbsp;·&nbsp; ↓ Brake'
   hintEnd=4.4
   revive()
 }
@@ -359,14 +404,14 @@ function paint(){
   $('progress').style.transform='scaleX('+p.s/LENGTH+')'
   $('pin').style.left=p.s/LENGTH*100+'%'
   label('left',mode==='coast'?'Eagle Pass':LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m')
-  label('section',mode==='coast'?(personal?'Personal best':'Finish'):p.s>225&&p.s<620?'Upper Timber':p.s>732&&p.s<800?'Fir Bend':p.s>1210&&p.s<1317?'Glacier Falls':p.s>=1317&&p.s<1390?'Mirror Lake':NAMES[p.section])
+  label('section',mode==='coast'?(p.practice?'Practice':personal?'Personal best':'Finish'):placeName(p.s,p.section))
   $('brake').style.opacity=String(p.brake)
   const flight=p.air>.19&&!p.grounded&&!p.resetTime
   if($('flight').hidden===flight)$('flight').hidden=!flight
   if(flight)label('flight','AIR  '+p.air.toFixed(1)+' s')
   if($('recover').hidden===!!p.resetTime)$('recover').hidden=!p.resetTime
   if(p.resetTime)$('recover').style.opacity=String(clamp(Math.min((.76-p.resetTime)/.23,p.resetTime/.3)))
-  if(mode==='race'&&hintEnd===4.4&&p.time>2.65&&p.time<5.28&&!p.departure){
+  if(mode==='race'&&!p.practice&&hintEnd===4.4&&p.time>2.65&&p.time<5.28&&!p.departure){
     label('hint','Flick left to launch off the ridge')
   }else if(elapsed>hintEnd||p.departure)label('hint','')
   const calm=data.reduce?.16:1
@@ -379,9 +424,8 @@ function paint(){
   pose=steeringPose(p,calm,bob+Math.sin(elapsed*2)*.24*calm)
   if(world.renderer.software&&!world.renderer.onframe)placeBike(pose)
 }
-function loop(t,refresh){
+function loop(t){
   if(!['race','count','coast'].includes(mode))return
-  if(refresh)refreshes++
   const realDt=Math.max(0,(t-last)/1000)
   // A native callback just after a gap update needs no duplicate submission.
   if(world.renderer.completedFrames!=null&&realDt<.004)return
@@ -415,7 +459,7 @@ function loop(t,refresh){
       if(data.sound)mixAudio.contact(p)
       if(crossed){finish();paint();render();return}
     }
-    if(old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
+    if(!p.practice&&old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
   }
   mixAudio.drive(mode,p,data.sound)
   const delivered=completed()
@@ -424,24 +468,16 @@ function loop(t,refresh){
     if(scale!==undefined)world.resize(scale,data.quality)
     if(mode==='race')rememberedScale=pace.scale
   }
-  frames+=delivered;perfTime+=realDt
-  if(perfTime>1.3){
-    const drawMs=world.renderer.drawMs||0
-    if(data.fps){
-      const work=frames&&drawMs>lastDrawMs?' · '+Math.round((drawMs-lastDrawMs)/frames)+' ms/draw':''
-      const cadence=refreshes/perfTime<12?' · '+Math.round(refreshes/perfTime)+' Hz browser':''
-      $('fps').textContent=world.backend+' · '+Math.round(frames/perfTime)+' FPS'+work+cadence
-    }
-    lastDrawMs=drawMs;frames=0;perfTime=0;refreshes=0
-  }
+  updateMeter(realDt,delivered)
   paint();render()
 }
 $('settings').onclick=()=>options()
 $('sound').onclick=toggle
-$('start').onclick=start
+$('start').onclick=()=>start()
 $('pauseBtn').onclick=pause
 addEventListener('keydown',e=>{
   if(e.repeat)return
+  if(mode==='tour'){tour.key(e);return}
   if(e.code==='KeyC'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){switchCamera();return}
   if(e.key==='Escape'){
     if(mode==='race'||mode==='count')pause()
@@ -465,6 +501,7 @@ document.addEventListener('visibilitychange',()=>{
   }else{
     if(mode==='finish'){cancelAnimationFrame(idleFrame);idleFrame=requestAnimationFrame(lookAround)}
     if(mode==='coast')revive()
+    if(mode==='tour'&&world){beginMeter();tour.resume()}
     if(mode==='home'){cancelAnimationFrame(idleFrame);idleFrame=requestAnimationFrame(idle)}
     if(data.sound&&mixAudio.ctx){mixAudio.start();mixAudio.drive(mode,p,data.sound)}
   }

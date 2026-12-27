@@ -1,4 +1,6 @@
 import * as T from 'three/webgpu'
+import {galleryLight} from './gallery-light.js'
+import {buildLandmarks} from './structures.js'
 import {shoulder} from './shoulders.js'
 import {drainage} from './water.js'
 import {clamp,smooth,mix,line,verge,pos,LENGTH,LOOKOUT_END} from './course.js'
@@ -42,7 +44,7 @@ class Batch{
 const grid=[.28,.62,1.1,1.65,2.45,3.8,5.6,8.2,12,17,23,30]
 const shelfGrid=grid.concat([4.7,6.4,7.3,9.1,10.1,11,13,14,15,16,18.3,19.7,21.2,25,27]).sort((a,b)=>a-b)
 function buildTerrain(o,s,reduced){
-  const lateral=s===1280?shelfGrid:grid
+  const lateral=[960,1040,1280,2000,2080,2240].includes(s)?shelfGrid:grid
   const b=o.road,steps=reduced?10:16,cols=steps+1+grid.length+lateral.length
   const rows=reduced?SLAB:SLAB*2
   if(reduced)b.columns=cols
@@ -68,6 +70,7 @@ function buildTerrain(o,s,reduced){
         left[1]-=smooth(23.5,32.5,r.w+a)*6;right[1]-=smooth(23.5,32.5,r.w+b)*6
         for(let id=0;id<3;id++)vertex[id]=mix(left[id],right[id],(d-a)/(b-a))
       }
+      if(r.s>=1600&&r.s<1760)sun*=galleryLight(r,u)
       const i=b.point(vertex,t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
       const turf=smooth(123,135,r.s-LENGTH+.051*u*u)
       b.drain.push((u/r.w)*(1-.83*turf)+1.23*turf,r.s,flow[0],flow[1])
@@ -156,10 +159,11 @@ function decor(o,items){
 // No WebGL/WebGPU objects, textures or scene state cross the worker boundary.
 export function buildSection(station,portable){
   const items=setDress(station),batches={},geometry={}
-  for(const name of ['road','bark','grass','flag','board','post','gate','finish'])batches[name]=new Batch()
+  for(const name of ['road','bark','grass','flag','board','post','gate','finish','timber','iron','masonry'])batches[name]=new Batch()
   buildTerrain(batches,station,portable)
   vegetation(batches,items,portable)
   decor(batches,items)
+  buildLandmarks(batches,station,SLAB,portable)
   for(const [name,batch] of Object.entries(batches)){
     if(batch.xyz.length)geometry[name]=batch.geometry(name)
   }
@@ -173,7 +177,7 @@ export function sectionGroup({station,geometry,instances},materials,portable){
     const mesh=new T.Mesh(shape,materials[name])
     if(!portable){
       mesh.receiveShadow=true
-      if(name!=='road'){mesh.castShadow=true;mesh.layers.enable(2)}
+      if(!['road','iron','masonry','timber'].includes(name)){mesh.castShadow=true;mesh.layers.enable(2)}
     }
     if(name!=='road'&&name!=='grass')mesh.layers.enable(1)
     group.add(mesh)
@@ -201,6 +205,32 @@ export async function warmOpening(groups,viewDistance,compile){
       group.visible=visible
       for(const mesh of culled)mesh.frustumCulled=true
     }
+  }
+}
+
+// Three builds pipelines only for visible render-list entries. Include
+// one mesh of each later material without uploading every remote section.
+export async function warmLandmarks(scene,compile){
+  const seen=new Set(),changed=new Map()
+  function show(node){
+    if(!changed.has(node))changed.set(node,[node.visible,node.frustumCulled])
+    node.visible=true
+    node.frustumCulled=false
+  }
+  try{
+    for(const group of scene.children){
+      if(group.userData.watercourse){
+        if(!seen.has(group.material)){show(group);seen.add(group.material)}
+      }else if(group.isGroup&&(group.userData.station!=null||group.userData.aviation)){
+        for(const mesh of group.children){
+          if(!mesh.isMesh||seen.has(mesh.material))continue
+          show(group);show(mesh);seen.add(mesh.material)
+        }
+      }
+    }
+    await compile()
+  }finally{
+    for(const [obj,[visible,frustumCulled]] of changed)Object.assign(obj,{visible,frustumCulled})
   }
 }
 

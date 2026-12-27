@@ -1,11 +1,12 @@
-import {prepareTrack,sectionGroup,warmOpening} from './track.js'
+import {aircraft} from './aviation.js'
+import {prepareTrack,sectionGroup,warmOpening,warmLandmarks} from './track.js'
 import {waterLights} from './water-light.js'
-import {createTarn} from './tarn.js'
+import {createTarn,createWildWater} from './tarn.js'
 import {lookAhead} from './basin.js'
 import {hdrAvailable,configureDisplay,exposureMeter} from './display.js'
 import {presentation} from './presentation.js'
 import {lightingAsset} from './light-atlas.js'
-import {createDust} from './dust.js'
+import {createDust,tyreTrail} from './dust.js'
 import {airLight} from './airlight.js'
 import {flightCamera,flyingRig} from './airshot.js'
 import {machineSurface} from './machine.js'
@@ -21,7 +22,7 @@ import {gpuMaterials} from './materials.js'
 import {createStands} from './stands.js'
 import {createCockpit} from './cockpit.js'
 import {weatherNoise} from './weather.js'
-import {outerRange,skirt} from './massif.js'
+import {outerRange,skirt,rangeDetail} from './massif.js'
 import {unpackMassif} from './alps.js'
 import {snapshotFactory} from './climate.js'
 import {clamp,smooth,mix,line} from './course.js'
@@ -72,8 +73,8 @@ function art(){
 }
 function portableMaterials(tex){
   const table={}
-  for(const name of ['road','rock','bough','bark','grass','flag','board','post','gate','finish','massif','slope']){
-    const source={road:'dirt',grass:'flora',slope:'floor',rock:'gneiss'}[name]||name
+  for(const name of ['road','rock','bough','bark','grass','flag','board','post','gate','finish','massif','slope','timber','iron','masonry']){
+    const source={road:'dirt',grass:'flora',slope:'floor',rock:'gneiss',masonry:'gneiss'}[name]||name
     table[name]={name,map:tex[source],alphaTest:['bough','grass','flag'].includes(name),userData:{}}
   }
   table.road.userData={shadow:tex.shadows,ground:tex.floor,rock:tex.rock}
@@ -97,17 +98,18 @@ async function loadTexture(loader,name){
   const file=name==='shadows'?lightingAsset:name+(name==='massif'?'.png':'.webp')
   const img=await loader.loadAsync('./assets/'+file)
   const t=img.isTexture?img:new T.Texture(img)
+  if(!img.isTexture)t.needsUpdate=true
   t.name=name
   t.colorSpace=['massif','blocks','shadows','bark-xy','gneiss-xy'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
   if(name==='massif')t.flipY=false
-  if(['dirt','blocks','rock','floor','bark','gneiss','bark-xy','gneiss-xy'].includes(name)){t.wrapT=t.wrapS=T.RepeatWrapping;t.anisotropy=4}
+  if(['dirt','blocks','rock','floor','timber','iron','bark','gneiss','bark-xy','gneiss-xy'].includes(name)){t.wrapT=t.wrapS=T.RepeatWrapping;t.anisotropy=4}
   return t
 }
 export async function makeWorld(canvasElement,onStatus,options={}){
   const init=platform(canvasElement,options)
   const track=init.then(r=>prepareTrack(!!r.software,options.workerURL,options.sync))
   const tex={},loader=options.loader||new T.TextureLoader()
-  const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif']
+  const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif','timber','iron']
   const load=async name=>{tex[name]=await loadTexture(loader,name)}
   const data=options.field||fetch('./assets/eagle.bin').then(r=>r.arrayBuffer())
   // Overlap the software sky with the track worker and image downloads.
@@ -140,6 +142,10 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const range=outerRange(field,mats.massif),apron=skirt(mats.slope,renderer.software)
   const water=renderer.software?{lake:{name:'lake'},spill:{name:'spill'}}:waterLights(atmosphere,reflections)
   const tarn=createTarn(scene,water,renderer.software)
+  const wildWater=createWildWater(scene,water,renderer.software)
+  // Reserve all buffers before the gate. Even remote watercourses must
+  // never grow Wasm memory or upload a material for the first time on a turn.
+  if(renderer.software)renderer.prepare({children:scene.children.filter(m=>m.isMesh&&m.userData.watercourse)})
   // Every section is ready before the countdown. Drawing only changes
   // visibility, even when the rider jumps ahead or restarts immediately.
   const groups=sections.map(section=>sectionGroup(section,mats,renderer.software))
@@ -151,9 +157,11 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   scene.add(...apron,range)
   const stands=createStands(scene,mats,renderer.software)
   const machine=machineSurface(atmosphere,renderer.software)
+  const aviation=aircraft(scene,atmosphere,renderer.software)
   const steering=frontAssembly(scene,machine,renderer.software)
   const rider=flyingRig(scene,machine,steering.front,renderer.software)
   if(renderer.software){
+    renderer.prepare(aviation.group)
     renderer.prepare(stands.group)
     renderer.prepare(steering.group)
     renderer.prepare(rider.group)
@@ -183,7 +191,13 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     camera.fov=home?83:86+6*boost+clamp(p.jump*.55,0,4)*impulse
     camera.near=.12
     if(!steady)camera.rotation.y-=lookAhead(p.s)
-    const external=flightCamera(camera,p,steady)
+    const external=p.tour?true:flightCamera(camera,p,steady)
+    if(p.tour){
+      camera.position.fromArray(p.tour.eye)
+      camera.rotation.set(p.pitch,-p.heading,0,'YXZ')
+      camera.fov=p.tour.fov
+      camera.userData.subject=null
+    }
     camera.updateProjectionMatrix()
     if(p.coast&&!external){
       const blend=smooth(.15,1,p.coast.progress)
@@ -192,27 +206,34 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     }
     for(let g of groups){
       const delta=g.userData.station-p.s
-      g.visible=delta>-(p.coast?distance:15)-SLAB&&delta<distance+SLAB*.3
+      g.visible=delta>-(p.coast||p.tour?distance:15)-SLAB&&delta<distance+SLAB*.3
     }
-    camera.userData.belowTrail=!!(p.coast||p.departure)
+    camera.userData.belowTrail=!!(p.tour||p.coast||p.departure)
+    if(!renderer.software)rangeDetail(apron,p.s,quality)
     stands.update(groups,camera,quality,p.s,r.f,pressure)
     steering.pose(camera,p,bike,home,external)
-    const stamp=now()
-    rider.draw(p,external,stamp,steady)
+    const stamp=p.tour?p.time:now()
+    const showRider=external&&!p.tour
+    rider.draw(p,showRider,stamp,steady)
     frame=snapshot(p,camera.position,stamp,quality)
+    frame.pressure=pressure
     frame.basinVisible=tarn(p.s,camera)
+    frame.whitewater=wildWater(p.s,camera,!!p.tour)
     frame.exposure=meter(p.s,stamp,r.f)
     frame.displayHDR=renderer.hdr===true
     frame.cockpit=home?[0,0,0]:bike
     frame.externalCamera=external
-    frame.cameraView=p.chase?'chase':external?'ridge':'helmet'
-    if(external)frame.riderPose={...p.body,...rider.motion}
+    frame.cameraView=p.tour?'tour':p.chase?'chase':external?'ridge':'helmet'
+    if(p.tour)frame.vista=p.tour.index
+    if(showRider)frame.riderPose={...p.body,...rider.motion}
     frame.bikeContact=[p.departure?.x??(r.x+r.c*p.u),p.departure?.z??(r.z+r.n*p.u),sin(p.heading),cos(p.heading)]
     frame.bikeHeight=p.y
-    frame.bootContact=external?[rider.motion.bootX,rider.motion.bootZ,smooth(.58,1,rider.motion.support)]:[0,0,0]
-    frame.contactWeight=external?1-smooth(.015,.72,p.jump):0
-    frame.machineLight=external?mix(groundLight(p.s,p.u),1,smooth(.05,3,p.jump)):brightness
+    frame.tyreTrail=tyreTrail(p,r,showRider)
+    frame.bootContact=showRider?[rider.motion.bootX,rider.motion.bootZ,smooth(.58,1,rider.motion.support)]:[0,0,0]
+    frame.contactWeight=showRider?1-smooth(.015,.72,p.jump):0
+    frame.machineLight=showRider?mix(groundLight(p.s,p.u),1,smooth(.05,3,p.jump)):brightness
     frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles
+    aviation.update(camera,frame)
     debris.update(p,camera,frame,steady,home)
     if(!renderer.software){
       renderer.toneMappingExposure=frame.exposure
@@ -237,7 +258,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     prepareFrame(opening,false,false,steeringPose(opening),1)
     rider.draw(opening,true,0,true)
     air(true)
-    try{await warmOpening(groups,distance,()=>renderer.compileAsync(scene,camera))}
+    try{await warmOpening(groups,distance,()=>warmLandmarks(scene,()=>renderer.compileAsync(scene,camera)))}
     catch(error){console.warn('Shader warmup unavailable',error.message)}
     finally{rider.draw(opening,false);air()}
   }

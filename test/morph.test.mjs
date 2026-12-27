@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3} from 'three/webgpu'
 import {granite,stoneDetail} from '../src/granite.js'
-import {terrainTiles} from '../src/terrain-tiles.js'
+import {terrainTiles,PATCH_WORDS} from '../src/terrain-tiles.js'
 
 function area(shape,field){
   const pos=shape.attributes[field],ix=shape.index.array
@@ -49,10 +49,11 @@ test('portable terrain batches preserve all original triangles and attributes',(
   let address=0
   const {ptr,idx,info,count}=terrainTiles(data,ids,cols,n=>{address+=n;return address-n},memory)
   const copy=new Float32Array(memory.buffer,ptr,(idx-ptr)/4)
-  const order=new Uint32Array(memory.buffer,idx,ids.length),tiles=new Uint32Array(memory.buffer,info,count*9)
+  const order=new Uint32Array(memory.buffer,idx,ids.length),tiles=new Uint32Array(memory.buffer,info,count*PATCH_WORDS)
+  const bounds=new Float32Array(memory.buffer,info,count*PATCH_WORDS)
   const actual=[],expected=[]
   for(let k=0;k<ids.length;k+=3)expected.push(ids.slice(k,k+3).join())
-  for(let i=0;i<count*9;i+=9){
+  for(let i=0;i<count*PATCH_WORDS;i+=PATCH_WORDS){
     const [start,n,first,len]=tiles.slice(i,i+4)
     for(let k=first;k<first+len;k+=3){
       const triple=order.slice(k,k+3)
@@ -60,6 +61,8 @@ test('portable terrain batches preserve all original triangles and attributes',(
       actual.push(triple.map(a=>copy[(start+a)*10]/10).join())
     }
     for(let a=start*10;a<(start+n)*10;a+=10)for(let k=1;k<10;k++)assert.equal(copy[a+k],copy[a]+k)
+    for(let a=start*10;a<(start+n)*10;a+=10)for(let j=0;j<3;j++)
+      assert.ok(Math.abs(copy[a+j]-bounds[i+4+j])<=bounds[i+7+j])
   }
   assert.deepEqual(actual.sort(),expected.sort())
 })

@@ -9,6 +9,7 @@ export function wheel(rear=false,portable=false){
   g.ring([0,0,0],tread-tube,tube,RUBBER,.84,.03,48,10)
   const front=rear?.053:.039
   const lugs=portable?28:40
+  const firstLug=g.st.length
   for(let i=0;i<lugs;i++){
     const t=i/lugs*2*PI
     const stripe=i%2===0
@@ -21,6 +22,9 @@ export function wheel(rear=false,portable=false){
       g.box([center,(r-.028)*cos(a),(r-.028)*sin(a)],[width*.52,.032,.029],mud,[a,side*.074,side*-.59],.83,.01)
     }
   }
+  // The second UV channel reserves +2 for rubber tread that can hold
+  // wet clay. Preserve the underlying metalness of every other part.
+  for(let i=firstLug+1;i<g.st.length;i+=2)g.st[i]+=2
   for(const side of [-1,1]){
     g.ring([side*front*.69,0,0],rim,.011,ALLOY,.27,.87,36,5)
     g.ring([side*front*.88,0,0],rim+.008,.0037,ORANGE,.34,.45,32,4)

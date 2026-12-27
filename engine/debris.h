@@ -29,7 +29,8 @@ API void particles(float *data,int count){
         switch(type){
           case 0:{
             float tick=env[20]*.013f;
-            u32 noise=cloudSample(.24f*u+seed+tick,.24f*v+seed*3.47f+tick);
+            float a=.24f*u+seed+tick,b=.24f*v+seed*3.47f+tick;
+            u32 noise=env[28]<.3f?cloudField[((int)(b*256)&255)*256+((int)(a*256)&255)]:cloudSample(a,b);
             float density=(noise&255)*.88f+((noise>>8)&255)*.47f+((noise>>16)&255)*.12f;
             alpha*=SAT(density*.00639f-.46f)*t*t*1.25f;
           }break;
@@ -46,6 +47,24 @@ API void particles(float *data,int count){
           case 4:{
             float stripe=sinfFast(v*11.7f+seed*37+env[20]*.23f);
             alpha*=t*t*(1+.26f*stripe);
+          }break;
+          case 5:{
+            float vein=v+u*u*.21f-.12f;
+            alpha*=1-ramp(.72f,.93f,ABS(vein)+ABS(u)*.75f);
+            l=.78f+.37f*ramp(-.07f,.08f,vein)+.19f*(1-ramp(0,.091f,ABS(vein)));
+          }break;
+          case 6:{
+            float grain=(cloudSample(u*.021f+seed,v*.021f+6.7f*seed)&255)*.00392157f-.5f;
+            float edge=r+.39f*ABS(.73f*u+v-.3f*seed)+.91f*grain;
+            alpha*=1-ramp(.72f,.89f,edge);
+            float lit=ramp(-.14f,.28f,v-u*.67f+1.64f*grain);
+            l=.583f+.66f*lit+.39f*grain+.43f*ramp(.49f,.77f,edge)*lit*ramp(.07f,.22f,grain);
+          }break;
+          case 7:{
+            float highlight=1-ramp(.002f,.065f,square(u+.37f)+square(v-.46f));
+            float rim=ramp(.36f,.79f,r);
+            l=.24f+1.12f*ramp(.14f,.73f,.28f*u-v)+2.1f*highlight;
+            alpha*=SAT(.54f*rim+.045f+highlight)*(1-ramp(.73f,1,r));
           }break;
         }
         Vec p=rgb(rgba[i]);

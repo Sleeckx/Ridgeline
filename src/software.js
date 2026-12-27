@@ -1,3 +1,6 @@
+import {cascades} from './basin.js'
+import {impact} from './wildwater.js'
+import {line,GALLERY} from './course.js'
 import {cloudVolume} from './cumulus.js'
 import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {surface} from './canvas.js'
@@ -14,6 +17,13 @@ export async function makeRaster(canvas,wasm){
   }
   const module=await WebAssembly.instantiate(wasm)
   const engine=module.instance.exports,mem=engine.memory
+  // A short immutable chart for the covered trail. Each four-metre
+  // sample supplies a local frame for planar lamp and window highlights.
+  const roof=new Float32Array(mem.buffer,engine.gallery(),4*37)
+  for(let k=0;k<37;k++){
+    const r=line(GALLERY[0]+4*k)
+    roof.set([r.c,r.n,r.gr,r.bank],k*4)
+  }
   const ctx=canvas.getContext('2d',{alpha:false})
   const scratch=surface()
   const temp=scratch.getContext('2d',{willReadFrequently:true})
@@ -28,14 +38,24 @@ export async function makeRaster(canvas,wasm){
     }
     return base
   }
+  const [impactX,,impactZ]=impact(cascades[1])
   const cap=660000,rgba=buffer(cap*4),z=buffer(cap*4)
-  const ids=new Map(),parts=new WeakMap()
+  const ids=new Map(),parts=new WeakMap(),images=new WeakMap()
   const matrices=buffer(16*512*4),tints=buffer(3*512*4)
   const air=buffer(DUST_LIMIT*STRIDE*4)
   function register(t,id,type,alpha){
     const img=t?.image
     if(!img){engine.tex(id,0,1,1,0,0,0,type);return}
-    const res=id===15?1:Math.min(1,(id===14?768:id===13?512:1024)/Math.max(img.width,img.height))
+    const res=id===15?1:Math.min(1,(id===14?768:id===13?512:type===14?768:1024)/Math.max(img.width,img.height))
+    // The gallery and the outcrops share gneiss. Reuse complete mip chains,
+    // including the same CPU allocation, while keeping their shader types.
+    const prior=images.get(t)
+    if(prior?.res===res&&id!==15){
+      for(const [level,w,h,ptr] of prior.levels)
+        engine.tex(id,level,w,h,ptr,t.wrapT===1000?1:0,alpha?1:0,type)
+      return
+    }
+    const levels=[]
     let w=Math.round(img.width*res),h=Math.round(img.height*res)
     let level=0
     while(w>2&&h>2&&level<12){
@@ -49,21 +69,23 @@ export async function makeRaster(canvas,wasm){
         const arr=new Uint16Array(mem.buffer,ptr,w*h)
         for(let i=0;i<w*h;i++)arr[i]=pixels[i*4]|((pixels[i*4+1]>>4)<<8)|((pixels[i*4+2]>>4)<<12)
       }else new Uint8Array(mem.buffer,ptr,pixels.length).set(pixels)
+      levels.push([level,w,h,ptr])
       engine.tex(id,level++,w,h,ptr,t.wrapT===1000?1:0,alpha?1:0,type)
       if(id===15||type===4)break
       w>>=1;h>>=1
     }
     scratch.width=scratch.height=1
+    if(id!==15)images.set(t,{res,levels})
   }
   function upload(mesh){
     const g=mesh.geometry,mat=mesh.material
     const name=mat.name,road=name==='road',massif=name==='massif',slope=name==='slope'
-    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9,machine:10,lake:11,spill:12}[name]||0
+    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9,machine:10,lake:11,spill:12,airframe:13,timber:14}[name]||0
     let id=ids.get(mat)
     if(id===undefined){
       // 13..15 are auxiliary images shared by all ground materials.
       id=ids.size+(ids.size>=13?3:0)
-      if(id>=18)throw new Error('Exceeded portable material slots')
+      if(id>=24)throw new Error('Exceeded portable material slots')
       ids.set(mat,id)
       register(mat.map,id,type,mat.alphaTest)
       if(road){
@@ -82,15 +104,17 @@ export async function makeRaster(canvas,wasm){
       const b=i*10,j=i*3
       interleaved[b]=p[j];interleaved[b+1]=p[j+1];interleaved[b+2]=p[j+2]
       interleaved[b+3]=uv[i*2];interleaved[b+4]=uv[i*2+1]
-      interleaved[b+5]=type>=11?l[j]:Math.sqrt(Math.max(0,l[j]))
-      interleaved[b+6]=road||slope||massif||type>=11?l[j+1]:Math.sqrt(l[j+1])
-      interleaved[b+7]=road||slope||massif||type>=11?l[j+2]:Math.sqrt(l[j+2])
+      interleaved[b+5]=(type===11||type===12)?l[j]:Math.sqrt(Math.max(0,l[j]))
+      interleaved[b+6]=road||slope||massif||(type===11||type===12)?l[j+1]:Math.sqrt(l[j+1])
+      interleaved[b+7]=road||slope||massif||(type===11||type===12)?l[j+2]:Math.sqrt(l[j+2])
       if(road){
         const incidence=norm[j]*SUN[0]+norm[j+1]*SUN[1]+norm[j+2]*SUN[2]
         interleaved[b+5]*=Math.sqrt(Math.min(1.38,.49+1.6*Math.max(0,incidence)))
         const x=flow[i*4]
         interleaved[b+8]=x
-        interleaved[b+9]=flow[i*4+(x<0?2:3)]
+        // The outer verge never has tyre ruts. Pack the rock slope here
+        // instead of adding another interpolant to every terrain pixel.
+        interleaved[b+9]=Math.abs(x)>1.49?-Math.max(0,1-Math.abs(norm[j+1])):flow[i*4+(x<0?2:3)]
       }else{
         interleaved[b+8]=type===8?Math.sqrt(a.parentRock.getW(i)):slope?norm[j]:bend?.[i]||0
         interleaved[b+9]=a.branchTier?.array[i]??norm[j+1]
@@ -115,7 +139,7 @@ export async function makeRaster(canvas,wasm){
       }
     }
     let bounds=null
-    if(mesh.isInstancedMesh&&type!==10){
+    if(mesh.isInstancedMesh&&type!==10&&type!==13){
       let r=0,lo=0,hi=0
       for(let i=0;i<n;i++){
         r=Math.max(r,Math.hypot(p[i*3],p[i*3+2]))
@@ -153,7 +177,7 @@ export async function makeRaster(canvas,wasm){
     camera.updateMatrixWorld()
     const focal=H*.5*camera.projectionMatrix.elements[5]
     new Float32Array(mem.buffer,engine.camera(),16).set(camera.matrixWorldInverse.elements)
-    const frame=new Float32Array(mem.buffer,engine.environment(),619)
+    const frame=new Float32Array(mem.buffer,engine.environment(),625)
     frame.set(snapshot.zenithRGB,0);frame.set(snapshot.horizonRGB,3)
     frame.set(snapshot.sunVector,6);frame.set(snapshot.valleyFogColor,9)
     frame[12]=snapshot.valleyFogDensity;frame[13]=snapshot.averageTrailWetness
@@ -161,13 +185,16 @@ export async function makeRaster(canvas,wasm){
     frame[20]=snapshot.time;frame[21]=snapshot.localHaze;frame[22]=snapshot.fogScaleHeight
     frame.set(snapshot.cloudOffset,23);frame.set(snapshot.wind,25)
     frame[27]=snapshot.exposure||1
+    frame[28]=snapshot.quality==='Speed'?0:1-(snapshot.pressure||0)*.76
+    frame[619]=impactX;frame[620]=impactZ
+    frame.set(snapshot.tyreTrail,621)
     frame[29]=CENTER_X;frame[30]=CENTER_Z;frame[31]=1/SIZE
     frame.set(snapshot.silhouetteRidgeHeights,32)
     frame.set(snapshot.ridgeSlopes,224)
     frame.set(snapshot.ridgeDistances,416)
     frame.set(snapshot.bikeContact,608)
     frame[612]=snapshot.contactWeight;frame[613]=snapshot.machineLight
-    frame[614]=snapshot.bikeHeight;frame[615]=snapshot.externalCamera?1:0
+    frame[614]=snapshot.bikeHeight;frame[615]=snapshot.riderPose?1:0
     frame.set(snapshot.bootContact,616)
     // The road can reflect the mountain atlas on the very first frame.
     if(!preparedMassif){
@@ -189,7 +216,11 @@ export async function makeRaster(canvas,wasm){
       if(lod>0)engine.tileDepth()
       for(const obj of stands.children)if(obj.userData.detail===lod)drawObject(obj)
     }
-    for(const obj of scene.children)if(obj.visible&&obj.isMesh)drawObject(obj)
+    // Paint the water after the opaque banks so reflected rays can use
+    // their real colour and depth without another scene submission.
+    for(const obj of scene.children)if(obj.visible&&obj.isMesh&&obj.material.name!=='lake')drawObject(obj)
+    if(snapshot.basinVisible||snapshot.whitewater)
+      for(const obj of scene.children)if(obj.visible&&obj.material?.name==='lake')drawObject(obj)
     engine.sky()
     if(debris?.count){
       new Float32Array(mem.buffer,air,debris.count*STRIDE).set(debris.buffer.subarray(0,debris.count*STRIDE))

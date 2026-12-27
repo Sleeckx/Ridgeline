@@ -1,4 +1,5 @@
-import {line,mix,smooth,clamp} from './course.js'
+import {line,mix,smooth,clamp,RIVER} from './course.js'
+import {falls,impact,nearestWash} from './wildwater.js'
 
 const {abs,sin,cos,max,sqrt}=Math
 export const FALLS=1305,LAKE_Y=-182.6
@@ -23,15 +24,21 @@ export function basinHeight(s,d,x,z,h){
 function ridged(x,z){
   return 29*(1-abs(sin(x*.07+z*.043)*.68+sin(x*.13-z*.06)*.32))
 }
-export const wetZone=s=>smooth(FALLS-48,FALLS-13,s)*(1-smooth(FALLS+16,FALLS+55,s))
+export function wetZone(s){
+  const t=s-nearestWash(s)
+  return smooth(-48,-13,t)*(1-smooth(16,55,t))
+}
 // Anticipate the exit of the hairpin with the rider's eyes. The camera
 // housing still follows the bike and steering stays in the road frame.
 export const lookAhead=s=>-.137*smooth(1295,1323,s)*(1-smooth(1336,1363,s))
 // Water drops over a pair of existing slopes. Reach is the horizontal
 // distance from lip to plunge pool. Both are part of the continuous terrain.
+// Re-anchor the two surveyed lips to the local trail after a realignment
+// upstream. Their offsets from the hairpin and water level stay fixed.
+const bend=line(FALLS),dx=bend.x-23.18735002548265,dz=bend.z+1174.429069221148
 export const cascades=[
-  {x:38.66,z:-1178.32,y:-155.42,h:20.9,nx:-.952,nz:.306,reach:8.86,width:3.58,s:1305},
-  {x:-81.05,z:-1250.26,y:-164.95,h:18.4,nx:.54,nz:.842,reach:9.65,width:4.72,s:1399}
+  {x:38.66+dx,z:-1178.32+dz,y:-155.42,h:20.9,nx:-.952,nz:.306,reach:8.86,width:3.58,s:1305},
+  {x:-81.05+dx,z:-1250.26+dz,y:-164.95,h:18.4,nx:.54,nz:.842,reach:9.65,width:4.72,s:1399}
 ]
 export function shelfHeight(f,d,x,z,ground){
   const left=f===cascades[1]
@@ -61,7 +68,7 @@ export function shelfHeight(f,d,x,z,ground){
 export function sprayRunoff(u,s,grain=.5){
   const shield=wetZone(s)
   if(!shield||abs(u)>1.45)return {damp:0,clay:0,pool:0}
-  const t=s-FALLS
+  const t=s-nearestWash(s)
   const eddy=sin(9*u+t*1.57)*.14+sin(25*u-t*2.23)*.063+(grain-.5)*.49
   const stream=abs(t+.91*u+eddy+.28*sin(4.2*u))
   const lobe=abs(t-3.85+.48*u-eddy*1.44+.33*cos(5.43*u))
@@ -73,8 +80,22 @@ export function sprayRunoff(u,s,grain=.5){
   const damp=max(clay,earth*.98)
   return {damp,clay,pool:max(flow,smooth(.94,1.15,earth*(.57+low))*.84)}
 }
+// Smooth equal-power transitions between sources. Follow the listener's
+// head in the scenic camera. A river bed underneath the cascades is quieter.
+const sources=[cascades[0],...falls,cascades[1]].map(f=>({s:f.s,at:impact(f),size:f.width,
+  range:f.group==='gorge'?1.31:f.u<0?.96:f===cascades[1]?.63:1}))
 export function fallsSound(p){
-  const r=line(p.s),source=line(FALLS),dx=source.x+source.c*8-r.x-r.c*p.u,dz=source.z+source.n*8-r.z-r.n*p.u
-  const d=sqrt(dx*dx+dz*dz+25)
-  return [(1-smooth(52,151,d))*.98/(1+.00163*d*d),clamp((dx*cos(p.heading)+dz*sin(p.heading))/d,-.86,.86)]
+  const r=line(p.s)
+  const x=p.tour?.eye[0]??r.x+r.c*p.u,z=p.tour?.eye[2]??r.z+r.n*p.u
+  const heading=p.heading
+  const river=.17*smooth(RIVER[0]-28,RIVER[0]+22,p.s)*(1-smooth(RIVER[1]-16,RIVER[1]+35,p.s))
+  let total=river*river,side=-.74*cos(heading-r.a)*total
+  for(const f of sources){
+    if(abs(p.s-f.s)>193)continue
+    const dx=f.at[0]-x,dz=f.at[2]-z,dy=f.at[1]-(p.tour?.eye[1]??r.h)
+    const d=sqrt(dx*dx+dz*dz+25+dy*dy*.18)
+    const gain=(1-smooth(44*f.range,126*f.range,d))*.99/(1+.00163*d*d*(4.15/f.size))
+    total+=gain*gain;side+=gain*gain*clamp((dx*cos(heading)+dz*sin(heading))/d,-.86,.86)
+  }
+  return [clamp(sqrt(total)),side/max(.00001,total)]
 }

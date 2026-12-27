@@ -78,12 +78,17 @@ test('runoff crosses the crown in broken channels and changes contact sound and 
   const [roar,pan]=levels(FALLS)
   assert.ok(roar>.72&&pan>.54)
   assert.ok(levels(FALLS-100)[0]<.05&&levels(FALLS+170)[0]<.03)
-  let active=0,steps=0
+  const crossings=[1037,FALLS,2082,2254],active=crossings.map(()=>0)
+  let steps=0
   const p=reset()
   while(!step(p,STEP,{steer:0})&&++steps<12000){
-    if(p.mud>.1){active++;assert.ok(p.s>1257&&p.s<1380)}
+    if(p.mud>.1){
+      const i=crossings.findIndex(s=>p.s>s-48&&p.s<s+75)
+      assert.notEqual(i,-1,'unexpected mud at '+p.s)
+      active[i]++
+    }
   }
-  assert.ok(active>200&&active<600)
+  for(const ticks of active)assert.ok(ticks>200&&ticks<600)
   assert.equal(p.recoveries,0)
   assert.equal(p.s,2400)
 })

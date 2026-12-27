@@ -1,6 +1,7 @@
-import {line,roadHeight,LENGTH,random} from './course.js'
+import {line,roadHeight,LENGTH,random,onSpan,GALLERY} from './course.js'
+import {bay} from './gallery-light.js'
 import {clamp01,ramp,mix} from './alps.js'
-import {sprayRunoff,FALLS} from './basin.js'
+import {sprayRunoff,wetZone} from './basin.js'
 const {abs,max,min,sin,cos,exp,floor}=Math
 
 // Hydrology is a read-only survey of the original 120 Hz course. Catchments
@@ -59,9 +60,15 @@ function survey(){
       channel[i]=max(channel[i],v*exp(-(((i*step-at)/half)**2))+.037)
     }
   }
+  // Seepage runs along the foot of the covered wall. Keep it in the
+  // same survey as tyre contact, wet clay, spray and the reflected lights.
+  for(let s=GALLERY[0]+bay*1.41;s<GALLERY[1]-5;s+=bay*2){
+    if(!catchments.some(b=>abs(s-b.s)<4.5))catchment(s,1,2.26,1.04)
+  }
 }
 survey()
 export function drainage(r){
+  if(onSpan(r.s))return [0,0,0]
   const index=min(N-1.001,max(0,r.s/step)),i=floor(index),f=index-i
   return [mix(channels[0][i],channels[0][i+1],f),mix(channels[1][i],channels[1][i+1],f),
     (line(r.s-4).h+line(r.s+4).h-2*r.h)*.0625]
@@ -80,7 +87,7 @@ export function rutAt(lateral,moisture,grain=.5,station=0){
 }
 export function surfaceAt(lateral,moisture,grain=.5,station=0){
   const rut=rutAt(lateral,moisture,grain,station)
-  if(station<=FALLS-48||station>=FALLS+55)return rut
+  if(!wetZone(station))return rut
   const wash=sprayRunoff(lateral,station,grain)
   const damp=max(rut.damp,wash.damp),clay=max(rut.clay,wash.clay),puddle=max(rut.puddle,wash.pool)
   const roughness=mix(mix(mix(.85+.10*grain,.45+.2*grain,damp),.12+.13*grain,clay),.025+.03*grain,puddle)
@@ -91,6 +98,7 @@ export function surfaceAt(lateral,moisture,grain=.5,station=0){
 // sample every half metre, so leaning or orbiting never repeats the survey.
 const widthAverage=new Float32Array(N).fill(-1)
 function averageAt(index){
+  if(onSpan(index*step))return 0
   if(widthAverage[index]>=0)return widthAverage[index]
   let sum=0
   for(let i=0;i<2;i++){
@@ -108,7 +116,7 @@ export function waterNear(s){
     if(d>=16||pool>=1)continue
     for(let i=0;i<2;i++){
       const channel=channels[i],n=mix(channel[id],channel[id+1],k-id),side=i?1:-1
-      if(n<.694&&abs(station-FALLS)>55)continue
+      if(onSpan(station)||(n<.694&&!wetZone(station)))continue
       const w=surfaceAt(.44*side,n,.5,station).puddle
       if(w>pool){
         const r=line(station)
