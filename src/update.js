@@ -11,6 +11,7 @@ export const release={version,installed,
 addEventListener('beforeinstallprompt',event=>{event.preventDefault();prompt=event})
 addEventListener('appinstalled',()=>{prompt=null})
 function freshPage(){
+  if(!navigator.onLine){location.reload();return}
   const url=new URL(location.href);url.searchParams.set('update',Date.now())
   location.replace(url)
 }
@@ -20,15 +21,19 @@ export function handleReleases(changed,notify){
     history.replaceState(null,'',clean)
   }
   const sw=navigator.serviceWorker,tracked=new WeakSet()
-  const show=target=>{
-    if(!target){available=true;changed();return}
+  const identify=target=>new Promise(resolve=>{
+    if(!target||target.state==='redundant'){resolve(null);return}
     const channel=new MessageChannel()
-    channel.port1.onmessage=e=>{
-      channel.port1.close()
-      if(compare(e.data,version)<=0)return
-      latest=e.data;worker=target;available=true;changed()
-    }
-    target.postMessage({type:'version'},[channel.port2])
+    const done=value=>{clearTimeout(timer);channel.port1.close();resolve(value)}
+    const timer=setTimeout(()=>done(null),3000)
+    channel.port1.onmessage=e=>done(e.data)
+    try{target.postMessage({type:'version'},[channel.port2])}catch{done(null)}
+  })
+  const show=async target=>{
+    if(!target){available=true;changed();return}
+    const candidate=await identify(target)
+    if(!candidate||compare(candidate,version)<=0||compare(candidate,latest)<0)return
+    latest=candidate;worker=target;available=true;changed()
   }
   const watch=w=>{
     if(!w||tracked.has(w))return
@@ -59,11 +64,13 @@ export function handleReleases(changed,notify){
     try{
       const answer=await fetch('./version.json?check='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(15000)})
       if(!answer.ok)throw Error('Unavailable')
-      latest=(await answer.json()).version
+      const published=(await answer.json()).version
+      if(published&&compare(published,latest)>0)latest=published
       const newer=latest&&compare(latest,version)>0
       if(newer)show()
       if(registration){
-        if(newer&&!registration.installing&&!registration.waiting)await register(latest)
+        const pending=registration.waiting
+        if(newer&&!registration.installing&&(!pending||await identify(pending)!==latest))await register(latest)
         else if(manual===true&&!registration.installing)await registration.update()
         if(registration.waiting)show(registration.waiting)
       }
@@ -73,10 +80,20 @@ export function handleReleases(changed,notify){
   }
   if(sw&&isSecureContext){
     sw.addEventListener('controllerchange',()=>{
-      if(applying){applying=false;location.reload()}
+      if(applying){applying=false;freshPage()}
       else if(compare(latest,version)>0)show()
     })
-    register(version).then(()=>check()).catch(()=>check())
+    ;(async()=>{
+      const reg=await sw.getRegistration()
+      if(!reg||(!reg.active&&!reg.installing&&!reg.waiting))await register(version)
+      else{
+        registration=reg
+        reg.addEventListener('updatefound',()=>watch(reg.installing))
+        if(reg.waiting)show(reg.waiting)
+        if(reg.active)show(reg.active)
+        watch(reg.installing)
+      }
+    })().catch(()=>{}).finally(()=>check())
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})
   addEventListener('focus',()=>check())
@@ -88,6 +105,7 @@ export function handleReleases(changed,notify){
     applying=true
     try{
       let pending=registration?.waiting||worker
+      if(pending&&await identify(pending)!==latest)pending=null
       if(!pending&&sw&&registration){
         notify('Preparing update…')
         if(!registration.installing&&navigator.onLine)await register(latest)
@@ -102,7 +120,7 @@ export function handleReleases(changed,notify){
         }
         pending=registration?.waiting||worker
       }
-      if(pending&&pending.state==='installed'){
+      if(pending&&pending.state==='installed'&&await identify(pending)===latest){
         notify('Applying update…')
         pending.postMessage({type:'activate'})
         setTimeout(()=>{if(applying){applying=false;navigator.onLine?freshPage():location.reload()}},5500)

@@ -156,7 +156,21 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   float shade=root(localCloud);
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
-    if(model){
+    if(model&&m->type==10){
+      // Rigid bike parts need full pitch, yaw, roll and spinning axles.
+      Vec p={a.x,a.y,a.z},n=normals[i];
+      a.x=p.x*model[0]+p.y*model[4]+p.z*model[8]+model[12];
+      a.y=p.x*model[1]+p.y*model[5]+p.z*model[9]+model[13];
+      a.z=p.x*model[2]+p.y*model[6]+p.z*model[10]+model[14];
+      n=(Vec){n.x*model[0]+n.y*model[4]+n.z*model[8],
+              n.x*model[1]+n.y*model[5]+n.z*model[9],
+              n.x*model[2]+n.y*model[6]+n.z*model[10]};
+      float sun=MAX(0,solar(n));
+      float chrome=a.v*eighth(SAT(n.y*.8f+.43f));
+      a.r=a.r*(.64f+.75f*sun)+chrome*.39f;
+      a.g=a.g*(.68f+.59f*sun)+chrome*.42f;
+      a.b=a.b*(.75f+.41f*sun)+chrome*.47f;
+    }else if(model){
       float x=a.x*model[0]+a.z*model[8]+model[12],z=a.x*model[2]+a.z*model[10]+model[14];
       a.y=a.y*model[5]+model[13];a.x=x;a.z=z;
       Vec n=normals[i];

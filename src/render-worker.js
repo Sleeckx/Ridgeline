@@ -29,7 +29,7 @@ self.onmessage=async({data})=>{
       Object.assign(viewport,{width,height})
       scene.resize(scale,tier)
     }
-    scene.draw(data.p,data.steady,data.home)
+    scene.draw(data.p,data.steady,data.home,data.bike)
     self.postMessage({type:'frame',snapshot:scene.snapshot})
   }catch(e){self.postMessage({type:'error',message:e.message})}
 }

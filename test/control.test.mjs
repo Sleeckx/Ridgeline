@@ -76,3 +76,12 @@ test('the finish beam freezes race stats and the bike rolls to rest on solid gro
     assert.deepEqual(result,[p.time,p.airtime,p.top,p.bestAir,...p.splits])
   }
 })
+test('the front tyre rolls at ground speed and yaw follows steering both ways',()=>{
+  const {p}=run(i=>({steer:i>=195?1:0}),227)
+  assert.ok(p.fork>.10)
+  assert.ok(Math.abs(p.spinRate*.355-p.v)<1e-8)
+  const angle=p.spin
+  for(let i=0;i<35;i++)step(p,STEP,{steer:-1})
+  assert.notEqual(p.spin,angle)
+  assert.ok(p.fork<-.08)
+})

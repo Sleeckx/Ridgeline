@@ -15,6 +15,7 @@ export function createReflections(renderer,scene,camera,atmosphere){
   const transform=uniform(new T.Matrix4()),gain=uniform(0)
   const glint=uniform(new T.Vector3(...WATER_TINT))
   const forward=new T.Vector3(),up=new T.Vector3()
+  const plane=new T.Plane(),clip=new T.Vector4(),q=new T.Vector4()
   let lastStation=-100,frame=0,lastPlane=-1e4
   const reflected=Fn(([p,ray,ripple])=>{
     const angle=atan(ray.x,ray.z.negate()).div(2*Math.PI).add(.5/w)
@@ -60,7 +61,19 @@ export function createReflections(renderer,scene,camera,atmosphere){
     up.set(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1
     mirror.up.copy(up)
     mirror.lookAt(forward.add(mirror.position))
+    mirror.coordinateSystem=renderer.coordinateSystem
     mirror.updateProjectionMatrix();mirror.updateMatrixWorld()
+    // WebGPU clip depth spans zero to W. Use the horizontal water surface as the
+    // near plane so the reflected eye cannot see the underside of the embankment.
+    plane.setComponents(0,1,0,-y+.022).applyMatrix4(mirror.matrixWorldInverse)
+    clip.set(plane.normal.x,plane.normal.y,plane.normal.z,plane.constant)
+    q.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(mirror.projectionMatrixInverse)
+    const denom=clip.dot(q)
+    if(denom<=.00001){gain.value=0;return false}
+    clip.multiplyScalar(1/denom)
+    const projection=mirror.projectionMatrix.elements
+    projection[2]=clip.x;projection[6]=clip.y;projection[10]=clip.z;projection[14]=clip.w
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
     transform.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
     const previous=renderer.getRenderTarget()
     try{renderer.setRenderTarget(target);renderer.render(scene,mirror)}

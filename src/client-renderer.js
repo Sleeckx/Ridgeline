@@ -17,8 +17,8 @@ export function threadedScene(worker,target,onFailure){
     worker.postMessage({...pending,size:resizePending})
     pending=null;resizePending=null
   }
-  function draw(p,steady,home){
-    pending={type:'draw',p,steady,home}
+  function draw(p,steady,home,bike){
+    pending={type:'draw',p,steady,home,bike}
     submit()
   }
   const scene={
@@ -41,6 +41,7 @@ export function threadedScene(worker,target,onFailure){
         light=data.light;started=true;resolve(scene)
       }else{
         renderer.completedFrames++
+        renderer.onframe?.(frame)
         busy=false;submit()
       }
     }

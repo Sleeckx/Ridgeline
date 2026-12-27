@@ -1,3 +1,4 @@
+import {steeringPose} from './steering.js'
 import {line,clamp,mix,LENGTH,GATES,NAMES} from './course.js'
 import {reset,step,STEP,beginCoast,coastStep} from './physics.js'
 import {openWorld} from './client-renderer.js'
@@ -68,6 +69,9 @@ function toggle(){
   if(data.sound)mixAudio.start()
   mixAudio.drive(mode,p,data.sound);updateButtons()
 }
+function placeBike([x,y,angle]){
+  $('bike').style.transform='translate3d('+(x*100)+'%,'+(y*100)+'%,0) rotate('+angle+'deg)'
+}
 function render(){
   const menu=mode==='home'||mode==='settings'
   world.draw(p,data.reduce,menu,pose,brightness)
@@ -96,6 +100,9 @@ function recoverRenderer(message){
 function mount(){
   if(!worldTask)worldTask=openWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality},recoverRenderer).then(w=>{
     world=w;quality=ratio()
+    if(w.renderer.completedFrames!=null)w.renderer.onframe=frame=>{
+      if(!['home','settings'].includes(mode))placeBike(frame.cockpit)
+    }
     if(mode==='home'||mode==='settings')menuView()
     else{w.resize(quality,data.quality);render()}
     $('bike').hidden=!w.renderer.software
@@ -209,7 +216,7 @@ function lookAround(now){
     pose=[offset,Math.sin(k.look)*1.69,0]
     if(world.renderer.software){
       $('bike').style.opacity=String(clamp((1.28-Math.abs(k.yaw))*2.8))
-      $('bike').style.transform='translate3d('+(pose[0]*100)+'%,'+(pose[1]*100)+'%,0)'
+      if(!world.renderer.onframe)placeBike(pose)
     }
     render()
   }
@@ -303,9 +310,8 @@ function paint(){
   const shade=Math.round((1-p.shade*.42)*24)/24
   brightness=shade
   if(world.renderer.software&&p.lastShade!==shade){$('bike').style.filter=shade===1?'none':'brightness('+shade+')';p.lastShade=shade}
-  const turn=-p.roll*12+p.steer*2.2
-  pose=[(-p.steer*.025-p.roll*.021)*calm,((p.pitch*7+Math.sin(elapsed*2)*.24)*calm+bob)*.01,turn*calm]
-  if(world.renderer.software)$('bike').style.transform='translate3d('+(pose[0]*100)+'%,'+(pose[1]*100)+'%,0) rotate('+pose[2]+'deg)'
+  pose=steeringPose(p,calm,bob+Math.sin(elapsed*2)*.24*calm)
+  if(world.renderer.software&&!world.renderer.onframe)placeBike(pose)
 }
 function loop(t){
   if(!['race','count','coast'].includes(mode))return

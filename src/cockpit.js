@@ -35,7 +35,7 @@ export function createCockpit(scene,camera,textureMap){
     const [x,y,turn]=home?[0,0,0]:bike
     panel.visible=Math.abs(x)<.87
     const angle=-turn*Math.PI/180
-    panel.position.set(x*w+.25*h*Math.sin(angle),screen*(-.5+bottom)+(.5-y)*h+.25*h*(1-Math.cos(angle)),-depth)
+    panel.position.set(x*w-.25*h*Math.sin(angle),screen*(-.5+bottom)+(.5-y)*h-.25*h*(1-Math.cos(angle)),-depth)
     panel.scale.set(w,h,1);panel.rotation.z=angle
     shade.value=brightness
   }

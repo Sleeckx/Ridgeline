@@ -1,1 +1,1 @@
-0.2.4 Roll past the finish to a mountain overlook with a draggable view, time splits and ride stats
+0.2.5 Steer the front fork and rotating knobby wheel, correct reflections in puddles and prefer the latest update

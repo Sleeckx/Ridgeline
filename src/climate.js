@@ -55,6 +55,7 @@ export function snapshotFactory(field){
     const h=(y+160)/1320,d=FOG_DENSITY*(1+.08*forest)
     const cloudTime=time*.007
     return {
+      forkAngle:p.fork,frontWheelAngle:p.spin,frontWheelSpeed:p.spinRate,
       time,station:p.s,quality,eye:[x,y,z],heading:p.heading,forest,
       offset:p.u,speed:p.v,airborne:!p.grounded,airTime:p.air,aboveGround:p.jump,offRidge:!!p.departure,
       zenithRGB:zenith,horizonRGB:horizon,sunVector:SUN,

@@ -1,3 +1,6 @@
+import {machineSurface} from './machine.js'
+import {frontAssembly} from './wheels.js'
+import {steeringPose} from './steering.js'
 import {surface} from './canvas.js'
 import * as T from 'three/webgpu'
 import {makeRaster} from './software.js'
@@ -266,6 +269,8 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   for(let s=-SLAB;s<=SLAB*3;s+=SLAB)create(s)
   scene.add(apron,range)
   const stands=createStands(scene,mats,renderer.software)
+  const machine=machineSurface(atmosphere,renderer.software)
+  const steering=frontAssembly(scene,machine,renderer.software)
   let distance=206,scale=1.5,lastScale=-1,quality=options.quality||'Auto'
   let width=1,height=1
   function resize(value=scale,tier=quality){
@@ -279,7 +284,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     distance=renderer.software?152:quality==='Speed'?166:214
   }
   const start=performance.now(),now=options.clock||(()=>(performance.now()-start)*.001)
-  function draw(p,steady=false,home=false,bike=[0,0,0],brightness=1){
+  function draw(p,steady=false,home=false,bike=steeringPose(p),brightness=1){
     const r=line(p.s),v=p.v,boost=clamp((v-9)/29),impulse=steady?0:1
     const bump=(sin(p.s*1.6)+.61*sin(p.s*2.7))*.014*boost*(1+2*p.rough)*impulse*(p.grounded?1:0)
     const eye=p.y+(home?1.66:1.52)+(.65*p.travel+bump)*impulse
@@ -299,7 +304,9 @@ export async function makeWorld(canvasElement,onStatus,options={}){
       g.visible=delta>-(p.coast?distance:15)-SLAB&&delta<distance+SLAB*.3
     }
     stands.update(groups,camera,quality)
+    steering.pose(camera,p,bike,home,false)
     frame=snapshot(p,camera.position,now(),quality)
+    frame.cockpit=home?[0,0,0]:bike
     frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles
     if(renderer.software)renderer.render(scene,camera,frame)
     else{

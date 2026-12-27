@@ -1,0 +1,76 @@
+import * as T from 'three/webgpu'
+import {Fn,attribute,uv,output,vec4} from 'three/tsl'
+
+// Physical dimensions are metres, +Y is up, -Z is the front of the bike.
+// A mesh spans one rigid part. Vertex UVs store roughness and metallic weight.
+const axis=new T.Vector3(0,1,0),temp=new T.Vector3(),v=new T.Vector3(),m=new T.Matrix4(),n=new T.Matrix3()
+const q=new T.Quaternion(),e=new T.Euler(),t=new T.Vector3()
+const cube=new T.BoxGeometry(1,1,1),sphere=new T.SphereGeometry(1,14,9)
+export const ORANGE=0xf95c0c,INK=0x1b1b20,RUBBER=0x211e1a,STEEL=0x9ca5ae,ALLOY=0x46484f,IVORY=0xe7e5df
+export class Fabrication{
+  constructor(){this.xyz=[];this.color=[];this.indices=[];this.st=[];this.normal=[]}
+  geometry(source,color,rough=.63,metal=.01){
+    const c=new T.Color(color)
+    const {position,normal}=source.attributes,index=source.index.array,base=this.xyz.length/3
+    n.getNormalMatrix(m)
+    for(let i=0;i<position.count;i++){
+      temp.fromBufferAttribute(position,i).applyMatrix4(m)
+      this.xyz.push(temp.x,temp.y,temp.z)
+      temp.fromBufferAttribute(normal,i).applyMatrix3(n).normalize()
+      this.normal.push(temp.x,temp.y,temp.z)
+      this.color.push(c.r,c.g,c.b);this.st.push(rough,metal)
+    }
+    for(let j=0;j<index.length;j++)this.indices.push(base+index[j])
+    return this
+  }
+  shaped(g,at,scale,rotation,color,rough,metal){
+    t.set(...at);q.setFromEuler(e.set(...rotation));v.set(...scale)
+    m.compose(t,q,v)
+    return this.geometry(g,color,rough,metal)
+  }
+  box(at,scale,color,rotation=[0,0,0],rough,metal){return this.shaped(cube,at,scale,rotation,color,rough,metal)}
+  oval(at,axes,color,rotation=[0,0,0],rough,metal){return this.shaped(sphere,at,axes,rotation,color,rough,metal)}
+  rod(start,end,radius,color,top=radius,rough=.48,metal=.14,sides=8){
+    const a=new T.Vector3(...start),b=new T.Vector3(...end)
+    t.lerpVectors(a,b,.5)
+    v.subVectors(b,a)
+    const length=v.length()
+    q.setFromUnitVectors(axis,v.normalize())
+    m.compose(t,q,v.set(1,length,1))
+    return this.geometry(new T.CylinderGeometry(top,radius,1,sides),color,rough,metal)
+  }
+  ring(at,major,tube,color,rough,metal,sides=36,profile=7,rotation=[0,Math.PI/2,0]){
+    return this.shaped(new T.TorusGeometry(major,tube,profile,sides),at,[1,1,1],rotation,color,rough,metal)
+  }
+  build(){
+    const g=new T.BufferGeometry()
+    for(const [key,data,width] of [['position',this.xyz,3],['normal',this.normal,3],['color',this.color,3],['uv',this.st,2]]){
+      g.setAttribute(key,new T.Float32BufferAttribute(data,width))
+    }
+    g.setIndex(this.indices);g.computeBoundingSphere()
+    return g
+  }
+}
+export function machineSurface(a,portable){
+  if(portable)return {name:'machine',userData:{}}
+  const mat=new T.MeshPhysicalNodeMaterial()
+  mat.name='machine'
+  const color=attribute('color','vec3')
+  mat.colorNode=color;mat.roughnessNode=uv().x;mat.metalnessNode=uv().y
+  mat.emissiveNode=color.mul(.15)
+  mat.outputNode=Fn(()=>vec4(output.rgb.mul(a.cloudLight(a.eye)),1))()
+  return mat
+}
+export function part(group,geometry,mat){
+  const mesh=new T.InstancedMesh(geometry,mat,1)
+  mesh.frustumCulled=false;mesh.visible=false
+  mesh.setColorAt(0,new T.Color(1,1,1))
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  group.add(mesh)
+  return mesh
+}
+export function posePart(mesh,matrix){
+  mesh.visible=true
+  mesh.setMatrixAt(0,matrix)
+  mesh.instanceMatrix.needsUpdate=true
+}

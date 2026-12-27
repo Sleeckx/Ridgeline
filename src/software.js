@@ -46,7 +46,7 @@ export async function makeRaster(canvas,wasm){
   function upload(mesh){
     const g=mesh.geometry,mat=mesh.material
     const name=mat.name,road=name==='road',massif=name==='massif',slope=name==='slope'
-    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9}[name]||0
+    const type={road:2,grass:3,massif:4,slope:5,bough:6,flag:7,rock:8,bark:9,machine:10}[name]||0
     let id=ids.get(mat)
     if(id===undefined){
       id=ids.size
