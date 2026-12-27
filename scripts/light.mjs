@@ -1,14 +1,14 @@
 import {solarMask} from './cast.mjs'
 import {createCanvas} from '@napi-rs/canvas'
 import {writeFileSync as write} from 'node:fs'
-import {setDress,SLAB} from '../src/scenery.js'
+import {setDress,SLAB,TILES_X,TILES_Y} from '../src/scenery.js'
 import {random,clamp,verge} from '../src/course.js'
 import {SUN_AZIMUTH as sun,SUN_ELEVATION} from '../src/alps.js'
 // Inverse unwrap of the road chart, 8 texels/m on the trail. Pack all three
 // channels in one fetch. R direct visibility, G contact AO, B damp soil mask.
-const ppm=8,w=192,h=656,H=32*640+16
+const ppm=8,w=192,h=656,H=TILES_X*TILES_Y*640+16
 const mask=createCanvas(72*ppm,H),ctx=mask.getContext('2d')
-const atlas=createCanvas(w*8,h*4),out=atlas.getContext('2d')
+const atlas=createCanvas(w*TILES_X,h*TILES_Y),out=atlas.getContext('2d')
 const rand=random(995),slope=Math.tan(SUN_ELEVATION)
 function soft(color,core){
   const disk=createCanvas(96,96),dx=disk.getContext('2d')
@@ -36,7 +36,7 @@ function project(r){
   return 1/clamp(slope+Math.sin(a)*r.bank-Math.cos(a)*r.gr,.203,.85)
 }
 const shadows=solarMask(mask.width,H,ppm,project)
-for(let slot=0;slot<32;slot++){
+for(let slot=0;slot<TILES_X*TILES_Y;slot++){
   const start=(slot-1)*SLAB,{trees,stones,plants,signs}=setDress(start)
   shadows.cast(trees,stones)
   for(const {r,u,h} of trees)contact(u,r.s,.53+h*.077,.51+h*.07)
@@ -49,7 +49,10 @@ for(let slot=0;slot<32;slot++){
     ctx.save();ctx.translate(u,r.s)
     ctx.transform(1,0,-Math.sin(arc)*k,Math.cos(arc)*k,0,0)
     ctx.globalAlpha=.95;ctx.fillStyle='#0ff'
-    if(type==='flag'){
+    if(type==='timber'){
+      ctx.fillRect(-.092,-h,.184,h)
+      if(u<8)for(const y of [.28,.65])ctx.fillRect(0,-y-.055,1.72,.11)
+    }else if(type==='flag'){
       ctx.fillRect(-.054,-h,.108,h)
       ctx.globalAlpha=.81;ctx.fillRect(0,-h,.82*side,h*.77)
     }else if(type==='gate'){
@@ -64,8 +67,8 @@ for(let slot=0;slot<32;slot++){
 shadows.composite(ctx)
 // 132 central samples resolve stake shadows. Each 30-sample shoulder reaches
 // the last tree trunk, including the downhill half of a switchback.
-for(let id=0;id<32;id++){
-  const x=id%8*w,y=Math.floor(id/8)*h
+for(let id=0;id<TILES_X*TILES_Y;id++){
+  const x=id%TILES_X*w,y=Math.floor(id/TILES_X)*h
   for(const [a,b,c,d] of [[0,222,0,30],[222,132,30,132],[354,222,162,30]])
     out.drawImage(mask,a,id*640,b,h,x+c,y,d,h)
 }

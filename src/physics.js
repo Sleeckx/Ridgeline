@@ -80,7 +80,7 @@ export function step(p,dt,input){
   p.hopHeld=!!input.jump
   if(p.guard>0)input={steer:0,brake:0}
   const r=line(p.s),v=p.v,off=abs(p.u)/r.w,edge=smooth(.84,1.34,off)
-  const preview=line(p.s+v*.54+3),next=line(p.s+v*1.2+5)
+  const preview=line(min(LENGTH,p.s+v*.54+3)),next=line(min(LENGTH,p.s+v*1.2+5))
   const k=r.k*.58+preview.k*.42, corner=clamp(k*39,-1,1)
   const assist=input.assist??.55
   p.steer=damp(p.steer,clamp(input.steer??0,-1,1),p.grounded?14.4:5,dt)
@@ -165,4 +165,56 @@ export function step(p,dt,input){
   p.apex=inside
   if(p.s>=GATES[p.section+1]&&p.s<LENGTH){p.splits.push(p.time);p.section=sector(p.s)}
   return p.s>=LENGTH
+}
+
+// Timing ends at the gate. The same 120 Hz clock keeps the suspension, tyres,
+// downshifts and cockpit moving on the untimed approach to the overlook.
+export function beginCoast(p){
+  if(p.coast)return
+  const speed=p.v
+  const finishAir=p.air>.18?p.air:0
+  p.airtime+=finishAir;p.bestAir=max(p.bestAir,finishAir)
+  p.coast={speed,duration:min(234/max(1,speed),clamp(6.25*speed/38,2.1,6.25)),age:0,progress:0,startU:p.u,
+    yaw:0,look:0,targetYaw:0,targetLook:0}
+}
+export function coastStep(p,dt){
+  const c=p.coast
+  if(!c||c.progress===1)return true
+  const was=p.v
+  c.age+=dt
+  c.progress=clamp(c.age/c.duration)
+  p.v=c.speed*.5*(1+cos(Math.PI*c.progress))
+  p.s+=(p.v+was)*.5*dt
+  const r=line(p.s)
+  p.u=c.startU*(1-smooth(0,.82,c.progress))
+  p.velocity=damp(p.velocity,0,9,dt)
+  const terrain=height(r,p.u)
+  const slow=(was-p.v)/dt
+  p.land=max(0,p.land-dt*4)
+  if(!p.grounded){
+    p.vy-=9.81*dt;p.y+=p.vy*dt
+    if(p.y<=terrain){
+      p.land=clamp((r.gr*p.v-p.vy)/9)
+      p.sv-=p.land*2.7;p.grounded=true
+    }
+  }
+  if(p.grounded){p.y=terrain;p.vy=r.gr*p.v}
+  p.jump=max(0,p.y-terrain)
+  p.air=0
+  const bump=p.grounded?clamp(p.v*.08)*sin(p.s*3.2)*.013-slow*.0065:-.08
+  p.sv+=((bump-p.travel)*175-18*p.sv)*dt
+  p.travel+=p.sv*dt
+  p.steer=damp(p.steer,0,7,dt)
+  p.rough=damp(p.rough,0,5,dt)
+  p.turn=clamp(r.k*39,-1,1)
+  p.roll=damp(p.roll,atan(r.k*p.v*p.v/16)*.69,5,dt)
+  p.pitch=damp(p.pitch,atan(r.gr)-.006*slow,7,dt)
+  p.heading=damp(p.heading,mix(r.a,line(p.s+4+p.v*.2).a,.44),12.5,dt)
+  p.throttle=damp(p.throttle,0,7,dt)
+  p.brake=damp(p.brake,clamp(slow*.084),12,dt)
+  p.shift=max(0,p.shift-dt)
+  if(!p.shift&&p.v*ratios[p.gear]<4350&&p.gear>1){p.gear--;p.shift=.11}
+  p.rpm=damp(p.rpm,max(1830,ratios[p.gear]*p.v),12,dt)
+  p.kick=max(0,p.kick-dt*3)
+  return c.progress===1
 }

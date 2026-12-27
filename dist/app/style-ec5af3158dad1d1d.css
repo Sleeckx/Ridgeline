@@ -106,3 +106,25 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 #checkVersion{padding:9px 0;min-height:44px;font-size:16px;font-weight:800;color:#ff904c;text-decoration:underline;text-underline-offset:4px}
 #modal:has(#checkVersion) .stack{margin-top:1.75cqh}
 #modal:has(#checkVersion) .row{padding-block:1.38cqh}
+
+#game[data-mode=coast] :is(#pauseBtn,.rail,#brake,#hint,#fps,#pin,#flight){display:none}
+#game[data-mode=coast] .course{top:calc(var(--top) + clamp(32px,8cqw,52px));justify-content:flex-start;gap:12px}
+#game[data-mode=coast] #section{background:var(--hot);color:var(--ink);font-weight:800;text-shadow:none;padding:.2em .66em;transform:skewX(-10deg);text-transform:uppercase}
+#results{pointer-events:none}
+#results button{pointer-events:auto}
+#summary{position:absolute;bottom:0;left:0;right:0;padding:12cqh var(--pad) var(--btm);background:linear-gradient(transparent,#070f19be 29%,#080d15f2 79%)}
+#summary .run,#finishActions,#metrics,#splits{display:flex;align-items:center;justify-content:space-between}
+#summary .run{margin:.46cqh 0 1.65cqh}
+#rideTime{font-size:min(14cqw,8.35cqh);font-variant-numeric:tabular-nums;margin:0}
+#viewSplits,#showStats{min-height:44px;background:#0d141db8;border:1px solid #fff5;border-radius:26px;padding:0 1em;font-size:clamp(14px,3.8cqw,19px);font-weight:800}
+#metrics,#splits{border-top:1px solid #ffffff4d;align-items:flex-start;padding:1.55cqh 0;gap:6px}
+#summary small{display:block;color:#fffd;text-transform:uppercase;font-size:clamp(11px,3.05cqw,16px);letter-spacing:.04em}
+#summary b{font:var(--display);display:block;font-size:clamp(21px,6.42cqw,33px);white-space:nowrap;margin-top:5px}
+#summary #splits small{text-transform:none;letter-spacing:0;font-size:clamp(11px,3.28cqw,18px)}
+#summary #splits b{font-size:clamp(17px,5.08cqw,25px)}
+#finishActions{margin-top:1cqh;gap:3cqw}
+#finishActions button{height:clamp(47px,7cqh,78px);font-size:min(5.5cqw,3.45cqh)}
+#finishActions #exit{width:63%;font-size:min(5cqw,3.05cqh)}
+#hideStats{position:absolute;top:var(--top);right:var(--pad)}
+#showStats{position:absolute;bottom:var(--btm);left:50%;transform:translateX(-50%)}
+#game[data-mode=finish] #effects{opacity:.52}

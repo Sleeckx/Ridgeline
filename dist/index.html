@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="release" content="0.2.3">
+<meta name="release" content="0.2.4">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a1119">
@@ -11,7 +11,7 @@
 <link rel="icon" type="image/png" href="./assets/icon192.png">
 <link rel="preload" href="./assets/cockpit.webp" as="image" fetchpriority="high">
 <link rel="preload" href="./assets/charge.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./app/style-3e29d3de88a5062c.css">
+<link rel="stylesheet" href="./app/style-ec5af3158dad1d1d.css">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
@@ -54,7 +54,7 @@
  </section>
  <div id="touch" aria-label="Drag to steer, swipe up to jump and pull down to brake"></div>
  <section id="hud" class="screen" hidden>
-   <div class="timer"><svg><use href="#clock"/></svg><span id="time">00:00.00</span></div>
+   <div class="timer"><svg><use id="timerMark" href="#clock"/></svg><span id="time">00:00.00</span></div>
    <div class="rail"><i></i><b id="progress"></b><span id="pin"></span></div>
    <div class="course"><span id="section">Skyline Ridge</span><span id="left">2.4 km</span></div>
    <button id="pauseBtn" class="round" aria-label="Pause"><svg><use href="#pause"/></svg></button>
@@ -65,6 +65,17 @@
    <div id="recover" hidden>Back on track</div>
    <div id="hint"></div>
    <div id="count"></div>
+ </section>
+ <section id="results" class="screen" hidden aria-label="Ride results">
+   <button id="hideStats" class="round" aria-label="Hide results"><svg><use href="#close"/></svg></button>
+   <div id="summary">
+     <div class="overline"><strong id="personal">FINISH</strong><span>EAGLE PASS</span></div>
+     <div class="run"><h2 id="rideTime"></h2><button id="viewSplits">Splits</button></div>
+     <div id="metrics"></div>
+     <div id="splits" hidden></div>
+     <div id="finishActions"><button id="again" class="primary"><svg><use href="#flag"/></svg>Ride again</button><button id="exit" class="secondary">Main menu</button></div>
+   </div>
+   <button id="showStats" hidden>Show results</button>
  </section>
  <div id="load" class="screen" hidden><div class="spinner"></div><strong>Preparing Eagle Pass</strong></div>
  <div class="screen overlay" id="modal" hidden>
@@ -80,6 +91,6 @@
  <output id="fps" hidden></output>
  <div id="message" role="status" hidden></div>
 </main>
-<script type="module" src="./app/game-2b3d5d009f3774ad.js"></script>
+<script type="module" src="./app/game-dc1e708ac3a7aa7f.js"></script>
 </body>
 </html>

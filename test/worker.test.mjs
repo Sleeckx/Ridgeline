@@ -6,7 +6,7 @@ test('a late renderer draws the latest ride pose, carries resizes and counts com
   const target={clientWidth:348,clientHeight:808}
   const worker={postMessage:data=>submissions.push(structuredClone(data))}
   const result=threadedScene(worker,target,assert.fail)
-  worker.onmessage({data:{type:'ready',snapshot:{station:0},light:new Uint8Array(384*656*4).fill(255)}})
+  worker.onmessage({data:{type:'ready',snapshot:{station:0},light:new Uint8Array(528*492*4).fill(255)}})
   const scene=await result
   assert.equal(scene.groundLight(20,1),1)
   scene.draw({s:10},false,false)

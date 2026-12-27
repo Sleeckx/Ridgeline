@@ -1,4 +1,5 @@
 export const LENGTH=2400
+export const LOOKOUT_END=LENGTH+160
 export const GATES=[0,800,1590,LENGTH]
 export const NAMES=['Skyline Ridge','The Switchbacks','Pine Hollow']
 export const clamp=(n,lo=0,hi=1)=>Math.min(hi,Math.max(lo,n))
@@ -16,7 +17,7 @@ const keys=[
  [965,-.81],[1035,.89],[1080,.7],[1148,-.52],[1215,.16],[1263,.78],[1340,-.8],
  [1406,-.18],[1455,-.51],[1530,.31],[1610,-.08],[1673,.73],[1741,-.35],[1793,.04],
  [1845,-.54],[1909,.52],[1964,.03],[2017,-.64],[2078,.14],[2144,.71],[2199,-.15],
- [2242,-.63],[2315,.04],[2340,0],[2600,0]]
+ [2242,-.63],[2315,.04],[2340,0],[2406,0],[2460,-.175],[2520,.028],[2650,.028]]
 export const jumps=[[216,1.15,9],[474,1.5,10],[674,2.4,11],[1068,1.55,9],[1427,2.3,10],[1572,1.15,9],[1780,1.15,9],[1933,1.6,10],[2121,1.25,9],[2280,1.8,11],[2348,1.28,10]]
 function heading(s){
   const k=keys.findIndex(x=>x[0]>s)
@@ -32,18 +33,26 @@ export function shape(s){
   return h
 }
 const base=shape(0),descent=(320+shape(LENGTH)-base)/LENGTH
-export const elevation=s=>shape(s)-base-s*descent
+// Beyond the timing beam the access road curves out onto a high, flat bench.
+// Preserve the complete race profile, including the derivative at the line.
+export function elevation(s){
+  const t=s-LENGTH
+  const road=shape(s)-base-s*descent
+  if(t<=0)return road
+  const ledge=-320-6.49*(1-exp(-t/28))+.21*sin(t*.097)
+  return mix(road,ledge,smooth(.5,46,t))-smooth(138,170,t)*47
+}
 export const forest=s=>smooth(1435,1640,s)*(1-.83*smooth(2310,2370,s))
 export const sector=s=>s<GATES[1]?0:s<GATES[2]?1:2
 const STEP=.5,OFFSET=35
 const rows=[]
 {
   let x=0,z=OFFSET
-  for(let s=-OFFSET;s<=LENGTH+130;s+=STEP){
+  for(let s=-OFFSET;s<=LOOKOUT_END+15;s+=STEP){
     const a=heading(s),c=cos(a),n=sin(a),h=elevation(s)
     const k=(heading(s+3)-heading(s-3))/6
     const gr=(elevation(s+.25)-elevation(s-.25))*2
-    const w=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*forest(s)+Math.abs(k)*12
+    const w=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*forest(s)+Math.abs(k)*12+smooth(64,106,s-LENGTH)*3.1
     if(s>-OFFSET){
       let step=STEP*Math.sqrt(1-clamp(gr*gr,0,.7)),b=(a+rows.at(-1).a)*.5
       x+=step*sin(b);z-=step*cos(b)
@@ -67,7 +76,7 @@ export function verge(r,u){
   if(d<=0)return roadHeight(r,u)
   const right=u>0,s=r.s
   const edge=roadHeight(r,Math.sign(u)*r.w)
-  const slope=mix(right?.71+.37*cos(s*.034):-.79+.34*sin(s*.037),.17+.18*cos(s*.06+u*.34),r.f)
+  const slope=mix(mix(right?.71+.37*cos(s*.034):-.79+.34*sin(s*.037),.17+.18*cos(s*.06+u*.34),r.f),-.25-.46*smooth(0,22,d),smooth(38,106,s-LENGTH))
   const rough=.44*sin(u*1.24+s*.36)+.24*sin(s*.73-u*.8)+.22*cos(s*.15+u*3)+.09*sin(2.17*s-u*.83)
   return edge + d*slope*smooth(0,4,d) + rough*smooth(.25,4,d) + (right?.5:.23)*smooth(0,1.15,d)
 }

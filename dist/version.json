@@ -1,1 +1,1 @@
-{"version":"0.2.3","notes":"Separate software rendering from controls, skip hidden terrain and count displayed frames"}
+{"version":"0.2.4","notes":"Roll past the finish to a mountain overlook with a draggable view, time splits and ride stats"}

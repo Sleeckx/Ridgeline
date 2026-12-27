@@ -1,5 +1,5 @@
 import {line,clamp,mix,LENGTH,GATES,NAMES} from './course.js'
-import {reset,step,STEP} from './physics.js'
+import {reset,step,STEP,beginCoast,coastStep} from './physics.js'
 import {openWorld} from './client-renderer.js'
 import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
@@ -14,6 +14,7 @@ const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,frameId=0
 let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
+let lookTouch,personal,lookTime=0,lookFrame=0
 let touch=null,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0,lastCompleted=0
 const keys=new Set()
 function notify(message){
@@ -37,11 +38,14 @@ $('update').onclick=()=>release.apply()
 function change(value){
   mode=value;$('game').dataset.mode=mode
   cancelAnimationFrame(idleFrame)
-  const live=mode==='count'||mode==='race'
+  const live=mode==='count'||mode==='race'||mode==='coast'
+  $('results').hidden=mode!=='finish'
+  $('timerMark').setAttribute('href',mode==='coast'?'#flag':'#clock')
+  if(mode!=='finish')lookTouch=null
   $('home').hidden=!['home','settings','loading','error'].includes(mode)
   $('hud').hidden=!live
   $('load').hidden=mode!=='loading'
-  $('modal').hidden=!['pause','finish','settings','error','configure','install','installing'].includes(mode)
+  $('modal').hidden=!['pause','settings','error','configure','install','installing'].includes(mode)
   $('fps').hidden=!(live&&data.fps)
   if(!live){cancelAnimationFrame(frameId);releaseTouch();keys.clear();hopQueued=false}
   updateButtons()
@@ -76,7 +80,7 @@ function idle(now){
 function menuView(){
   if(!world)return
   brightness=1;pose=[0,0,0]
-  $('bike').style.filter='none';$('bike').style.transform='none'
+  $('bike').style.opacity='';$('bike').style.filter='none';$('bike').style.transform='none'
   world.resize(world.renderer.software?1:Math.min(1.86,ratio()),data.quality)
   render()
   cancelAnimationFrame(idleFrame)
@@ -148,15 +152,68 @@ function resume(){
   change('count');count=1.1;revive()
 }
 function finish(){
-  const personal=!data.best||p.time<data.best
+  personal=!data.best||p.time<data.best
   if(personal){data.best=p.time;data.splits=[...p.splits,p.time];save()}
-  change('finish')
-  let rows=''
+  beginCoast(p)
+  releaseTouch();keys.clear();hopQueued=false
+  change('coast')
   const splits=[0,...p.splits,p.time]
-  for(let i=0;i<3;i++)rows+='<div class="line">'+NAMES[i]+'<b>'+time(splits[i+1]-splits[i])+'</b></div>'
-  dialog('Finish','Track 01',personal?'Personal best':'Eagle Pass','<div class="record">'+time(p.time)+'</div>'+rows+
-    '<div class="line">Top speed<b>'+Math.round(p.top*3.6)+' km/h</b></div><div class="line">Airtime<b>'+p.airtime.toFixed(1)+' s</b></div>',
-    [['Ride again',start],['Main menu',home]],home)
+  $('personal').textContent=personal?'PERSONAL BEST':'FINISH'
+  $('rideTime').textContent=time(p.time)
+  const cell=(title,value)=>'<div><small>'+title+'</small><b>'+value+'</b></div>'
+  $('splits').innerHTML=NAMES.map((name,i)=>cell(name,time(splits[i+1]-splits[i]))).join('')
+  $('metrics').innerHTML=cell('Top speed',Math.round(p.top*3.6)+' km/h')+
+    cell('Airtime',p.airtime.toFixed(1)+' s')+cell('Best jump',p.bestAir.toFixed(1)+' s')
+  $('splits').hidden=true
+  $('viewSplits').setAttribute('aria-expanded','false')
+  $('viewSplits').textContent='Splits'
+  setStats(true)
+  revive()
+}
+function setStats(show){
+  $('summary').hidden=$('hideStats').hidden=!show
+  $('showStats').hidden=show
+}
+$('hideStats').onclick=()=>setStats(false)
+$('showStats').onclick=()=>setStats(true)
+$('viewSplits').onclick=()=>{
+  const visible=$('splits').hidden
+  $('splits').hidden=!visible
+  $('viewSplits').setAttribute('aria-expanded',String(visible))
+  $('viewSplits').textContent=visible?'Less':'Splits'
+}
+$('again').onclick=start
+$('exit').onclick=home
+function stopAtLookout(){
+  change('finish')
+  lookTime=lookFrame=performance.now()
+  world.resize(world.renderer.software?1:Math.min(1.86,ratio()),data.quality)
+  render()
+  notify('Drag to look around')
+  idleFrame=requestAnimationFrame(lookAround)
+}
+function lookAround(now){
+  if(mode!=='finish'||document.hidden)return
+  const k=p.coast,dt=clamp((now-lookTime)*.001,0,.2)
+  lookTime=now
+  const dx=k.targetYaw-k.yaw,dy=k.targetLook-k.look
+  const moved=Math.abs(dx)+Math.abs(dy)>.0005
+  const follow=1-Math.exp(-dt*20)
+  k.yaw+=dx*follow;k.look+=dy*follow
+  if(moved||lookTouch||(!data.reduce&&now-lookFrame>(world.renderer.software?480:67))){
+    const exploring=!!lookTouch||moved
+    const scale=world.renderer.software?(exploring?.60:1):Math.min(1.86,ratio())
+    if(k.scale!==scale){k.scale=scale;world.resize(scale,data.quality)}
+    lookFrame=now
+    const offset=-clamp(k.yaw,-1.3,1.3)*.84
+    pose=[offset,Math.sin(k.look)*1.69,0]
+    if(world.renderer.software){
+      $('bike').style.opacity=String(clamp((1.28-Math.abs(k.yaw))*2.8))
+      $('bike').style.transform='translate3d('+(pose[0]*100)+'%,'+(pose[1]*100)+'%,0)'
+    }
+    render()
+  }
+  idleFrame=requestAnimationFrame(lookAround)
 }
 function revive(){
   last=performance.now();acc=0;frames=0;perfTime=0;lastCompleted=world.renderer.completedFrames||0
@@ -165,6 +222,7 @@ function revive(){
 async function start(){
   if(mode==='loading')return
   if(data.sound)mixAudio.start()
+  $('bike').style.opacity=''
   p=reset();elapsed=0;hintEnd=0;change('loading')
   const w=await mount()
   if(!w){
@@ -185,6 +243,13 @@ function releaseTouch(){
 }
 const padEl=$('touch')
 padEl.addEventListener('pointerdown',e=>{
+  if(mode==='finish'){
+    if(lookTouch)return
+    padEl.setPointerCapture(e.pointerId)
+    lookTouch={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:p.coast.targetYaw,pitch:p.coast.targetLook}
+    $('message').hidden=true
+    return
+  }
   if(!['race','count'].includes(mode))return
   if(touch){if(mode==='race'&&e.pointerType==='touch')hopQueued=true;return}
   padEl.setPointerCapture(e.pointerId)
@@ -195,6 +260,12 @@ padEl.addEventListener('pointerdown',e=>{
   stick.firstChild.style.transform='none'
 })
 padEl.addEventListener('pointermove',e=>{
+  if(mode==='finish'&&e.pointerId===lookTouch?.id){
+    const c=p.coast
+    c.targetYaw=clamp(lookTouch.yaw+(lookTouch.x-e.clientX)*2/padEl.clientWidth,-2.62,2.52)
+    c.targetLook=clamp(lookTouch.pitch+(e.clientY-lookTouch.y)*1.9/padEl.clientHeight,-.48,.61)
+    return
+  }
   if(touch?.id!==e.pointerId)return
   const dx=e.clientX-touch.x,dy=e.clientY-touch.y
   const axis=clamp(dx/touch.range,-1,1)
@@ -207,7 +278,7 @@ padEl.addEventListener('pointermove',e=>{
   if(Math.abs(dx)>touch.range)touch.x=e.clientX-steer*touch.range
   $('stick').firstChild.style.transform='translate('+steer*43+'px,'+(brake*27-clamp(-dy/touch.jumpRange)*32)+'px)'
 })
-for(const type of ['pointerup','lostpointercapture','pointercancel'])padEl.addEventListener(type,e=>{if(touch?.id===e.pointerId)releaseTouch()})
+for(const type of ['pointerup','lostpointercapture','pointercancel'])padEl.addEventListener(type,e=>{if(touch?.id===e.pointerId)releaseTouch();if(lookTouch?.id===e.pointerId)lookTouch=null})
 function paint(){
   $('count').textContent=mode==='count'?Math.ceil(count):p.time<.57?'GO!':''
   $('time').textContent=time(p.time)
@@ -216,7 +287,8 @@ function paint(){
   $('progress').style.transform='scaleX('+p.s/LENGTH+')'
   $('pin').style.left=p.s/LENGTH*100+'%'
   $('left').textContent=LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m'
-  $('section').textContent=NAMES[p.section]
+  $('section').textContent=mode==='coast'?(personal?'Personal best':'Finish'):NAMES[p.section]
+  if(mode==='coast')$('left').textContent='Eagle Pass'
   $('brake').style.opacity=String(p.brake)
   const flight=p.air>.19&&!p.grounded&&!p.resetTime
   $('flight').hidden=!flight
@@ -236,13 +308,19 @@ function paint(){
   if(world.renderer.software)$('bike').style.transform='translate3d('+(pose[0]*100)+'%,'+(pose[1]*100)+'%,0) rotate('+pose[2]+'deg)'
 }
 function loop(t){
-  if(mode!=='race'&&mode!=='count')return
+  if(!['race','count','coast'].includes(mode))return
   const realDt=Math.max(0,(t-last)/1000)
   let dt=clamp(realDt,0,.48)
   last=t;elapsed+=dt
   if(mode==='count'){
     count-=dt
     if(count<=0)change('race')
+  }else if(mode==='coast'){
+    acc+=dt
+    while(acc>=STEP){
+      acc-=STEP
+      if(coastStep(p,STEP)){paint();stopAtLookout();return}
+    }
   }else{
     const old=p.section
     acc+=dt
@@ -279,6 +357,7 @@ addEventListener('keydown',e=>{
   if(e.repeat)return
   if(e.key==='Escape'){
     if(mode==='race'||mode==='count')pause()
+    else if(mode==='finish')setStats($('summary').hidden)
     else if(!$('modal').hidden)$('dismiss').click()
     return
   }
@@ -295,6 +374,8 @@ document.addEventListener('visibilitychange',()=>{
     if(mode==='race'||mode==='count')pause()
     mixAudio.suspend()
   }else{
+    if(mode==='finish'){cancelAnimationFrame(idleFrame);idleFrame=requestAnimationFrame(lookAround)}
+    if(mode==='coast')revive()
     if(mode==='home'){cancelAnimationFrame(idleFrame);idleFrame=requestAnimationFrame(idle)}
     if(data.sound&&mixAudio.ctx){mixAudio.start();mixAudio.drive(mode,p,data.sound)}
   }

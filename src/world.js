@@ -11,9 +11,9 @@ import {outerRange,skirt} from './massif.js'
 import {SUN,unpackMassif} from './alps.js'
 import {snapshotFactory} from './climate.js'
 import {drainage} from './water.js'
-import {random,clamp,smooth,mix,line,verge,pos,LENGTH,GATES} from './course.js'
+import {random,clamp,smooth,mix,line,verge,pos,LENGTH,GATES,LOOKOUT_END} from './course.js'
 const {cos,sin,abs,min,max,PI,sqrt,floor}=Math
-import {SLAB,shadeUV,setDress,lightAt} from './scenery.js'
+import {SLAB,shadeUV,setDress,lightAt,LIGHT_W,LIGHT_H} from './scenery.js'
 
 class Batch{
   constructor(){this.xyz=[];this.st=[];this.light=[];this.idx=[];this.bend=[];this.drain=[];this.chart=[]}
@@ -101,7 +101,8 @@ function buildTerrain(o,s,reduced){
       }
       const [x,y]=shadeUV(s,r.s,u)
       const i=b.point(pos(r,u,v),t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
-      b.drain.push(u/r.w,r.s,flow[0],flow[1])
+      const turf=smooth(123,135,r.s-LENGTH+.051*u*u)
+      b.drain.push((u/r.w)*(1-.83*turf)+1.23*turf,r.s,flow[0],flow[1])
       b.chart.push(r.c,r.n,curve)
       if(j&&k)b.idx.push(i-cols-1,i-cols,i,i-cols-1,i,i-1)
     }
@@ -131,7 +132,26 @@ function pole(b,r,u,radius,start,end,light){
     b.quad(next,base,[base[0],y+end,base[2]],[next[0],y+end,next[2]],light)
   }
 }
+function railing(batch,items){
+  const posts=items.signs.filter(sign=>sign.type==='timber')
+  for(let i=0;i<posts.length;i++){
+    const {r,u,h}=posts[i]
+    const wood=[.74,.64,.52]
+    pole(batch,r,u,.088,-.39,h,wood)
+    if(i===0)continue
+    const prev=posts[i-1]
+    for(const level of [.28,.65]){
+      const left=pos(prev.r,prev.u),right=pos(r,u)
+      const endpoint=([x,y,z],a)=>[x,y+level+.064*sin(a),z+.056*cos(a)]
+      for(let j=0;j<6;j++){
+        const a=j*PI/3,b=(j+1)*PI/3
+        batch.quad(endpoint(left,a),endpoint(left,b),endpoint(right,b),endpoint(right,a),wood,[j/6,0,(j+1)/6,2.4])
+      }
+    }
+  }
+}
 function decor(o,items){
+  railing(o.bark,items)
   for(const {r,u,type,side,h} of items.signs){
     if(type==='flag'){
       const [x,y,z]=pos(r,u),dx=.82*side*r.c,dz=.82*side*r.n
@@ -220,10 +240,10 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const field=unpackMassif(binary)
   const backend=renderer.software?'WebAssembly':renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
   onStatus(backend)
-  const lightCanvas=surface(384,656)
+  const lightCanvas=surface(LIGHT_W,LIGHT_H)
   const lightContext=lightCanvas.getContext('2d')
-  lightContext.drawImage(tex.shadows.image,0,0,384,656)
-  const lightMap=lightContext.getImageData(0,0,384,656).data
+  lightContext.drawImage(tex.shadows.image,0,0,LIGHT_W,LIGHT_H)
+  const lightMap=lightContext.getImageData(0,0,LIGHT_W,LIGHT_H).data
   const groundLight=(s,u)=>lightAt(lightMap,s,u)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(88,.48,.12,23000)
   camera.rotation.order='YXZ'
@@ -268,10 +288,15 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     else camera.position.set(r.x+u*r.c,eye,r.z+u*r.n)
     camera.rotation.set(home?-.036:-.111+p.pitch*.46+.23*Math.atan(line(p.s+5+v*.28).gr)-min(.21,p.jump*.065)+bump*.21,-p.heading,-p.roll*(steady?.1:.34),'YXZ')
     camera.fov=home?83:86+6*boost+clamp(p.jump*.55,0,4)*impulse;camera.updateProjectionMatrix()
-    if(next<LENGTH&&next-p.s<distance+SLAB)createNext()
+    if(p.coast){
+      const blend=smooth(.15,1,p.coast.progress)
+      camera.rotation.y-=p.coast.yaw
+      camera.rotation.x=mix(camera.rotation.x,.065,blend)+p.coast.look
+    }
+    if(next<LOOKOUT_END&&next-p.s<distance+SLAB)createNext()
     for(let g of groups){
       const delta=g.userData.station-p.s
-      g.visible=delta>-SLAB-15&&delta<distance+SLAB*.3
+      g.visible=delta>-(p.coast?distance:15)-SLAB&&delta<distance+SLAB*.3
     }
     stands.update(groups,camera,quality)
     frame=snapshot(p,camera.position,now(),quality)
@@ -288,7 +313,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   let next=SLAB*4
   function createNext(){create(next);next+=SLAB;renderer.prepare?.(groups.at(-1))}
   function buildNext(){
-    if(next>LENGTH)return
+    if(next>=LOOKOUT_END)return
     createNext();schedule()
   }
   function schedule(){if(options.sync){buildNext();return}if('requestIdleCallback' in globalThis)requestIdleCallback(buildNext,{timeout:245});else setTimeout(buildNext,120)}

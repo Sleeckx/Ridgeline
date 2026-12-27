@@ -1,6 +1,8 @@
 import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES} from './course.js'
 const {abs,PI,cos,sin}=Math
 export const SLAB=80
+export const TILES_X=11,TILES_Y=3
+export const LIGHT_W=48*TILES_X,LIGHT_H=164*TILES_Y
 // Stable placement also feeds the offline soft shadow bake.
 export function setDress(start){
   const rand=random(98115+start),sample=(a,b)=>a+(b-a)*rand()
@@ -13,6 +15,7 @@ export function setDress(start){
     const f=r.f
     const view=side===-1?(.19+.15*exposed)*(.6+.58*sin(r.s*.041+1.82)): .32+.17*cos(r.s*.054)
     if(rand()>mix(view,.95,f))continue
+    if(r.s>LENGTH+84&&(r.s>LENGTH+119||depth>.42||side<0))continue
     let h=sample(4.2,12.5)+f*sample(4.5,10)
     if(r.s<38&&side===-1&&depth<.5)h*=.66
     const species=rand()<.63?(rand()<.58?0:1):(rand()<.74?2:3)
@@ -47,7 +50,7 @@ export function setDress(start){
   // has an eroded foot, one offset cap, and talus below the exposed joint.
   for(let i=0;i<9;i++){
     const s=start+rand()*SLAB,r=line(s)
-    if(r.f<.65&&sin(s*.031+.38)>.012){
+    if(s<LENGTH+74&&r.f<.65&&sin(s*.031+.38)>.012){
       const w=2.3+rand()*3.6,height=sample(2.1,6.26)
       const yaw=r.a+sample(-.37,.37),depth=w*sample(.86,1.48)
       for(let j=0;j<3;j++){
@@ -67,7 +70,16 @@ export function setDress(start){
     block(r,u,a,a*sample(.36,.72),a*sample(.71,1.53))
   }
   for(let d=start;d<start+SLAB;d++){
-    if(d<0||d>LENGTH)continue
+    if(d>LENGTH){
+      const r=line(d)
+      if([36,89].includes(d-LENGTH)){
+        for(const side of [-1,1])signs.push({type:'flag',r,u:side*(r.w+.51),h:d===LENGTH+125?3.23:2.84,side})
+      }else if(d%13===0&&d<LENGTH+121){
+        for(let side of [-1,1])signs.push({type:'post',r,u:side*(r.w+.25),side})
+      }
+      continue
+    }
+    if(d<0)continue
     const r=line(d)
     if(d===13||d===86||d===155||d%141===58||d%141===70||d%141===82){
       if(d<85&&d!==13)continue
@@ -82,17 +94,37 @@ export function setDress(start){
     }
     if(GATES.includes(d)&&d>0)signs.push({type:'gate',r,u:0})
   }
+  if(start===LENGTH+SLAB){
+    // Natural-sided turnout, with mortised log rail and grass growing through
+    // the edge of the gravel. Leave the centre of the view open to the massif.
+    for(let i=-5;i<=5;i++){
+      const u=i*1.72,r=line(LENGTH+129-.032*u*u)
+      signs.push({type:'timber',r,u,h:.78+(i%2?.014:.052)})
+    }
+    for(const side of [-1,1]){
+      signs.push({type:'flag',r:line(LENGTH+128),u:side*5.31,h:3.64,side})
+      for(const [s,u,h,k] of [[134,8.29,11,0],[138,9.43,8,2],[145,6.86,7,1],[142,11.73,15,0]]){
+        trees.push({r:line(LENGTH+s+2*side),u:side*u,h:h*sample(.86,1.14),w:.35*h,species:k,yaw:sample(0,6.1),light:sample(.68,1.18)})
+      }
+    }
+    for(let i=0;i<215;i++){
+      const u=sample(-10,10),r=line(LENGTH+sample(128,137)-.055*u*u)
+      const h=sample(.08,.51)
+      plants.push({r,u,w:h*2.35,h,type:rand()<.84?0:3,light:sample(.71,1.51),yaw:sample(-1.3,1.3)})
+      if(i%3===0){const w=.12+rand()**3*.62;block(r,u,w,w*sample(.32,.68),w*sample(.67,1.14))}
+    }
+  }
   return {trees,stones,plants,signs}
 }
 // Each 80 m strip occupies a 192x656 tile, with eight texels of end padding.
 export function shadeUV(slab,station,offset){
-  const id=1+slab/SLAB,tx=id%8,ty=Math.floor(id/8)
+  const id=1+slab/SLAB,tx=id%TILES_X,ty=Math.floor(id/TILES_X)
   const d=abs(offset)
   const u=(96+Math.sign(offset)*(d<=8.25?d*8:66+Math.min(29.5,(d-8.25)*30/27.75)))/192
-  return [(tx+u)/8,1-(ty+(1+station-slab)/82)/4]
+  return [(tx+u)/TILES_X,1-(ty+(1+station-slab)/82)/TILES_Y]
 }
 export function lightAt(lightMap,s,u){
   const [x,y]=shadeUV(Math.floor(s/SLAB)*SLAB,s,u)
-  const col=Math.floor(x*384),row=Math.floor((1-y)*656)
-  return lightMap[(col+384*row)*4]/255
+  const col=Math.floor(x*LIGHT_W),row=Math.floor((1-y)*LIGHT_H)
+  return lightMap[(col+LIGHT_W*row)*4]/255
 }

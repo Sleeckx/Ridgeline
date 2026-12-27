@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {line,pos,verge,mix,smooth,clamp} from './course.js'
+import {line,pos,verge,mix,smooth,clamp,LOOKOUT_END} from './course.js'
 import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 const {abs,sin,cos,max,min}=Math
 
@@ -29,8 +29,8 @@ export function skirt(material,portable=false){
   const levels=portable?[0,11,16,23,30,46,74,119,215,356,568]:[0,5,11,15,19,23,29,37,48,64,87,120,164,217,310,434,568]
   const cols=levels.length*2-1,rows=[]
   for(let s=-680;s<-35;s+=40)rows.push(s)
-  for(let s=-35;s<=2530;s+=portable?8:4)rows.push(s)
-  for(let s=2530;s<=3180;s+=35)rows.push(s)
+  for(let s=-35;s<=LOOKOUT_END+15;s+=portable?8:4)rows.push(s)
+  for(let s=LOOKOUT_END+17;s<=3180;s+=35)rows.push(s)
   const g=new T.BufferGeometry(),count=cols*rows.length
   const p=new Float32Array(count*3),uv=new Float32Array(count*2),colors=new Float32Array(count*3)
   const index=[]

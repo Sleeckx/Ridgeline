@@ -54,3 +54,25 @@ test('a short correction keeps the rider on the trail, pulling down slows the bi
   assert.ok(p.v<base.v-6)
   assert.ok(p.recoveries===0&&Math.abs(p.u)<line(p.s).w)
 })
+import {beginCoast,coastStep} from '../src/physics.js'
+import {LOOKOUT_END} from '../src/course.js'
+
+test('the finish beam freezes race stats and the bike rolls to rest on solid ground',()=>{
+  for(const speed of [0,5,12,25,37.33,42]){
+    const {p}=run(()=>({}))
+    p.v=speed
+    beginCoast(p)
+    const result=[p.time,p.airtime,p.top,p.bestAir,...p.splits]
+    let frames=0,last=p.v
+    while(!coastStep(p,STEP)){
+      assert.ok(p.v<=last&&p.v>=0)
+      assert.ok(++frames<900)
+      last=p.v
+    }
+    assert.equal(p.v,0)
+    assert.ok(p.s>=LENGTH&&p.s<LOOKOUT_END-20)
+    assert.ok(Math.abs((p.s-LENGTH)-speed*p.coast.duration*.5)<.004)
+    assert.equal(p.y,roadHeight(line(p.s),p.u))
+    assert.deepEqual(result,[p.time,p.airtime,p.top,p.bestAir,...p.splits])
+  }
+})

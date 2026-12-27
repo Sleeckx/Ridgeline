@@ -28,7 +28,7 @@ export class Mix{
   drive(mode,p,enabled){
     if(!this.ctx)return
     this.last=[mode,p,enabled]
-    const ctx=this.ctx,t=ctx.currentTime,ride=mode==='race',on=ride||mode==='count'
+    const ctx=this.ctx,t=ctx.currentTime,ride=mode==='race'||mode==='coast',on=ride||mode==='count'
     const vol=enabled&&!document.hidden?.92:0
     if(this.volume!==vol){this.out.gain.setTargetAtTime(vol,t,.038);this.volume=vol}
     const set=(name,volume,rate=1)=>{

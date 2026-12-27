@@ -1,1 +1,1 @@
-0.2.3 Separate software rendering from controls, skip hidden terrain and count displayed frames
+0.2.4 Roll past the finish to a mountain overlook with a draggable view, time splits and ride stats
