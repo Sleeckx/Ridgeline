@@ -1,1 +1,1 @@
-{"version":"0.5.6","notes":"Warm up the first turn and skip hidden geometry on the software renderer"}
+{"version":"0.5.7","notes":"Keep the helmet overlay out of chase view during camera switches"}

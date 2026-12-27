@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="release" content="0.5.6">
-<link rel="modulepreload" href="./app/game-UVSLUOEG.js">
+<meta name="release" content="0.5.7">
+<link rel="modulepreload" href="./app/game-ULS3BYFM.js">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a1119">
@@ -71,6 +71,9 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 #cameraBtn svg{width:53%;height:53%}
 #cameraBtn[data-view=chase]{background:#150e09a8;border-color:#ff8c43;color:#ff893d}
 #game[data-mode=coast] #cameraBtn{right:var(--pad)}
+/* Hide the helmet overlay as soon as chase is requested. An older worker
+   frame can still arrive while the first chase image is being drawn. */
+#game[data-view=chase] #bike{display:none}
 #game[data-view=chase] #hint{top:max(26cqh,calc(var(--top) + 145px))}
 #game[data-view=chase] #count{top:29%}
 #game[data-view=chase] #flight:not([hidden])~#hint{display:none}
@@ -236,6 +239,6 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
  <output id="fps" hidden></output>
  <div id="message" role="status" hidden></div>
 </main>
-<script type="module" src="./app/bootstrap-24PAHP7R.js" data-game="./app/game-UVSLUOEG.js" data-worker="./app/render-worker-46FCAICM.js"></script>
+<script type="module" src="./app/bootstrap-24PAHP7R.js" data-game="./app/game-ULS3BYFM.js" data-worker="./app/render-worker-46FCAICM.js"></script>
 </body>
 </html>
