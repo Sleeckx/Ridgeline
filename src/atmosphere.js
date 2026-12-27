@@ -1,0 +1,180 @@
+import * as T from 'three/webgpu'
+import {Fn,Loop,uniform,vec2,vec3,vec4,float,screenUV,texture,exp,normalize,atan,asin,cos,sin,clamp,smoothstep,pow,max,min,mix,select,dot,positionLocal,abs,sqrt,length,saturate} from 'three/tsl'
+import {SUN} from './alps.js'
+import {RAYLEIGH,OZONE,MIE,MIE_EXT,EARTH,ATMOSPHERE,SOLAR,LUT_SIZES,FOG_SCALE_HEIGHT,FOG_COLOR,FOG_DENSITY} from './climate.js'
+import {CLOUDS,WEATHER_RES} from './weather.js'
+
+const pi=Math.PI
+const betaR=vec3(...RAYLEIGH),betaO=vec3(...OZONE)
+const airColumn=Fn(([h])=>{
+  const height=max(0,h)
+  return vec3(exp(height.div(-8)),exp(height.div(-1.2)),saturate(float(1).sub(abs(h.sub(25)).div(15))))
+})
+const extinction=Fn(([density])=>betaR.mul(density.x).add(density.y.mul(MIE_EXT)).add(betaO.mul(density.z)))
+const heightAt=Fn(([h,mu,d])=>{
+  const r=h.add(EARTH)
+  return sqrt(r.mul(r).add(d.mul(d.add(r.mul(mu).mul(2))))).sub(EARTH)
+})
+const topDistance=Fn(([h,mu])=>{
+  const r=h.add(EARTH),b=r.mul(mu)
+  return sqrt(max(0,b.mul(b).add((EARTH+ATMOSPHERE)**2).sub(r.mul(r)))).sub(b)
+})
+// Quadratic altitude parameterization resolves the dense first kilometre of air.
+const opticalUV=Fn(([h,mu])=>vec2(mu.mul(.5).add(.5),sqrt(saturate(h.div(ATMOSPHERE)))))
+const atmosphereUV=Fn(([ray])=>vec2(atan(ray.x,ray.z.negate()).div(pi*2).add(.5),float(.5).sub(asin(clamp(ray.y,-1,1)).div(pi))))
+function fragmentPass(size,name,shade){
+  const target=new T.RenderTarget(...size,{type:T.HalfFloatType,depthBuffer:false,generateMipmaps:false})
+  target.texture.name=name
+  const mat=new T.MeshStandardNodeMaterial({depthWrite:false,depthTest:false,fog:false})
+  mat.name=name
+  mat.fragmentNode=Fn(()=>vec4(shade(),1))()
+  const quad=new T.QuadMesh(mat)
+  return {target,render(renderer){
+    const previous=renderer.getRenderTarget()
+    try{renderer.setRenderTarget(target);quad.render(renderer)}
+    finally{renderer.setRenderTarget(previous)}
+  }}
+}
+function buildLUTs(renderer,sun,altitude){
+  // Pass 1. Optical depth to space, integrating ozone absorption and extinction.
+  const trans=fragmentPass(LUT_SIZES.transmittance,'Air transmittance',Fn(()=>{
+    const mu=screenUV.x.mul(2).sub(1),h=screenUV.y.mul(screenUV.y).mul(ATMOSPHERE)
+    const L=topDistance(h,mu).toVar(),tau=vec3(0).toVar()
+    Loop(28,({i})=>{
+      const t=float(i).add(.5).div(28)
+      const alt=heightAt(h,mu,L.mul(t).mul(t))
+      tau.addAssign(extinction(airColumn(alt)).mul(L).mul(2/28).mul(t))
+    })
+    const ground=mu.lessThan(sqrt(max(0,float(1).sub(pow(float(EARTH).div(h.add(EARTH)),2)))).negate())
+    return select(ground,vec3(0),exp(tau.negate()))
+  }))
+  trans.render(renderer)
+  const air=Fn(([h,mu])=>texture(trans.target.texture,opticalUV(h,mu)).level(0).rgb)
+  // Pass 2. Integrate the sphere in equal-solid-angle strata. Sum later bounces
+  // as a converging geometric series, including Lambertian ground return.
+  const multi=fragmentPass(LUT_SIZES.multiScatter,'Atmospheric multiple scattering',Fn(()=>{
+    const muS=screenUV.x.mul(2).sub(1),h=screenUV.y.mul(screenUV.y).mul(ATMOSPHERE)
+    const scattered=vec3(0).toVar(),escaped=vec3(0).toVar()
+    Loop(12,({i})=>{
+      const mu=float(i).add(.5).div(6).sub(1).toVar()
+      const transmittance=air(h,mu)
+      const probeHeight=clamp(h.add(mu.mul(5)),0,ATMOSPHERE)
+      const direct=air(probeHeight,muS)
+      const albedo=select(mu.lessThan(0),vec3(.18,.17,.15).mul(max(0,muS)),vec3(0))
+      scattered.addAssign(transmittance.oneMinus().mul(direct).mul(albedo.add(.38)))
+      escaped.addAssign(transmittance)
+    })
+    const fraction=clamp(escaped.div(12).oneMinus().mul(.68),0,.87)
+    return scattered.div(12*4*pi).div(fraction.oneMinus())
+  }))
+  multi.render(renderer)
+  // Pass 3. Integrate sky radiance for the live eye altitude and light.
+  const view=fragmentPass(LUT_SIZES.skyView,'Eagle Pass sky radiance',Fn(()=>{
+    const az=screenUV.x.sub(.5).mul(2*pi),el=float(.5).sub(screenUV.y).mul(pi)
+    const dir=vec3(sin(az).mul(cos(el)),sin(el),cos(az).negate().mul(cos(el)))
+    const mu=max(.0,dir.y).toVar(),muS=clamp(dot(dir,sun),-1,1).toVar()
+    const L=topDistance(altitude,mu).toVar()
+    const rayleigh=muS.mul(muS).add(1).mul(.0596831)
+    const g=.813,mie=float((1-g*g)*.0795775).div(pow(float(1+g*g).sub(muS.mul(2*g)),1.5))
+    const color=vec3(0).toVar(),Tsun=vec3(1).toVar()
+    Loop(20,({i})=>{
+      const t=float(i).add(.5).div(20),d=L.mul(t).mul(t)
+      const alt=heightAt(altitude,mu,d).toVar()
+      const towardsSun=altitude.add(EARTH).mul(sun.y).add(d.mul(muS)).div(alt.add(EARTH))
+      const op=airColumn(alt).toVar(),k=extinction(op).toVar()
+      const dT=exp(k.mul(L).mul(t).mul(-2/20))
+      const single=betaR.mul(op.x).mul(rayleigh).add(op.y.mul(MIE).mul(mie)).mul(air(alt,towardsSun))
+      const multiple=texture(multi.target.texture,opticalUV(alt,towardsSun)).level(0).rgb.mul(betaR.mul(op.x).add(op.y.mul(MIE)))
+      color.addAssign(Tsun.mul(single.add(multiple)).mul(SOLAR).mul(dT.oneMinus()).div(max(k,vec3(.0000001))))
+      Tsun.mulAssign(dT)
+    })
+    const sky=color.mul(vec3(.81,.94,1.08)).add(vec3(.008,.014,.025))
+    return mix(vec3(.055,.058,.061),sky,smoothstep(-.16,.014,dir.y))
+  }))
+  view.target.texture.wrapS=T.RepeatWrapping
+  view.render(renderer)
+  return {trans,multi,view}
+}
+export function createAtmosphere(renderer,scene,noise){
+  const sun=uniform(new T.Vector3(...SUN)),eye=uniform(new T.Vector3(0,1.52,0)),time=uniform(0)
+  const altitude=uniform(1.92152),fog=uniform(new T.Vector3(...FOG_COLOR)),density=uniform(FOG_DENSITY),localHaze=uniform(.00072)
+  const wind=uniform(new T.Vector2(.68,.24)),cloudOffset=uniform(new T.Vector2())
+  const tables=buildLUTs(renderer,sun,altitude)
+  const weather=new T.DataTexture(noise,WEATHER_RES,WEATHER_RES,T.RGBAFormat)
+  weather.wrapS=weather.wrapT=T.RepeatWrapping
+  weather.magFilter=weather.minFilter=T.LinearFilter
+  weather.needsUpdate=true
+  // Intersect two independent wind-sheared cloud decks in world space. The
+  // same sampling and advection project onto the inner and outer terrain.
+  const cloudDeck=(n,threshold,spread)=>Fn(([origin,ray])=>{
+    const deck=CLOUDS[n]
+    const uv=origin.xz.add(ray.xz.mul(float(deck[0]).sub(origin.y).div(max(ray.y,.026)))).mul(deck[1])
+      .add(cloudOffset.mul(n===0?1:.64)).add(n===0?0:.45)
+    const a=texture(weather,uv).level(0)
+    const b=texture(weather,uv.mul(vec2(3.21,4.87)).sub(cloudOffset.mul(.43))).level(0)
+    const value=a.r.mul(.84).add(a.g.mul(.12)).add(b.g.mul(.155)).sub(b.r.mul(.1))
+    return smoothstep(threshold,threshold+spread,value)
+  })
+  const low=cloudDeck(0,.485,.174),high=cloudDeck(1,.51,.189)
+  const cloudLight=Fn(([pos])=>float(1).sub(low(pos,sun).mul(.27)).sub(high(pos,sun).mul(.117)))
+  const skyRadiance=Fn(([ray])=>texture(tables.view.target.texture,atmosphereUV(ray)).level(0).rgb)
+  const sky=Fn(([ray])=>{
+    const mu=clamp(dot(ray,sun),0,1)
+    const a=skyRadiance(ray)
+    const stratus=low(eye,ray).toVar(),cirrus=high(eye,ray).toVar()
+    const exposed=float(1).sub(low(eye,normalize(ray.add(sun.mul(.038)))))
+    const depth=saturate(stratus.add(cirrus.mul(.47))).mul(smoothstep(.03,.16,ray.y))
+    const silver=pow(mu,18).mul(1.5).add(pow(mu,126).mul(3)).mul(exposed.mul(.87).add(.15))
+    const pearl=mix(vec3(.46,.52,.62),vec3(1.15,.999,.83),exposed.mul(.68).add(stratus.mul(.29)))
+    const glow=pow(mu,28).mul(.58).add(pow(mu,380).mul(1.58)).add(pow(mu,1800).mul(1.8))
+    const disk=smoothstep(.99993,.999983,mu).mul(41)
+    const light=vec3(1,.71,.378)
+    return mix(a,pearl.add(light.mul(silver)),depth.mul(.87)).add(light.mul(glow.add(disk)).mul(float(1).sub(depth.mul(.83))))
+  })
+  // One shared optical-distance function for every world material. The local
+  // term saturates past the tree line. Fog becomes thinner high on the peaks.
+  const aerial=Fn(([rgb,pos])=>{
+    const delta=pos.sub(eye),d=length(delta)
+    const air=exp(clamp(pos.y.add(eye.y).mul(-.5/FOG_SCALE_HEIGHT),-2,1.8))
+    const optical=d.mul(air).mul(density).add(min(d,180).mul(localHaze))
+    const transmission=exp(optical.negate())
+    const forward=pow(saturate(dot(normalize(delta),sun)),15)
+    const inscatter=fog.add(vec3(.187,.114,.044).mul(forward))
+    return mix(inscatter,rgb,transmission)
+  })
+  const domeMat=new T.MeshStandardNodeMaterial({side:T.BackSide,depthWrite:false,fog:false})
+  domeMat.fragmentNode=Fn(()=>vec4(sky(normalize(positionLocal)),1))()
+  const surface=new T.SphereGeometry(1,40,24)
+  const dome=new T.Mesh(surface,domeMat)
+  dome.scale.setScalar(18500);dome.renderOrder=980;dome.frustumCulled=false
+  scene.add(dome)
+  const skyScene=new T.Scene(),capture=new T.Mesh(surface,domeMat)
+  capture.scale.setScalar(12);skyScene.add(capture)
+  const pmrem=new T.PMREMGenerator(renderer)
+  let env=null,previousSkyY=0,lastEnv=-Infinity
+  function captureSky(time){
+    env=pmrem.fromScene(skyScene,0,.1,45,{size:256,renderTarget:env})
+    scene.environment=env.texture
+    lastEnv=time
+  }
+  captureSky(0)
+  scene.environmentIntensity=.58
+  const key=new T.DirectionalLight(0xffdbac,5.25)
+  key.position.copy(sun.value).multiplyScalar(7000)
+  const ambient=new T.HemisphereLight(0xadcfff,0x80644e,.66)
+  scene.add(key,ambient)
+  function update(snap,rest){
+    time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
+    wind.value.fromArray(snap.wind);cloudOffset.value.fromArray(snap.cloudOffset)
+    density.value=snap.valleyFogDensity;localHaze.value=snap.localHaze
+    if(Math.abs(eye.value.y-previousSkyY)>24){
+      altitude.value=snap.skyAltitudeKm
+      tables.view.render(renderer)
+      previousSkyY=eye.value.y
+    }
+    // Prefilter off the racing hot path. The live dome and direct wet reflections
+    // animate every frame. Reuse the same cubemap and its mip storage.
+    if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
+  }
+  return {sun,eye,time,wind,aerial,sky,skyRadiance,cloudLight,weather,dome,update,tables,environment:env}
+}

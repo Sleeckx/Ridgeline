@@ -1,5 +1,5 @@
-// A small CPU rasterizer for Chrome configurations without graphics acceleration.
-// The embedded application still uses the shared Three.js camera and scenery.
+// The software path consumes the same plain frame, world meshes, compressed
+// height normals and contact atlas. It has no WebGL or WebGPU dependency.
 export async function makeRaster(canvas,wasm){
   const module=await WebAssembly.instantiate(wasm||await (await fetch('./raster.wasm')).arrayBuffer())
   const engine=module.instance.exports,mem=engine.memory
@@ -21,73 +21,96 @@ export async function makeRaster(canvas,wasm){
   function register(t,id,type,alpha){
     const img=t?.image
     if(!img){engine.tex(id,0,1,1,0,0,0,type);return}
-    const res=Math.min(1,(type===1?2270:type===2?1254:1300)/Math.max(img.width,img.height))
+    const res=id===15?1:Math.min(1,(id===14?768:id===13?512:1024)/Math.max(img.width,img.height))
     let w=Math.round(img.width*res),h=Math.round(img.height*res)
     let level=0
     while(w>2&&h>2&&level<12){
       scratch.width=w;scratch.height=h
-      temp.setTransform(1,0,0,-1,0,h)
-      temp.imageSmoothingEnabled=true
-      temp.imageSmoothingQuality='medium'
+      if(t.flipY!==false)temp.setTransform(1,0,0,-1,0,h)
+      temp.imageSmoothingEnabled=true;temp.imageSmoothingQuality='medium'
       temp.drawImage(img,0,0,w,h)
       const pixels=temp.getImageData(0,0,w,h).data
-      const ptr=buffer(pixels.length)
-      new Uint8Array(mem.buffer,ptr,pixels.length).set(pixels)
+      const ptr=buffer(id===15?w*h*2:pixels.length)
+      if(id===15){
+        const arr=new Uint16Array(mem.buffer,ptr,w*h)
+        for(let i=0;i<w*h;i++)arr[i]=pixels[i*4]|((pixels[i*4+1]>>4)<<8)|((pixels[i*4+2]>>4)<<12)
+      }else new Uint8Array(mem.buffer,ptr,pixels.length).set(pixels)
       engine.tex(id,level++,w,h,ptr,t.wrapT===1000?1:0,alpha?1:0,type)
-      if(id===15)break
+      if(id===15||type===4)break
       w>>=1;h>>=1
     }
     scratch.width=scratch.height=1
   }
   function upload(mesh){
     const g=mesh.geometry,mat=mesh.material
-    const name=mat.name,road=name==='road',sky=name==='sky'
+    const name=mat.name,road=name==='road',massif=name==='massif',slope=name==='slope'
+    const type={road:2,grass:3,massif:4,slope:5,pine:6,spruce:6,flag:7,rock:8}[name]||0
     let id=ids.get(mat)
     if(id===undefined){
       id=ids.size
-      if(id>=15)throw new Error('Exceeded portable material slots')
+      if(id>=13)throw new Error('Exceeded portable material slots')
       ids.set(mat,id)
-      register(mat.map,id,sky?1:road?2:name==='grass'?3:0,mat.alphaTest)
-      if(road)register(mat.userData.shadow,15,0,false)
+      register(mat.map,id,type,mat.alphaTest)
+      if(road){
+        register(mat.userData.shadow,15,0,false);register(mat.userData.ground,14,0,false)
+        register(mat.userData.rock,13,0,false)
+      }
     }
     const a=g.attributes,n=a.position.count
-    if(n>24576)throw new Error('Portable mesh batch too large')
-    const p=a.position.array,uv=a.uv.array,l=a.color.array
-    const v=buffer(n*32),index=buffer(g.index.count*4)
-    const interleaved=new Float32Array(mem.buffer,v,n*8)
+    if(n>28672)throw new Error('Portable mesh batch too large')
+    const p=a.position.array,uv=a.uv.array,l=a.color.array,norm=a.normal.array
+    const flow=a.drain?.array,bend=a.bend?.array
+    const v=buffer(n*40),index=buffer(g.index.count*4)
+    const interleaved=new Float32Array(mem.buffer,v,n*10)
     for(let i=0;i<n;i++){
-      const b=i*8,j=i*3
+      const b=i*10,j=i*3
       interleaved[b]=p[j];interleaved[b+1]=p[j+1];interleaved[b+2]=p[j+2]
       interleaved[b+3]=uv[i*2];interleaved[b+4]=uv[i*2+1]
-      interleaved[b+5]=Math.sqrt(l[j]);interleaved[b+6]=Math.sqrt(l[j+1]);interleaved[b+7]=road?l[j+2]:Math.sqrt(l[j+2])
+      interleaved[b+5]=Math.sqrt(Math.max(0,l[j]))
+      interleaved[b+6]=road||slope||massif?l[j+1]:Math.sqrt(l[j+1])
+      interleaved[b+7]=road||slope||massif?l[j+2]:Math.sqrt(l[j+2])
+      if(road){
+        const x=flow[i*4]
+        interleaved[b+8]=x
+        interleaved[b+9]=flow[i*4+(x<0?2:3)]
+      }else{
+        interleaved[b+8]=bend?.[i]||0
+        interleaved[b+9]=norm[j+1]
+      }
     }
     new Uint32Array(mem.buffer,index,g.index.count).set(g.index.array)
-    const entry={v,n,index,count:g.index.count,id,sky}
+    const entry={v,n,index,count:g.index.count,id}
     parts.set(mesh,entry)
     return entry
   }
-  const project=new Float32Array(16)
   function drawObject(obj){
     const {v,n,index,count,id}=parts.get(obj)||upload(obj)
     engine.batch(v,n,index,count,id)
   }
-  function render(scene,camera){
+  function weather(noise){
+    const ptr=buffer(noise.byteLength)
+    new Uint8Array(mem.buffer,ptr,noise.byteLength).set(noise)
+    engine.clouds(ptr)
+  }
+  function render(scene,camera,snapshot){
     camera.updateMatrixWorld()
     const focal=H*.5*camera.projectionMatrix.elements[5]
-    engine.begin(W,H,rgba,z,focal,scene.fog.density)
-    project.set(camera.matrixWorldInverse.elements)
-    new Float32Array(mem.buffer,engine.camera(),16).set(project)
-    let sky
-    for(const g of scene.children){
-      if(!g.visible)continue
-      if(g.isMesh){sky=g;continue}
-      for(const obj of g.children)drawObject(obj)
-    }
-    if(sky){
-      project[12]=project[13]=project[14]=0
-      new Float32Array(mem.buffer,engine.camera(),16).set(project)
-      drawObject(sky)
-    }
+    new Float32Array(mem.buffer,engine.camera(),16).set(camera.matrixWorldInverse.elements)
+    const frame=new Float32Array(mem.buffer,engine.environment(),416)
+    frame.set(snapshot.zenithRGB,0);frame.set(snapshot.horizonRGB,3)
+    frame.set(snapshot.sunVector,6);frame.set(snapshot.valleyFogColor,9)
+    frame[12]=snapshot.valleyFogDensity;frame[13]=snapshot.averageTrailWetness
+    frame.set(snapshot.puddleGlintTint,14);frame.set(snapshot.eye,17)
+    frame[20]=snapshot.time;frame[21]=snapshot.localHaze;frame[22]=snapshot.fogScaleHeight
+    frame.set(snapshot.cloudOffset,23);frame.set(snapshot.wind,25)
+    frame.set(snapshot.silhouetteRidgeHeights,32)
+    frame.set(snapshot.ridgeSlopes,224)
+    engine.begin(W,H,rgba,z,focal)
+    // Keep nearer objects ahead of the massif. The procedural sky is evaluated
+    // only for pixels still uncovered after depth-tested 3D geometry.
+    for(const g of scene.children)if(g.visible&&g.isGroup)for(const obj of g.children)drawObject(obj)
+    for(const obj of scene.children)if(obj.visible&&obj.isMesh)drawObject(obj)
+    engine.sky()
     if(!image)image=new ImageData(new Uint8ClampedArray(mem.buffer,rgba,W*H*4),W,H)
     ctx.putImageData(image,0,0)
   }
@@ -96,5 +119,5 @@ export async function makeRaster(canvas,wasm){
     W=canvas.width=Math.floor(w*r);H=canvas.height=Math.floor(h*r)
     image=null
   }
-  return {render,setSize,prepare(group){for(const m of group.children)if(!parts.has(m))upload(m)},get memory(){return head},software:true}
+  return {render,setSize,weather,prepare(group){for(const m of group.children)if(!parts.has(m))upload(m)},get memory(){return head},software:true}
 }

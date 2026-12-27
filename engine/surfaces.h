@@ -1,0 +1,76 @@
+static inline Vec contact(float u,float v){
+  Mip level=materials[15].level[0];
+  u=SAT(u)*(level.w-1);v=SAT(v)*(level.h-1);
+  int x=(int)MIN(u,level.w-2),y=(int)MIN(v,level.h-2);
+  u16 *p=((u16 *)level.data)+y*level.w+x;
+  float t=u-x;
+  float sun=LERP(LERP((float)(p[0]&255),(float)(p[1]&255),t),
+    LERP((float)(p[level.w]&255),(float)(p[level.w+1]&255),t),v-y)*.00392157f;
+  u16 value=p[(int)(t+.5f)+level.w*(int)(v-y+.5f)];
+  return (Vec){sun,((value>>8)&15)/15.f,(value>>12)/15.f};
+}
+static inline Vec sampleLevel(int id,float u,float v,int lod){
+  Material *m=&materials[id];
+  return rgb(sample(m->level[(int)MIN(lod,m->count-1)],u,v,1));
+}
+static inline Vec massifColor(Mip level,float u,float v,Vec ray,float z){
+  u32 atlas=sample(level,u,v,0);
+  float nx=(atlas&255)/127.5f-1,nz=((atlas>>8)&255)/127.5f-1;
+  float slope=root(MAX(.0001f,1-nx*nx-nz*nz));
+  float bowl=((atlas>>16)&255)/255.f-.5f,visibility=SAT(((atlas>>24)/255.f-.24f)/.76f);
+  float aspect=solar((Vec){nx,slope,nz}),light=MAX(0,aspect)*visibility;
+  float x=env[17]+ray.x*z,y=env[18]+ray.y*z,w=env[19]+ray.z*z;
+  float tex=sampleLevel(13,(ABS(nx)>.68f?w:x)/305.f,(slope>.68f?w:y)/305.f,3).x/255.f;
+  float altitude=y+bowl*740-aspect*186+(tex*tex-.21f)*516;
+  float snow=ramp(730,1370,altitude)*ramp(.28f,.65f,slope+bowl*.53f);
+  float shale=ramp(.54f,.89f,slope),bare=ramp(-380,626,altitude-slope*273);
+  float grade=(.75f+tex*.72f);
+  Vec grit=blend((Vec){26,38,53},blend((Vec){23,40,44},(Vec){52,64,76},bare),shale);
+  Vec glacier={127+17*slope,161+18*slope,206+10*slope};
+  Vec c=blend(grit,glacier,snow);
+  float cloud=cloudTransmission(x,y,w);
+  float direct=light*(.6f+tex*.67f)*cloud;
+  return (Vec){c.x*grade+direct*(185+snow*70),c.y*grade+direct*(119+snow*37),c.z*grade+direct*(63+snow*25)};
+}
+static inline Vec dirtColor(Mip level,int lod,float u,float v,float lateral,float water,float value,float su,float sv,Vec ray,float z){
+  Vec shade=contact(su,sv);
+  float edge=ABS(lateral);
+  Vec c={0};
+  if(edge<1.38f)c=rgb(sample(level,u,v,1));
+  float grain=SAT(1.48f-c.x*.0067f);
+  if(edge>.7f){
+    Vec grass=sampleLevel(14,u*1.93f,v*2.1f,lod);
+    Vec rock=sampleLevel(13,u*1.16f,v*1.34f,lod);
+    float scree=ramp(1.09f,2.1f,edge+rock.x*.0022f-grass.y*.003f);
+    Vec soil=blend((Vec){grass.x*.88f,grass.y*.99f,grass.z*.75f},rock,scree*.69f);
+    float fringe=edge+(grass.x-94.f)*.00115f+(rock.x-108.f)*.00084f+.04f*sinfFast(v*11.7f);
+    c=blend(c,soil,ramp(.865f,1.15f,fringe));
+    value*=1-.2f*ramp(.68f,.9f,edge)*(1-ramp(1.03f,1.4f,edge))*water;
+  }
+  float pool=0,clay=0;
+  if(edge>.13f&&edge<.76f&&water>.065f){
+    float station=v*7,center=.44f+.026f*sinfFast(station*1.73f+lateral*3)+.014f*sinfFast(station*4.7f+lateral*8+1.57f);
+    float channel=expMinus(square(edge-center)*LERP(74,38,ramp(.61f,1,water)));
+    float wet=SAT(channel*(.13f+.94f*water)+.24f*(grain-.5f));
+    float damp=ramp(.21f,.45f,wet)*ramp(.07f,.25f,water);
+    clay=ramp(.45f,.69f,wet)*ramp(.31f,.53f,water);
+    pool=ramp(.694f,.824f,water+.077f*(grain-.5f))*ramp(.565f,.746f,wet);
+    value*=(1-.225f*damp)*(1-.24f*clay)*(1-.38f*pool);
+  }
+  float occlusion=(.36f+shade.y*.64f)*(.77f+shade.z*.23f);
+  value*=occlusion;
+  float light=shade.x;
+  c.x*=value*(.48f+light*.64f);
+  c.y*=value*(.565f+light*.46f);
+  c.z*=value*(.67f+light*.26f);
+  if(clay>.05f||pool>.02f){
+    float ripple=sinfFast(u*117+v*201+env[20]*2.7f)*.006f;
+    Vec reflected=reflection(ray,ripple);
+    float fresnel=.02f+.98f*fifth(1-SAT(ABS(ray.y)/root(ray.x*ray.x+ray.y*ray.y+ray.z*ray.z)));
+    float reflectionGain=SAT((.077f*clay+.91f*pool)*fresnel);
+    float rim=(1-pool)*clay*env[13]*145.f;
+    float f=reflectionGain*occlusion;
+    c=(Vec){root(LERP(square(c.x),square(reflected.x)*env[14],f))+rim,root(LERP(square(c.y),square(reflected.y)*env[15],f))+rim,root(LERP(square(c.z),square(reflected.z)*env[16],f))+rim};
+  }
+  return c;
+}

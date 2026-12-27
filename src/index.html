@@ -8,7 +8,7 @@
 <title>Ridgeline MX · Eagle Pass</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./assets/icon192.png">
-<link rel="preload" href="./assets/cover.webp" as="image" fetchpriority="high">
+<link rel="preload" href="./assets/cockpit.webp" as="image" fetchpriority="high">
 <link rel="preload" href="./assets/charge.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -27,12 +27,12 @@
  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
 </svg>
 <main id="game" data-mode="home" aria-label="Ridgeline MX">
- <canvas id="world" aria-label="Three dimensional motocross track"></canvas>
- <div id="bike"><img src="./assets/cockpit.webp" alt="" draggable="false"></div>
+ <canvas id="world" aria-label="The view over orange motocross handlebars down a winding alpine trail"></canvas>
+ <div id="bike" hidden><img src="./assets/cockpit.webp" alt="" draggable="false"></div>
  <div id="effects"></div>
  <section id="home" class="screen" aria-label="Eagle Pass">
-   <img id="cover" src="./assets/cover.webp" alt="The view over orange motocross handlebars down a winding dirt trail in the Alps" draggable="false" fetchpriority="high">
    <div class="vignette"></div>
+   <div id="preparing" role="status"><div class="spinner"></div>Preparing Eagle Pass</div>
    <div id="mast">
      <header>
        <div class="brand"><svg viewBox="0 0 48 30" class="symbol"><path d="M1 28 16 2h8L9 28zm12 0L28 2h8L21 28zm12 0L40 2h8L33 28z"/></svg>RIDGELINE<span>MX</span></div>

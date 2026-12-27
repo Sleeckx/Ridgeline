@@ -1,8 +1,18 @@
 {
-  "name":"ridgeline-mx",
-  "private":true,
-  "type":"module",
-  "scripts":{"build":"node scripts/build.mjs","test":"node --test"},
-  "dependencies":{"three":"0.188.0"},
-  "devDependencies":{"esbuild":"0.28.2"}
+  "name": "ridgeline-mx",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test",
+    "lighting": "node scripts/light.mjs",
+    "raster": "sh scripts/compile.sh"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "@napi-rs/canvas": "1.2.1"
+  }
 }

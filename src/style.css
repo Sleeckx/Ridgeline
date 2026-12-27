@@ -12,10 +12,13 @@ svg{display:block;width:1.35em;height:1.35em;fill:none;stroke:currentColor;strok
 .icons,[hidden]{display:none!important}
 #game{position:relative;isolation:isolate;width:min(100vw,61dvh);height:100dvh;overflow:clip;background:#101b25;container-type:size;--pad:6cqw;--top:max(env(safe-area-inset-top),2.85cqh);--btm:max(env(safe-area-inset-bottom),3.7cqh);box-shadow:0 0 70px #000b}
 @media (orientation:portrait) and (max-width:600px){#game{width:100vw}}
-.screen,#world,#home img,#effects,.vignette,#touch{position:absolute;inset:0;width:100%;height:100%}
-#home{background:linear-gradient(180deg,#13487d,#16252c 50%,#291405);z-index:3}
-#cover{object-fit:cover;object-position:50% 50%}
-.vignette{background:linear-gradient(180deg,#08182b73,#00153121 19%,transparent 34%,transparent 66%,#0a0d1010 73%,#080d1399 83%,#070b10ed 100%),linear-gradient(110deg,#061a333d,transparent 35%)}
+.screen,#world,#effects,.vignette,#touch{position:absolute;inset:0;width:100%;height:100%}
+#home{z-index:3}
+#preparing{position:absolute;left:0;right:0;top:45%;display:grid;justify-items:center;gap:14px;font-size:clamp(16px,4cqw,26px);color:#e9eef6}
+#game[data-mode=home] #bike,#game[data-mode=settings] #bike{width:122%;left:-11%;bottom:0}
+#game[data-mode=home] #effects{opacity:.42}
+#track,.brand{filter:drop-shadow(0 2px 6px #04112533)}
+.vignette{background:linear-gradient(180deg,#05172bbf,#01173172 18%,transparent 40%,transparent 66%,#0a0d1010 73%,#080d1399 83%,#070b10ed 100%),linear-gradient(110deg,#061a333d,transparent 35%)}
 #mast,#actions{position:absolute;left:var(--pad);right:var(--pad)}
 #mast{top:var(--top)}
 header{display:flex;align-items:center;gap:9px}
@@ -95,6 +98,5 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
  #actions{bottom:max(2.6cqh,env(safe-area-inset-bottom));gap:1.4cqh}
  #bike{bottom:-7%;width:110%;left:-5%}
  h1{font-size:8.35cqh}
- #cover{object-position:center 18%}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}

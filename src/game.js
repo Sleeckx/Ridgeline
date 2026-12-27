@@ -7,9 +7,13 @@ const $=id=>document.getElementById(id)
 const storage='ridgeline.1'
 let data={sound:true,quality:'Auto',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
+if(data.quality==='Detail')data.quality='High'
+const params=new URLSearchParams(location.search)
+const graphics={forceWebGL:params.get('renderer')==='webgl2'||params.has('forceWebGL'),software:params.get('renderer')==='wasm'}
 const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,frameId=0
+let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
 let touch=null,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0
 const keys=new Set()
 function notify(message){
@@ -32,6 +36,7 @@ handleReleases(updateButtons,notify)
 $('update').onclick=()=>release.apply()
 function change(value){
   mode=value;$('game').dataset.mode=mode
+  cancelAnimationFrame(idleFrame)
   const live=mode==='count'||mode==='race'
   $('home').hidden=!['home','settings','loading','error'].includes(mode)
   $('hud').hidden=!live
@@ -59,19 +64,49 @@ function toggle(){
   if(data.sound)mixAudio.start()
   mixAudio.drive(mode,p,data.sound);updateButtons()
 }
+function render(){
+  const menu=mode==='home'||mode==='settings'
+  world.draw(p,data.reduce,menu,pose,brightness)
+}
+function idle(now){
+  if(mode!=='home'||document.hidden||!world||data.reduce)return
+  if(now-idleTime>(world.renderer.software?460:67)){render();idleTime=now}
+  idleFrame=requestAnimationFrame(idle)
+}
+function menuView(){
+  if(!world)return
+  brightness=1;pose=[0,0,0]
+  $('bike').style.filter='none';$('bike').style.transform='none'
+  world.resize(world.renderer.software?1:Math.min(1.86,ratio()),data.quality)
+  render()
+  cancelAnimationFrame(idleFrame)
+  idleTime=performance.now();idleFrame=requestAnimationFrame(idle)
+}
 function mount(){
-  if(!worldTask)worldTask=makeWorld($('world'),name=>rendererName=name).then(w=>{
-    world=w;quality=ratio();w.resize(quality);w.draw(p,data.reduce)
+  if(!worldTask)worldTask=makeWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality}).then(w=>{
+    world=w;quality=ratio()
+    if(mode==='home'||mode==='settings')menuView()
+    else{w.resize(quality,data.quality);render()}
+    $('bike').hidden=!w.renderer.software
+    $('preparing').hidden=true
     return w
-  }).catch(err=>{worldTask=null;rendererName='Unavailable';console.error(err);return null})
+  }).catch(err=>{
+    worldTask=null;world=null;rendererName='Unavailable'
+    $('preparing').textContent='Tap Start ride to reload the track'
+    console.error(err);return null
+  })
   return worldTask
 }
+Object.defineProperty(window,'RidgelineMX',{value:Object.freeze({
+  engine:'Three.js r188',get renderer(){return rendererName},version:release.version,
+  snapshot:()=>world?.snapshot?structuredClone(world.snapshot):null
+})})
 function ratio(){
-  if(world?.renderer.software)return data.quality==='Detail'?1.18:data.quality==='Speed'?.62:.87
-  return data.quality==='Detail'?2.35:data.quality==='Speed'?1.05:Math.min(devicePixelRatio<1.2?1.35:devicePixelRatio,1.78)
+  if(world?.renderer.software)return data.quality==='High'?1.14:data.quality==='Speed'?.47:.70
+  return data.quality==='High'?2.35:data.quality==='Speed'?1.05:Math.min(devicePixelRatio<1.2?1.35:devicePixelRatio,1.78)
 }
 function home(){
-  p=reset();change('home');$('start').focus({preventScroll:true})
+  p=reset();change('home');menuView();$('start').focus({preventScroll:true})
   release.check()
 }
 function options(paused=false){
@@ -79,7 +114,7 @@ function options(paused=false){
   change(paused?'configure':'settings')
   const rows=[
     ['Sound',data.sound?'On':'Off',toggle],
-    ['Graphics',data.quality,()=>{const values=['Auto','Detail','Speed'];data.quality=values[(values.indexOf(data.quality)+1)%3];quality=ratio();world?.resize(quality)}],
+    ['Graphics',data.quality,()=>{const values=['Auto','High','Speed'];data.quality=values[(values.indexOf(data.quality)+1)%3];quality=ratio();world?.resize(quality,data.quality);if(world)render()}],
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
     ['Show FPS',data.fps?'On':'Off',()=>data.fps=!data.fps]
   ]
@@ -128,7 +163,8 @@ async function start(){
     return
   }
   if(document.hidden){pause();return}
-  w.draw(p,data.reduce)
+  w.resize(quality=ratio(),data.quality)
+  pose=[0,0,0];brightness=1;render()
   count=2.55;change('count');paint()
   $('hint').innerHTML='<svg><use href="#drag"/></svg>Drag to steer • Pull down to brake'
   hintEnd=4.4
@@ -167,12 +203,19 @@ function paint(){
   if(elapsed>hintEnd)$('hint').textContent=''
   const calm=data.reduce?.16:1
   const bob=(Math.sin(elapsed*77)*.28*(.2+p.rpm/8400)+Math.sin(p.s*1.9)*.54*p.rough+p.travel*9+p.kick*3)*calm
+  const light=world.groundLight(p.s+1,p.u)
+  p.shade=mix(p.shade,1-light,.41)
+  const shade=Math.round((1-p.shade*.42)*24)/24
+  brightness=shade
+  if(world.renderer.software&&p.lastShade!==shade){$('bike').style.filter=shade===1?'none':'brightness('+shade+')';p.lastShade=shade}
   const turn=-p.roll*12+p.steer*2.2
-  $('bike').style.transform='translate3d('+((-p.steer*2.5-p.roll*2.1)*calm)+'%,'+((p.pitch*7+Math.sin(elapsed*2)*.24)*calm+bob)+'%,0) rotate('+turn*calm+'deg)'
+  pose=[(-p.steer*.025-p.roll*.021)*calm,((p.pitch*7+Math.sin(elapsed*2)*.24)*calm+bob)*.01,turn*calm]
+  if(world.renderer.software)$('bike').style.transform='translate3d('+(pose[0]*100)+'%,'+(pose[1]*100)+'%,0) rotate('+pose[2]+'deg)'
 }
 function loop(t){
   if(mode!=='race'&&mode!=='count')return
-  let dt=clamp((t-last)/1000,0,.16)
+  const realDt=Math.max(0,(t-last)/1000)
+  let dt=clamp(realDt,0,.48)
   last=t;elapsed+=dt
   if(mode==='count'){
     count-=dt
@@ -183,18 +226,18 @@ function loop(t){
     const input={steer:steer+Number(keys.has('ArrowRight')||keys.has('d'))-Number(keys.has('ArrowLeft')||keys.has('a')),brake:brake||Number(keys.has('ArrowDown')||keys.has('s')||keys.has(' '))}
     while(acc>=STEP){
       acc-=STEP
-      if(step(p,STEP,input)){paint();world.draw(p,data.reduce);finish();return}
+      if(step(p,STEP,input)){paint();render();finish();return}
     }
     if(old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
   }
   mixAudio.drive(mode,p,data.sound)
-  paint();world.draw(p,data.reduce)
-  frames++;perfTime+=dt
+  paint();render()
+  frames++;perfTime+=realDt
   if(perfTime>1.3){
     const fps=frames/perfTime
     if(data.fps)$('fps').textContent=world.backend+' · '+Math.round(fps)+' FPS'
     if(data.quality==='Auto'&&mode==='race'){
-      const q=clamp(quality+(fps<39?-.18:fps<50?-.08:fps>57?.05:0),world.renderer.software?.58:.78,ratio())
+      const q=clamp(quality+(fps<39?-.18:fps<50?-.08:fps>57?.05:0),world.renderer.software?.46:.78,ratio())
       if(Math.abs(q-quality)>.038)world.resize(quality=q)
     }
     frames=0;perfTime=0
@@ -220,9 +263,12 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
     if(mode==='race'||mode==='count')pause()
     mixAudio.suspend()
-  }else if(data.sound&&mixAudio.ctx){mixAudio.start();mixAudio.drive(mode,p,data.sound)}
+  }else{
+    if(mode==='home'){cancelAnimationFrame(idleFrame);idleFrame=requestAnimationFrame(idle)}
+    if(data.sound&&mixAudio.ctx){mixAudio.start();mixAudio.drive(mode,p,data.sound)}
+  }
 })
-addEventListener('resize',()=>{if(world){world.resize();world.draw(p,data.reduce)}})
+addEventListener('resize',()=>{if(world){world.resize();render()}})
 document.addEventListener('contextmenu',e=>e.preventDefault())
 change('home')
-$('cover').decode().catch(()=>{}).then(()=>mount())
+mount()
