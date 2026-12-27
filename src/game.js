@@ -30,6 +30,7 @@ function time(t){
 }
 function updateButtons(){
   $('update').hidden=!release.ready||mode!=='home'
+  if($('checkVersion'))$('checkVersion').textContent=release.ready?'Update game':'Check for updates'
   $('sound').querySelector('use').setAttribute('href',data.sound?'#volume':'#quiet')
   $('sound').setAttribute('aria-label',data.sound?'Mute sound':'Enable sound')
   $('bestTime').textContent=time(data.best)

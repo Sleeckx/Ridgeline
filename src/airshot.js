@@ -1,15 +1,15 @@
 import * as T from 'three/webgpu'
 import {clamp,smooth,mix,line,verge} from './course.js'
 import {part,posePart} from './machine.js'
-import {chassis,forks,helmet,rider,arm} from './motocross.js'
+import {chassis,forks} from './motocross.js'
+import {makeRider} from './kinematics.js'
 import {wheel} from './wheels.js'
 
 const {sin,cos,min,max,PI,atan2,atan}=Math
 const center=new T.Vector3(),camAim=new T.Vector3(),pos=new T.Vector3()
 const spin=new T.Matrix4(),local=new T.Matrix4(),forkSpace=new T.Matrix4(),bike=new T.Matrix4()
 const pivot=new T.Vector3(0,1.016,-.42)
-const axis=new T.Vector3(0,1,0),quat=new T.Quaternion(),scale=new T.Vector3(),euler=new T.Euler()
-const A=new T.Vector3(),B=new T.Vector3(),C=new T.Vector3(),v=new T.Vector3()
+const v=new T.Vector3(),euler=new T.Euler()
 const steerAxis=new T.Vector3(0,.91,.416).normalize()
 
 // Sample the chassis centre separately from the helmet so changing cameras
@@ -45,10 +45,13 @@ function chaseCamera(camera,p,steady){
   const height=max(1.13+span*sin(tilt),floor-center.y+.54)
   camera.position.set(center.x-sin(yaw)*back,center.y+height,center.z+cos(yaw)*back)
   const target=1.88+.09*speed+.38*lookout-.18*launch-.49*smooth(.28,3.8,p.jump)
-  camAim.set(center.x,center.y+target,center.z)
+  // Lead the shoulders by a fraction of their lateral motion. Leave more
+  // room for the inside elbow on particularly narrow phones.
+  const sideways=(p.roll*.274+p.body.lean*.32)*(1-.7*launch)
+  camAim.set(center.x+cos(yaw)*sideways,center.y+target,center.z+sin(yaw)*sideways)
   camera.lookAt(camAim)
   if(!steady)camera.rotateZ(-.056*p.roll)
-  camera.fov=65.5+5*speed+1.3*launch+7*lookout
+  camera.fov=65.5+5*speed+1.3*launch+7*lookout+max(0,.448-camera.aspect)*46
   camera.near=.29
   center.y+=.97
   camera.userData.subject=center
@@ -76,22 +79,13 @@ export function flightCamera(camera,p,steady){
   camera.near=1.18
   return true
 }
-function limb(mesh,start,end,modelLength){
-  v.subVectors(end,start)
-  const len=v.length()
-  quat.setFromUnitVectors(axis,v.divideScalar(len))
-  local.compose(start,quat,scale.set(1,len/modelLength,1)).premultiply(bike)
-  posePart(mesh,local)
-}
 export function flyingRig(scene,mat,front,portable){
   const group=new T.Group()
   group.visible=false;scene.add(group)
   let model
   function build(){
     const add=geometry=>part(group,geometry,mat)
-    const upper=arm(true),fore=arm(false)
-    const model={frame:add(chassis(portable)),rider:add(rider()),helm:add(helmet()),fork:add(forks()),
-      arms:[-1,1].map(side=>({side,upper:add(upper),fore:add(fore)})),rear:add(wheel(true,portable))}
+    const model={frame:add(chassis(portable)),rider:makeRider(add),fork:add(forks()),rear:add(wheel(true,portable))}
     for(const m of group.children){m.layers.enable(2);m.layers.enable(1);m.castShadow=true;m.receiveShadow=true}
     return model
   }
@@ -104,8 +98,8 @@ export function flyingRig(scene,mat,front,portable){
     }
     if(!on)return
     if(!model)model=build()
-    const {frame,rider,helm,rear,fork,arms}=model
-    const a=p.departure,air=a?.age||p.air,s=smooth(0,.4,air),roll=-p.roll*.82
+    const {frame,rider,rear,fork}=model
+    const a=p.departure,air=a?.age||p.air,roll=-p.roll*.82
     // On the ground the two contact patches determine the axle line. In
     // flight the pitch and lean pivot around the sprung mass.
     let pitch=p.pitch+.067*sin(PI*min(1,air/1.49))
@@ -132,16 +126,7 @@ export function flyingRig(scene,mat,front,portable){
     posePart(front,local.multiplyMatrices(forkSpace,spin).premultiply(bike))
     spin.makeRotationX(-p.rearSpin).setPosition(0,.334,.715)
     posePart(rear,local.multiplyMatrices(bike,spin))
-    const rise=.045*s+.013*sin(air*5)+clamp(p.travel*.43,-.057,.042)-p.land*.065
-    posePart(rider,local.makeTranslation(0,rise*.46,0).premultiply(bike))
-    local.makeRotationFromEuler(euler.set(-pitch*.38-.061,-p.fork*.52,-roll*.56,'YXZ'))
-    posePart(helm,local.setPosition(0,1.675+rise*.55,-.185).premultiply(bike))
-    for(const {side,upper,fore} of arms){
-      A.set(.209*side,1.425+rise*.46,-.033)
-      B.set(.433*side,1.325+rise,-.05-.23*p.fork*side)
-      C.set(.363*side,1.112,-.311).applyMatrix4(forkSpace)
-      limb(upper,A,B,.244);limb(fore,B,C,.293)
-    }
+    rider.pose(bike,forkSpace,p,pitch,roll)
   }
-  return {draw,group}
+  return {draw,group,get joints(){return model?.rider}}
 }

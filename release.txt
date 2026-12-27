@@ -1,1 +1,1 @@
-0.3.2 Switch between helmet and chase view throughout a ride, with subtle lacquer reflections and tire contact shadows
+0.3.3 Animate the rider through corners, jumps and landings and scatter dust and spray through sunlit pine groves

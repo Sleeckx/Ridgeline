@@ -56,6 +56,7 @@ static inline u32 sample(Mip l,float u,float v,int wrap){
 }
 #include "atmosphere.h"
 #include "surfaces.h"
+#include "debris.h"
 // Distant geometry is submitted after the props and riding surface. Skip any
 // covered run of pixels, including rows entirely hidden by the near surface.
 static void skySpans(float bound){

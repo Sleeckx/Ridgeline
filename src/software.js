@@ -1,5 +1,6 @@
 import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {surface} from './canvas.js'
+import {DUST_LIMIT,STRIDE} from './dust.js'
 // The software path consumes the same plain frame, world meshes, compressed
 // height normals and contact atlas. It has no WebGL or WebGPU dependency.
 export async function makeRaster(canvas,wasm){
@@ -22,6 +23,7 @@ export async function makeRaster(canvas,wasm){
   const cap=660000,rgba=buffer(cap*4),z=buffer(cap*4)
   const ids=new Map(),parts=new WeakMap()
   const matrices=buffer(16*512*4),tints=buffer(3*512*4)
+  const air=buffer(DUST_LIMIT*STRIDE*4)
   function register(t,id,type,alpha){
     const img=t?.image
     if(!img){engine.tex(id,0,1,1,0,0,0,type);return}
@@ -111,7 +113,7 @@ export async function makeRaster(canvas,wasm){
     new Uint8Array(mem.buffer,ptr,noise.byteLength).set(noise)
     engine.clouds(ptr)
   }
-  function render(scene,camera,snapshot){
+  function render(scene,camera,snapshot,debris){
     camera.updateMatrixWorld()
     const focal=H*.5*camera.projectionMatrix.elements[5]
     new Float32Array(mem.buffer,engine.camera(),16).set(camera.matrixWorldInverse.elements)
@@ -140,6 +142,10 @@ export async function makeRaster(canvas,wasm){
     for(const g of scene.children)if(g.visible&&g.isGroup)for(const obj of g.children)drawObject(obj)
     for(const obj of scene.children)if(obj.visible&&obj.isMesh)drawObject(obj)
     engine.sky()
+    if(debris?.count){
+      new Float32Array(mem.buffer,air,debris.count*STRIDE).set(debris.buffer.subarray(0,debris.count*STRIDE))
+      engine.particles(air,debris.count)
+    }
     if(!image)image=new ImageData(new Uint8ClampedArray(mem.buffer,rgba,W*H*4),W,H)
     ctx.putImageData(image,0,0)
   }

@@ -1,6 +1,38 @@
 import {line,mix,smooth,random,LENGTH} from './course.js'
+import {SUN} from './alps.js'
+import {shoulder} from './shoulders.js'
 
 const {sin,cos,abs,min,max}=Math
+// Cross-slope bands of younger trees let the low sun reach the forest
+// floor. Project these gaps towards the sun in world space so the lighting
+// and the crowns we actually see agree, even around a switchback.
+const openings=[
+  [1515,4],[1545,3],[1571,5],[1612,5],[1644,3],[1673,6],[1719,4],
+  [1754,3],[1781,4],[1828,6],[1855,4],[1893,5],[1929,3],[1950,5],
+  [1997,6],[2020,3],[2061,4],[2095,6],[2144,4],[2171,5],[2212,5],
+  [2249,3],[2269,4],[2301,5],[2318,3]
+].map(([s,radius])=>({q:line(s),radius}))
+function breaksInCanopy(trees){
+  const c=Math.hypot(SUN[0],SUN[2]),sx=SUN[0]/c,sz=SUN[2]/c
+  for(const tree of trees){
+    if(tree.u>0||tree.r.f<.1)continue
+    const [x,y,z]=shoulder(tree.r,tree.u)
+    for(const {q,radius} of openings){
+      if(abs(q.s-tree.r.s)>53)continue
+      const dx=x-q.x,dz=z-q.z,run=dx*sx+dz*sz
+      if(run<=0||run>61)continue
+      const cross=abs(dx*sz-dz*sx)
+      const spread=radius+.11*tree.w
+      if(cross>spread+3)continue
+      const lightLine=q.h+run*SUN[1]/c-y
+      const growth=max(1.5+.47*sin(x+z),lightLine-.87+.71*cos(x*.67-.84*z))
+      const fraction=mix(min(growth/tree.h,1),1,smooth(spread-1,spread+3,cross))
+      tree.h*=fraction
+      tree.w*=fraction**.93
+      if(fraction<.6)tree.species=2
+    }
+  }
+}
 // Recruitment comes in groups, leaving narrow glades between stands. The
 // extra seed stream never changes markers, stones, drainage or ride geometry.
 export function understory(start,slab,trees){
@@ -61,5 +93,6 @@ export function understory(start,slab,trees){
       plant(r,side*d,h,false)
     }
   }
+  breaksInCanopy(trees)
   return distant
 }

@@ -1,4 +1,6 @@
 import {shoulder} from './shoulders.js'
+import {createDust} from './dust.js'
+import {airLight} from './airlight.js'
 import {flightCamera,flyingRig} from './airshot.js'
 import {machineSurface} from './machine.js'
 import {frontAssembly} from './wheels.js'
@@ -286,6 +288,8 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const machine=machineSurface(atmosphere,renderer.software)
   const steering=frontAssembly(scene,machine,renderer.software)
   const rider=flyingRig(scene,machine,steering.front,renderer.software)
+  const debris=createDust(groundLight)
+  const air=renderer.software?null:airLight(scene,atmosphere,debris)
   let distance=206,scale=1.5,lastScale=-1,quality=options.quality||'Auto'
   let width=1,height=1
   function resize(value=scale,tier=quality){
@@ -328,13 +332,16 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     frame.cockpit=home?[0,0,0]:bike
     frame.externalCamera=external
     frame.cameraView=p.chase?'chase':external?'ridge':'helmet'
+    if(external)frame.riderPose={...p.body}
     frame.bikeContact=[p.departure?.x??(r.x+r.c*p.u),p.departure?.z??(r.z+r.n*p.u),sin(p.heading),cos(p.heading)]
     frame.contactWeight=external?1-smooth(.015,.72,p.jump):0
     frame.machineLight=external?mix(groundLight(p.s,p.u),1,smooth(.05,3,p.jump)):brightness
     frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles
-    if(renderer.software)renderer.render(scene,camera,frame)
+    debris.update(p,camera,frame,steady,home)
+    if(renderer.software)renderer.render(scene,camera,frame,debris)
     else{
       atmosphere.update(frame,home)
+      air()
       cockpit.pose(bike,home,brightness)
       if(external)cockpit.panel.visible=false
       reflections.update(frame,width,height)
