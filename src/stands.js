@@ -2,6 +2,7 @@ import {shoulder} from './shoulders.js'
 import * as T from 'three/webgpu'
 import {clamp,smooth,mix} from './course.js'
 import {conifer} from './conifers.js'
+import {larchGold} from './forest.js'
 import {granite,stoneDetail} from './granite.js'
 import {ridgeVisibility} from './visibility.js'
 const {abs,sin,cos,max,min,sqrt,floor}=Math
@@ -23,8 +24,7 @@ function instance(record,tree){
   const tint=new T.Color(value,value*(.97+.052*cos(x)),value*(.986+.04*sin(z*.828)))
   if(tree&&r.s>1760){
     // Deep green pockets survive on the shaded bank between golden larches.
-    const gold=smooth(1760,1860,r.s)*(1-smooth(2290,2365,r.s))
-      *smooth(-.66,.47,sin(z*.071+x*.126)+.52*cos(x*.17-z*.034)+.26*sin(x*89.1))
+    const gold=larchGold(r.s,x,z)
     tint.r*=1+gold*(1.71+.28*sin(z*.19));tint.g*=1+gold*.46;tint.b*=1-gold*.48
   }
   const spread=tree?w*1.03+.19:radius,tall=tree?h*1.06+.16:radius
@@ -86,7 +86,16 @@ export function createStands(scene,mats,portable){
         shape.setAttribute(name,attribute)
       }
       if(shape.attributes.branchTier)create('treeRoot',4)
-      else{create('stoneBasis',4);create('stoneScale',2)}
+      else if(portable){create('stoneBasis',4);create('stoneScale',2);create('waterline',3)}
+      else{
+        // Keep the entire rock instance in one binding. Several mobile
+        // WebGPU adapters expose just eight vertex buffers per draw.
+        const values=new T.InstancedInterleavedBuffer(new Float32Array(9*capacity),9)
+        values.setUsage(T.DynamicDrawUsage)
+        for(const [name,size,offset] of [['stoneBasis',4,0],['stoneScale',2,4],['waterline',3,6]]){
+          shape.setAttribute(name,new T.InterleavedBufferAttribute(values,size,offset))
+        }
+      }
       geometry=shape
     }
     const mesh=new T.InstancedMesh(geometry,material,capacity)
@@ -99,13 +108,15 @@ export function createStands(scene,mats,portable){
     group.add(mesh);all.push(mesh)
     return mesh
   }
-  function place(mesh,matrix,tint,tree,detail){
+  function place(mesh,matrix,tint,tree,detail,wet){
     const n=mesh.count,a=matrix.elements,attributes=mesh.geometry.attributes
     mesh.setMatrixAt(n,matrix)
     if(tree)attributes.treeRoot.setXYZW(n,a[12],a[13],a[14],detail)
     else{
       attributes.stoneBasis.setXYZW(n,a[0],a[2],a[8],a[10])
       attributes.stoneScale.setXY(n,a[5],detail)
+      if(wet)attributes.waterline.setXYZ(n,wet[0],wet[1],wet[2])
+      else attributes.waterline.setXYZ(n,0,0,-1e4)
     }
     mesh.setColorAt(mesh.count++,tint)
   }
@@ -188,7 +199,7 @@ export function createStands(scene,mats,portable){
         const {density,lod}=tree?canopyDetail(size,visibility):stoneDetail(size,dist,radius)
         for(const mesh of (tree?woods:rocks)[variant][lod]){
           if(mesh.count>=mesh.instanceMatrix.count)continue
-          place(mesh,matrix,tint,tree,density)
+          place(mesh,matrix,tint,tree,density,row.wet)
         }
         visible++
       }
@@ -197,10 +208,10 @@ export function createStands(scene,mats,portable){
       mesh.visible=mesh.count>0
       if(!mesh.visible)continue
       const g=mesh.geometry.attributes
-      if(!portable)for(const attr of [mesh.instanceMatrix,mesh.instanceColor,g.treeRoot,g.stoneBasis,g.stoneScale]){
+      if(!portable)for(const attr of [mesh.instanceMatrix,mesh.instanceColor,g.treeRoot,g.stoneBasis?.data]){
         if(!attr)continue
         attr.clearUpdateRanges()
-        attr.addUpdateRange(0,mesh.count*attr.itemSize)
+        attr.addUpdateRange(0,mesh.count*(attr.stride||attr.itemSize))
         attr.needsUpdate=true
       }
       if(!mesh.castShadow)triangles+=mesh.geometry.index.count*mesh.count/3

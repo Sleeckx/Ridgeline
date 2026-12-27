@@ -1,9 +1,12 @@
 import * as T from 'three/webgpu'
-import {Fn,float,vec2,vec3,vec4,attribute,uv,normalize,positionWorld,dot,reflect,sin,cos,max,mix,saturate,smoothstep,pow,texture,length} from 'three/tsl'
+import {Fn,float,vec2,vec3,vec4,attribute,uv,normalize,positionWorld,positionGeometry,dot,reflect,sin,cos,max,mix,saturate,smoothstep,pow,texture,length,fract,abs} from 'three/tsl'
 import {WATER_F0,WATER_IOR} from './climate.js'
+import {channel} from './current.js'
 
-export function waterLights(a,mirror){
-  const lake=new T.MeshPhysicalNodeMaterial({side:T.DoubleSide,roughness:.083,ior:WATER_IOR})
+export function waterLights(a,mirror,flowMap){
+  // Blend over the actual submerged banks in a single depth-writing pass.
+  const surface={side:T.DoubleSide,roughness:.083,ior:WATER_IOR,transparent:true,depthWrite:true,forceSinglePass:true}
+  const lake=new T.MeshPhysicalNodeMaterial(surface),river=new T.MeshPhysicalNodeMaterial(surface)
   const spill=new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.32})
   const p=positionWorld,q=attribute('color','vec3'),clock=a.time
   const noise=st=>texture(a.weather,st).level(0)
@@ -12,18 +15,14 @@ export function waterLights(a,mirror){
     // uses the same ridge profiles and radiance as the isolated trail pools.
     const ray=normalize(p.sub(a.eye))
     const wind=clock.mul(.009)
-    const flowing=smoothstep(1.2,1.3,q.b),current=smoothstep(2,2.1,q.b)
-    const flats=smoothstep(2.5,3.5,q.b).oneMinus().mul(current)
-    const rapids=smoothstep(3.5,4.5,q.b)
-    const speed=current.mul(float(.312).sub(flats.mul(.117)).add(rapids.mul(.369)))
-    const stream=vec2(uv().x,uv().y.sub(clock.mul(speed)))
+    const flowing=smoothstep(1.2,1.3,q.b),stream=uv()
     const soften=smoothstep(10,104,length(p.sub(a.eye))).mul(-.63).add(1)
     const a1=noise(stream.mul(vec2(.38,1.71)).add(vec2(wind,wind.negate())))
     const a2=noise(stream.yx.mul(vec2(1.34,.83)).add(vec2(wind.mul(-1.6),wind.mul(2.2))))
     const swell=sin(p.x.mul(.62).add(p.z.mul(.83)).sub(clock.mul(.67)))
     // The lee of the lake is calm enough for reflected roof beams. The
     // river carries advected roughness and torn bands of white water.
-    const rough=float(.44).add(flowing.mul(.56)).add(rapids.mul(.94))
+    const rough=float(.44).add(flowing.mul(.56))
     const wave=a1.rg.add(a2.gr).sub(1).mul(vec2(.035,.064)).add(swell.mul(.0038)).mul(rough)
     const impact=q.g.mul(flowing)
     const rim=a2.r.mul(.39).add(a1.g)
@@ -37,17 +36,90 @@ export function waterLights(a,mirror){
     // transmitted light on the shallow bed, below the reflection lobe.
     const line=smoothstep(.011,.069,a1.r.add(a2.g).sub(1).abs()).oneMinus()
     const caustic=line.mul(deep.oneMinus()).mul(fresnel.oneMinus()).mul(a1.b.add(.46)).mul(soften)
-    const rimColor=mix(mix(vec3(.073,.323,.202),vec3(.018,.138,.191),flowing),vec3(.046,.45,.39),current)
-    const depthColor=mix(mix(vec3(.004,.069,.083),vec3(.004,.028,.072),flowing),vec3(.007,.113,.163),current)
-    const bed=mix(rimColor,depthColor,deep).add(vec3(.16,.62,.49).mul(caustic))
-      .add(vec3(.079,.033,-.057).mul(flats)).mul(float(1).sub(q.g.mul(flowing.oneMinus()).mul(.69)))
+    const rimColor=mix(vec3(.045,.175,.133),vec3(.018,.138,.191),flowing)
+    const depthColor=mix(vec3(.004,.069,.083),vec3(.004,.028,.072),flowing)
+    const bed=mix(rimColor,depthColor,deep).add(vec3(.063,.19,.142).mul(caustic))
+      .mul(float(1).sub(q.g.mul(flowing.oneMinus()).mul(.69)))
     const haze=bed.mul(a.cloudLight(p).toVarying('vWaterLight').mul(.84).add(.17))
     const sky=mix(haze,reflected,fresnel.mul(.72).add(.113).add(flowing.oneMinus().mul(.099)))
     const sun=pow(saturate(dot(a.sun,out)),soften.mul(615).add(295)).mul(3.55).mul(soften)
     const foam=smoothstep(.63,1.136,rim.add(a2.b.mul(.51))).mul(impact)
-    const edge=smoothstep(.0,.29,q.r).oneMinus().mul(smoothstep(.5,.85,a2.r.add(a1.b.mul(.26)))).mul(.66)
-    const lit=mix(sky.add(vec3(1,.73,.47).mul(sun)),vec3(.72,.93,1.02),max(foam,edge))
-    return vec4(a.aerial(lit,p),1)
+    const lit=mix(sky.add(vec3(1,.73,.47).mul(sun)),vec3(.72,.93,1.02),foam)
+    const alpha=mix(float(.33),float(1),smoothstep(.0,.37,q.r).max(fresnel).max(foam))
+    return vec4(a.aerial(lit,p),alpha)
+  })()
+  const {width,length:run,ppm,tile}=channel
+  const extent=vec2(width*ppm,run*ppm+tile+2)
+  const chart=p=>vec2(p.x.sub(channel.west),p.z.negate().sub(channel.north))
+  const flow=st=>texture(flowMap,st.mul(ppm).div(extent)).level(0)
+  const wavelets=st=>texture(flowMap,fract(st).mul(tile).add(vec2(1,run*ppm+1)).div(extent)).level(0)
+  const shoreLight=Fn(()=>{
+    const coord=chart(positionGeometry).div(vec2(width,run))
+    const offset=vec2(tile+4.5,run*ppm+1.5)
+    const range=vec2(width*ppm-tile-5,tile-1)
+    return texture(flowMap,offset.add(coord.mul(range)).div(extent)).level(0).r
+  })().toVarying('vShoreLight')
+  river.positionNode=Fn(()=>{
+    const st=chart(positionGeometry)
+    const field=flow(st)
+    // Short, wind-ruffled standing waves rise where the current compresses.
+    const surge=sin(st.x.mul(2.4).add(st.y.mul(2.1)).sub(clock.mul(3.21)))
+    const rise=field.b.mul(.12).add(surge.mul(.054).mul(field.b.add(.12)))
+      .mul(smoothstep(.25,.55,field.a))
+    return positionGeometry.add(vec3(0,rise,0))
+  })()
+  river.fragmentNode=Fn(()=>{
+    const st=chart(p),field=flow(st)
+    const v=field.rg.mul(255).sub(128).mul(channel.speed/126)
+    const speed=saturate(length(v).mul(.21))
+    const depth=saturate(field.a.mul(255).sub(64).div(191))
+    const flats=smoothstep(2.5,3.5,q.b).oneMinus(),rapid=smoothstep(3.5,4.5,q.b)
+    const distance=length(p.sub(a.eye))
+    const near=smoothstep(9,53,distance).oneMinus()
+    // Stagger the restart of two moving patches. Each is invisible while
+    // resetting so the vector field can distort them without an endless smear.
+    const tick=clock.mul(.94).add(st.x.mul(.027)).add(st.y.mul(.018))
+    const f=fract(tick).sub(.5),g=fract(tick.add(.5)).sub(.5),fade=abs(f).mul(2)
+    const path=v.mul(1/.94),a0=st.sub(path.mul(f)),a1=st.sub(path.mul(g))
+    const swell=mix(wavelets(a0.mul(.124)),wavelets(a1.mul(.124)),fade)
+    const gust=vec2(clock.mul(.047),clock.mul(-.073))
+    const detail=mix(wavelets(a0.yx.mul(.333).add(gust)),wavelets(a1.yx.mul(.333).add(gust)),fade)
+    const rim=smoothstep(.015,.39,depth).oneMinus()
+    const churn=max(field.b,q.g)
+    const rough=float(.112).add(rapid.mul(.209)).add(churn.mul(.34)).add(speed.mul(.181)).mul(flats.mul(-.53).add(1))
+    const wave=swell.rg.sub(.5).add(detail.gr.sub(.5).mul(.61).mul(near))
+      .mul(rough).mul(near.mul(.79).add(.21))
+    const n=normalize(vec3(wave.x,1,wave.y.add(speed.mul(.032))))
+    const ray=normalize(p.sub(a.eye)),out=reflect(ray,n)
+    const grazing=saturate(dot(ray.negate(),n)).oneMinus()
+    const fresnel=pow(grazing,5).mul(1-WATER_F0).add(WATER_F0)
+    // A short probe along the reflected ray catches the dark face of a
+    // nearby rock. The high ridges take over beyond the bank.
+    const probe=st.add(vec2(out.x,out.z.negate()).mul(float(.84).add(wave.x.mul(4.5))))
+    const shelter=smoothstep(.26,.65,flow(probe).a).oneMinus().mul(near)
+    const reflected=mirror.reflected(p,out,wave.mul(.41),float(1))
+    const light=a.cloudLight(p).toVarying('vRiverSun').mul(shoreLight.mul(.57).add(.43))
+    const sky=mix(reflected,vec3(.028,.046,.054),shelter.mul(.92))
+    const glint=pow(saturate(dot(out,a.sun)),float(330).sub(churn.mul(181))).mul(5.1).mul(near)
+    const shallow=mix(vec3(.041,.218,.193),vec3(.085,.18,.129),flats)
+    const abyss=mix(vec3(.007,.085,.112),vec3(.016,.09,.093),flats)
+    const caustic=smoothstep(.012,.097,abs(swell.r.add(detail.g).sub(1))).oneMinus()
+      .mul(depth.oneMinus()).mul(near).mul(fresnel.oneMinus()).mul(rim.oneMinus())
+    const body=mix(shallow,abyss,smoothstep(.025,.87,depth)).add(vec3(.045,.127,.106).mul(caustic))
+      .mul(light.mul(.73).add(.26)).mul(rim.mul(-.53).add(1))
+    const water=mix(body,sky,fresnel.mul(.76).add(.105).add(flats.mul(.078)))
+      .add(vec3(1,.86,.63).mul(glint.mul(light)))
+    // Aerated water survives in the lee. Fine lacy edges and individual
+    // bright bubbles are carried by the same flow as the longer ripples.
+    const lace=swell.b.mul(.64).add(detail.b.mul(.4)).sub(.32)
+    const fold=swell.a.sub(.621).mul(1.52).add(detail.a.sub(.621).mul(.52))
+    const streak=churn.mul(.879).add(lace.mul(near.mul(.9).add(.1))).add(fold.mul(near.mul(.47).add(.53)))
+    const foam=smoothstep(.46,1.22,streak).mul(smoothstep(.068,.44,churn))
+    const milk=vec3(.71,.86,.93).mul(light.mul(.68).add(.27)).mul(detail.g.mul(.59).add(.64))
+      .mul(rim.mul(-.26).add(1))
+    const lit=mix(water,milk,foam.mul(.87).add(churn.mul(.105)))
+    const alpha=mix(float(.24),float(1),max(smoothstep(.01,.53,depth),max(fresnel,foam)))
+    return vec4(a.aerial(lit,p),alpha)
   })()
   spill.fragmentNode=Fn(()=>{
     const t=uv().y.sub(clock)
@@ -68,6 +140,6 @@ export function waterLights(a,mirror){
   })()
   // Cut away spray voids in the opaque pass. Individual drifting droplets
   // and soft mist are composited by the shared particle pass.
-  lake.name='lake';spill.name='spill'
-  return {lake,spill}
+  lake.name='lake';river.name='river';spill.name='spill'
+  return {lake,river,spill}
 }

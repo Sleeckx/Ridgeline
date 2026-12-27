@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {GORGE_Y,falls,streamY,riverWidth,bankXZ,plunge,horsetail,millrace,brook,terraces,rapids,larches,barHeight} from './wildwater.js'
+import {GORGE_Y,falls,streamY,riverWidth,bankXZ,plunge,horsetail,millrace,brook,terraces,rapids,larches} from './wildwater.js'
 import {line,random,clamp,smooth,mix,SPAN,RIVER} from './course.js'
 import {shoulder} from './shoulders.js'
 import {LAKE_Y,cascades,landing,glacier} from './basin.js'
@@ -41,6 +41,7 @@ function waterPlane(material,portable){
     return lake.write([x,LAKE_Y,z],x*.054,z*.054,clamp((LAKE_Y-y)/7,0,1.25),shade,0)
   },true)
   const lakeMesh=lake.mesh(material)
+  lakeMesh.geometry.userData.columns=portable?43:78
   lakeMesh.renderOrder=90
   return lakeMesh
 }
@@ -140,32 +141,32 @@ export function createTarn(scene,materials,portable){
   }
 }
 
-// A surface following the banks in trail coordinates. Tangent flow and
-// whitewater are stored per vertex, saving a river-bed lookup in the shader.
-// The blue attribute interpolates between the gorge, flats and rapids.
-function flowSurface(material,portable,start,finish,gorge){
+// The offline current survey rasterizes this same surface. The channel
+// profile supplies a broad swell and steeper standing waves in fast water.
+export function flowSurface(material,portable,start,finish,gorge){
   const water=new MeshBuilder()
-  const rows=Math.ceil((finish-start)/(portable?2:1))
-  water.grid(portable?18:32,rows,(i,j)=>{
+  const rows=Math.ceil((finish-start)/(portable?(gorge?2:1.25):1))
+  const across=gorge?(portable?18:32):(portable?24:36)
+  water.grid(across,rows,(i,j)=>{
     const s=mix(start,finish,j),r=line(s),width=riverWidth(s)
     const d=gorge?mix(-77,48,i):mix(-r.w-.24,-width-2,i)
     const [x,z]=bankXZ(r,d),h=gorge?GORGE_Y:streamY(s)
-    const bed=shoulder(r,d)[1]
-    const depth=clamp((h-bed)*.29,0,1.08)
+    const depth=gorge?clamp((h-shoulder(r,d)[1])*.29,0,1.08):0
     const rapid=gorge?0:rapids(s)
-    const shoal=gorge?0:barHeight(s,-d)
     const riffle=gorge?0:streamY(s-1)-h
-    const breaker=rapid*smooth(-.62,.92,sin(s*.89+cos(d*.94))+.34*sin(d*1.5+s*2.7))
-    let wake=gorge?0:max(smooth(.13,.41,riffle)*(.36+rapid*.18),smooth(-1.65,.18,shoal)*.51,breaker*.58)
+    const breaker=smooth(.14,.41,riffle)*(.25+.75*rapid)
+    let wake=breaker*.27
     for(const f of falls){
       if(abs(s-f.s)>24)continue
       const dx=x-f.x-f.nx*f.reach,dz=z-f.z-f.nz*f.reach
       wake=max(wake,1-smooth(1.7,f.width*1.52,sqrt(dx*dx+dz*dz)))
     }
-    const crest=gorge?0:sin(d*2.9+s*1.3)*cos(.48*s+d)*(.038+wake*.139)+breaker*.26
+    const crest=gorge?0:(.013+rapid*.029+breaker*.081+wake*.051)*sin(s*1.65+1.12*sin(d*.91)+.41*d)*cos(.45*s+d*.72)
     return water.write([x,h+crest,z],d*.125,s*.108,depth,wake,gorge?1.5:3.5-larches(s)+rapid)
   },!gorge)
   const mesh=water.mesh(material);mesh.renderOrder=90
+  mesh.geometry.userData.columns=across+1
+  mesh.geometry.boundingSphere.radius+=.21
   return mesh
 }
 export function createWildWater(scene,materials,portable){
@@ -179,7 +180,7 @@ export function createWildWater(scene,materials,portable){
   add(flowSurface(materials.lake,portable,...SPAN,true),330,728)
   for(let start=RIVER[0]-8;start<RIVER[1]+8;start+=80){
     const end=min(start+80,RIVER[1]+8)
-    add(flowSurface(materials.lake,portable,start,end,false),start-186,end+32)
+    add(flowSurface(materials.river||materials.lake,portable,start,end,false),start-186,end+32)
   }
   for(const f of falls)add(curtain(f,materials.spill,portable),f.s-235,f.s+57)
   const vp=new T.Matrix4(),frustum=new T.Frustum()

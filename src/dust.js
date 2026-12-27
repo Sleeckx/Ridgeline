@@ -1,14 +1,16 @@
 import {line,verge,smooth,mix,clamp,random,onSpan,underRoof,GALLERY,SPAN} from './course.js'
 import {drainage,surfaceAt} from './water.js'
 import {cascades,wetZone} from './basin.js'
-import {falls,isFreshet,millrace,brook,plunge,terraces} from './wildwater.js'
+import {falls,byRiver,isFreshet,millrace,brook,plunge,terraces} from './wildwater.js'
 import {anchor,lantern} from './structures.js'
 import {bay} from './gallery-light.js'
 import {SUN} from './alps.js'
+import {needleSources} from './forest.js'
+import {splashes} from './river-atlas.js'
 
 const {sin,cos,min,max,abs,atan2,floor,hypot}=Math
 export const DUST_LIMIT=384,STRIDE=12
-export const HAZE=0,MOTE=1,EARTH=2,DROP=3,BEAM=4,LEAF=5,MUD=6,BEAD=7
+export const HAZE=0,MOTE=1,EARTH=2,DROP=3,BEAM=4,NEEDLE=5,MUD=6,BEAD=7
 const waterSources=[...cascades,...falls]
 const bays=Array.from({length:(GALLERY[1]-GALLERY[0])/bay},(_,i)=>{
   const s=GALLERY[0]+bay*(i+.5)
@@ -47,8 +49,9 @@ export function tyreTrail(p,r,visible){
   return [sin(heading),cos(heading),ground?smooth(1,5,p.v):0,p.mud]
 }
 
-export function createDust(groundLight){
+export function createDust(groundLight,sections=[]){
   const particles=Array.from({length:ALIVE},()=>({end:-1}))
+  const crowns=needleSources(sections)
   const cells=new Map(),rand=random(0xd231631)
   const buffer=new Float32Array(DUST_LIMIT*STRIDE)
   const descriptors=Array.from({length:DUST_LIMIT},()=>({}))
@@ -57,7 +60,7 @@ export function createDust(groundLight){
   let view,zoom,aspect,level,clock,stamp
   const scene={buffer,count:0,update}
   const jitter=()=>rand()*2-1
-  const stats={dust:0,drift:0,dirt:0,spray:0,shafts:0,leaves:0,mud:0,visor:0}
+  const stats={dust:0,drift:0,dirt:0,spray:0,shafts:0,needles:0,mud:0,visor:0}
   const keys=Object.keys(stats)
 
   function add(x,y,z,rx,ry,angle,alpha,kind,r,g,b,seed,far=51){
@@ -69,7 +72,7 @@ export function createDust(groundLight){
     if(abs(x*view[0]+y*view[4]+z*view[8]+view[12])>d*aspect+pad||
        abs(x*view[1]+y*view[5]+z*view[9]+view[13])>d+pad)return
     // Fade before the lens. A stray fleck never fills the rider's screen.
-    if(kind!==BEAD)alpha*=smooth(.31,kind===HAZE?2.45:kind===BEAM?8:1.04,depth)
+    if(kind!==BEAD)alpha*=smooth(.31,kind===HAZE?2.45:kind===BEAM?8:kind===NEEDLE?2.1:1.04,depth)
     if(kind===HAZE||kind===BEAM){
       // Bound overdraw in the overlapping plumes, especially when the
       // camera is sitting inside the spray. Preserve each ellipse's aspect.
@@ -97,7 +100,7 @@ export function createDust(groundLight){
       const height=.18+3.89*rng()**1.25
       const x=r.x+u*r.c,y=verge(r,u)+height,z=r.z+u*r.n
       const sun=groundLight(s+height*SUN[2]/SUN[1],u-height*SUN[0]/SUN[1])
-      items.push({x,y,z,seed:rng(),sun,phase:rng()*6.28,size:.009+.029*rng()**2})
+      items.push({x,y,z,seed:rng(),sun,phase:rng()*6.28,size:.005+.013*rng()**2})
     }
     if(f>.15&&!underRoof(station)){
       const s=id*4+rng()*4,r=line(s),u=(rng()*2-1)*3.5
@@ -109,11 +112,17 @@ export function createDust(groundLight){
         items.push({beam:true,x:x+SUN[0]*span,y:y+SUN[1]*span,z:z+SUN[2]*span,sun,seed:rng(),span})
       }
     }
-    if(station>1792&&station<2344){
-      for(let j=0;j<4;j++){
-        const s=id*4+rng()*4,r=line(s),u=rng()*10-5.8
-        items.push({leaf:true,x:r.x+r.c*u,y:r.h+.29,z:r.z+r.n*u,
-          seed:rng(),sun:groundLight(s,u),phase:rng()*6.28,size:.055+rng()*.062})
+    const crown=crowns.get(id)
+    if(crown){
+      const {x,y,z,s,u,gold}=crown
+      // Larches shed short golden needles. Evergreens lose an occasional
+      // longer, muted brown needle. Air over a clearing has no source.
+      const count=floor(.14+gold*1.86+rng())
+      for(let j=0;j<count;j++){
+        const height=y-verge(line(s),u)
+        if(height<.8)break
+        items.push({needle:true,x,y,z,gold,height,seed:rng(),sun:groundLight(s,u),
+          phase:rng()*6.28,cycle:rng(),size:(.025+.015*rng())*(1-.46*gold)})
       }
     }
     cells.set(id,items)
@@ -131,18 +140,21 @@ export function createDust(groundLight){
       if(!band)continue
       for(const q of airCell(id)){
         const {x,y,z,seed,sun,size}=q
-        if(q.leaf){
+        if(q.needle){
           if(seed>level||steady)continue
-          const t=q.phase+clock*(.96+seed),flight=(t*.081)%1
-          const flash=sin(3.21*t),h=size*(.18+.51*abs(flash))
-          const l=(.42+.58*sun)*(.9+.49*flash)
-          const weight=smooth(.03,.24,flight)*(1-smooth(.86,1,flight))
-          add(x+sin(t)*1.47,y+4.57*(1-flight)+.17*cos(t*4),z+.53*sin(t*1.72),
-            size,h,t*.67+.57*cos(2*t),band*weight*.96,LEAF,1.03*l,(.13+.42*seed)*l,.017,seed,35)
+          const t=q.phase+clock*(2.3+seed),gold=q.gold
+          const flight=(q.cycle+clock*(.82+.58*seed)/(q.height+1.6))%1
+          const weight=smooth(0,.12,flight)*(1-smooth(.76,1,flight))
+          const drift=min(3,q.height*.68)*flight
+          const tilt=abs(sin(t*1.19)),light=(.36+.64*sun)*(.78+.36*tilt)
+          add(x+drift*(.46+.33*wind[0])+.21*sin(t),y-q.height*flight+.06*cos(2*t),
+            z+drift*wind[1]+.26*cos(.71*t),size*(.6+.4*tilt),size*.077,
+            t*.84+.49*sin(1.7*t),band*weight*.76,NEEDLE,
+            (.18+.64*gold)*light,(.115+.22*gold)*light,.028*light,seed,21)
           continue
         }
         if(q.beam){
-          if(level<.5||f<.1)continue
+          if(level<.5||f<.1||p.tour&&byRiver(p.s))continue
           const a=f*band*.14*sun*(.86+.14*sin(clock*.63+seed*8))
           add(x,y,z,span*q.span,.26+seed*.53,slope,a,BEAM,1.4,.91,.49,seed)
           continue
@@ -158,7 +170,7 @@ export function createDust(groundLight){
         const flare=.45+.55*sin(2.4*t)**2
         const light=.43+.57*sun
         const alpha=band*light*flare*(.41+.34*f)
-        add(x+drift,y+.26*cos(t*.85)+.093*sin(t*3),z+.34*cos(t),size,size*(1.15+.65*seed),q.phase+t*.58,alpha,MOTE,1.17,.77,.39,seed)
+        add(x+drift,y+.26*cos(t*.85)+.093*sin(t*3),z+.34*cos(t),size,size*1.12,q.phase+t*.58,alpha,MOTE,1,.84,.61,seed)
       }
     }
   }
@@ -188,6 +200,31 @@ export function createDust(groundLight){
   const plume=Array.from({length:112},()=>({
     seed:spraySeed(),across:spraySeed()*2-1,spin:spraySeed()*6.28,cycle:spraySeed(),radius:spraySeed()
   }))
+  // Only release small droplets at mapped hydraulic jumps. Sample a
+  // ballistic arc analytically, including after a jump in the tour.
+  function whitecaps(p){
+    if(p.s<2070||p.s>2310)return
+    for(let i=0;i<splashes.length;i++){
+      const [s,x,y,z,vx,vz,force]=splashes[i],d=abs(s-p.s)
+      if(d>=43||s<p.s-10)continue
+      const power=force*(1-smooth(24,43,d))*smooth(-10,-5,s-p.s)
+      if(power<.02)continue
+      const n=(p.tour?13:5)*level*power
+      for(let j=0;j<n;j++){
+        const {cycle,across,spin,seed,radius}=plume[(i*13+j)%plume.length]
+        const up=(1.03+seed*1.95)*power
+        const life=2*up/9.81
+        const age=(clock+cycle*3)%life
+        const t=age/life
+        const rise=up*age-4.905*age*age
+        const r=.003+.012*radius*power
+        const side=across*(.117+.63*age)
+        const opacity=power*smooth(0,.17,t)*(1-smooth(.53,1,t))
+        add(x+side+age*vx*.46,y+.084+rise,z+side*cos(spin)+age*vz*.46,
+          r,r*(1.17+.77*abs(2*t-1)),across*(1-2*t),opacity*.71,DROP,.73,.92,1.12,seed,44)
+      }
+    }
+  }
   function spray(p){
     if(p.s<382||p.s>2327)return
     for(const f of waterSources){
@@ -375,6 +412,7 @@ export function createDust(groundLight){
         drifting(p,frame.forest*(1-soaked)*(1-deck),frame.wind,steady)
         shafts(p.s)
         spray(p)
+        if(!steady)whitecaps(p)
       }
       for(const q of particles){
         if(q.end<=stamp)continue

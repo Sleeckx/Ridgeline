@@ -8,6 +8,7 @@ import {drainage} from './water.js'
 import {clamp,smooth,mix,line,verge,pos,LENGTH,LOOKOUT_END} from './course.js'
 import {SLAB,shadeUV,setDress} from './scenery.js'
 import {localInstances} from './stands.js'
+import {wetPlane} from './current.js'
 const {cos,sin,abs,PI}=Math
 
 class Batch{
@@ -45,16 +46,18 @@ class Batch{
 }
 const grid=[.28,.62,1.1,1.65,2.45,3.8,5.6,8.2,12,17,23,30]
 const shelfGrid=grid.concat([4.7,6.4,7.3,9.1,10.1,11,13,14,15,16,18.3,19.7,21.2,25,27]).sort((a,b)=>a-b)
+const riverGrid=grid.concat([4.7,6.9,9.5,10.8,13.25,14.5,15.75,18.5,20,21.5,25,27.5]).sort((a,b)=>a-b)
 function buildTerrain(o,s,reduced){
   const lateral=[960,1040,1280,2000,2080,2240].includes(s)?shelfGrid:grid
-  const b=o.road,steps=reduced?10:16,cols=steps+1+grid.length+lateral.length
+  const left=s>=1760&&s<2320?riverGrid:grid
+  const b=o.road,steps=reduced?10:16,cols=steps+1+left.length+lateral.length
   const rows=reduced?SLAB:SLAB*2
   b.columns=cols
   for(let j=0;j<=rows;j++){
     const r=line(s+SLAB*j/rows),flow=drainage(r)
     for(let k=0;k<cols;k++){
-      const n=k-grid.length
-      const u=n<0?-r.w-grid[-n-1]:n>steps?r.w+lateral[n-steps-1]:r.w*(2*n/steps-1)
+      const n=k-left.length
+      const u=n<0?-r.w-left[-n-1]:n>steps?r.w+lateral[n-steps-1]:r.w*(2*n/steps-1)
       const dist=abs(u)-r.w
       const t=.5+u*.5/r.w,du=.008*sin(r.s*.49+u*.4)+.011*sin(r.s*.16+u*.71)
       let sun=(.98+.08*cos(r.s*.31+u*1.68)+.055*sin(r.s*.64+u)+.075*sin(r.s*.098))*(1-.21*r.f),curve=flow[2]
@@ -65,12 +68,14 @@ function buildTerrain(o,s,reduced){
       const [x,y]=shadeUV(s,r.s,u)
       const vertex=shoulder(r,u)
       vertex[1]-=smooth(23.5,32.5,abs(u))*6
-      if(lateral!==grid&&(j===0||j===rows)&&n>steps&&!grid.includes(lateral[n-steps-1])){
-        const d=lateral[n-steps-1],next=grid.findIndex(a=>a>d)
+      const seam=n<0?left!==grid&&(r.s===1760||r.s===2320):n>steps&&lateral!==grid&&(j===0||j===rows)
+      const d=seam?(n<0?left[-n-1]:lateral[n-steps-1]):0
+      if(seam&&!grid.includes(d)){
+        const next=grid.findIndex(a=>a>d),side=n<0?-1:1
         const a=grid[next-1],b=grid[next]
-        const left=shoulder(r,r.w+a),right=shoulder(r,r.w+b)
-        left[1]-=smooth(23.5,32.5,r.w+a)*6;right[1]-=smooth(23.5,32.5,r.w+b)*6
-        for(let id=0;id<3;id++)vertex[id]=mix(left[id],right[id],(d-a)/(b-a))
+        const lo=shoulder(r,side*(r.w+a)),hi=shoulder(r,side*(r.w+b))
+        lo[1]-=smooth(23.5,32.5,r.w+a)*6;hi[1]-=smooth(23.5,32.5,r.w+b)*6
+        for(let id=0;id<3;id++)vertex[id]=mix(lo[id],hi[id],(d-a)/(b-a))
       }
       if(r.s>=1600&&r.s<1760)sun*=galleryLight(r,u)
       const i=b.point(vertex,t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
@@ -176,6 +181,7 @@ export function buildSection(station,portable){
 
 export function sectionGroup({station,geometry,instances},materials,portable){
   const group=new T.Group()
+  if(station>=1120&&station<2320)for(const row of instances)if(!row.tree)row.wet=wetPlane(row)
   group.userData={station,instances,outcrops:instances.filter(t=>!t.tree&&t.radius>.26)}
   for(const [name,shape] of Object.entries(geometry)){
     const mesh=new T.Mesh(shape,materials[name])

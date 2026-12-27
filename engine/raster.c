@@ -156,13 +156,33 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
         }
         color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
       }else if(m->type==11){
-        color=lakeSurface(u,v,red*z,green*z,blue*z,ray,z);
+        float opacity=1;
+        color=lakeSurface(level,u,v,red*z,green*z,blue*z,ray,z,&opacity);
+        // Keep the existing depth and colour until the thin edge has been
+        // blended over the actual submerged triangles in display space.
+        if(Z[i]>0){
+          float distance=(1/Z[i]-z)*MAX(.22f,ABS(ray.y));
+          // Foam goes opaque away from the contact, with no threshold
+          // at which a single bright pixel skips the entire edge blend.
+          float edge=ramp(.008f,.38f,distance);
+          opacity=MIN(opacity,.24f+.76f*edge);
+        }
+        if(opacity<.999f&&Z[i]>0){
+          Vec front=rgb(display(aerial(color,ray,z)));
+          Vec result=blend(rgb(rgba[i]),front,opacity);
+          rgba[i]=pack(result.x,result.y,result.z);Z[i]=iz;
+          continue;
+        }
       }else if(m->type==12){
         color=spillColor(u,v,red*z,green*z,blue*z);
         if(color.x<0)continue;
       }else if(m->type==8||m->type==15){
         Vec stone=gneiss(level,lod,ray,z,lat*z,water*z);
         color=(Vec){stone.x*red*z,stone.y*green*z,stone.z*blue*z};
+        if(m->type==8&&u<.6f){
+          const float wet=1-ramp(.04f,.47f,u+.0017f*(stone.y-75));
+          color.x*=1-.43f*wet;color.y*=1-.39f*wet;color.z*=1-.31f*wet;
+        }
       }else{
         u32 value=level.data?sample(level,u,v,m->repeat):0xffffffff;
         if(m->alpha&&(value>>24)<(m->type==6?96:m->type==3?74:102))continue;
@@ -231,6 +251,15 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   }
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
+    if(m->type==11&&a.b>2){
+      const Mip chart=m->level[0];
+      float x=a.x+100,z=-a.z-1636;
+      u32 field=riverSample(chart,x,z);
+      float crest=((field>>16)&255)*.00392157f;
+      float swell=sinfFast(x*2.4f+z*2.1f-env[20]*3.21f);
+      a.y+=(crest*.12f+swell*.054f*(crest+.12f))*ramp(.25f,.55f,(field>>24)*.00392157f);
+      a.r=(sample(chart,(324+x*(155.f/80))/(chart.w-1),(2785+z*(319.f/464))/(chart.h-1),0)&255)*.00392157f;
+    }
     if(model&&(m->type==10||m->type==13)){
       // Rigid bike parts need full pitch, yaw, roll and spinning axles.
       Vec p={a.x,a.y,a.z},n=normals[i];
@@ -283,6 +312,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       float sun=MAX(0,solar(n));
       if(m->type==8){
         a.lat=n.x;a.water=n.y;
+        a.u=a.y-(x*model[7]+z*model[11]+model[15]);
         a.r*=.43f+sun*.86f;a.g*=.48f+sun*.71f;a.b*=.57f+sun*.53f;
       }else if(m->type==9){
         a.r*=.66f+.65f*sun;a.g*=.7f+.46f*sun;a.b*=.77f+.32f*sun;
@@ -422,7 +452,7 @@ static inline int hiddenPatch(Patch p,int type){
   int y0=(int)MAX(0,top-1),y1=ceiling(MIN(H,bottom+1));
   if(y0>=y1||x0>=x1)return 1;
   float near=1.001f/(d-delta);
-  if(near<(type==4?1.f/220.f:1.f/12.f)&&H<=4096){
+  if(type!=11&&near<(type==4?1.f/220.f:1.f/12.f)&&H<=4096){
     if(y0>=lastUncovered)return 1;
     int j=y0;
     for(;j<y1;j++)if(spanEnd[j]>x0&&spanStart[j]<x1)break;
@@ -431,7 +461,9 @@ static inline int hiddenPatch(Patch p,int type){
   return covered(x0,y0,x1,y1,near);
 }
 API void terrain(Vertex *verts,u32 *index,Patch *patches,int count,int material){
-  if(materials[material].type!=2){
+  // Water can cover a completely filled opaque framebuffer. Cull its
+  // tiles against depth, never against the spans reserved for sky.
+  if(materials[material].type==4||materials[material].type==5){
     skySpans(materials[material].type==4?1.f/220.f:1.f/12.f);
     if(!lastUncovered)return;
   }

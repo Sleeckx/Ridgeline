@@ -8,6 +8,7 @@ import {buildSection,sectionGroup,warmLandmarks} from '../src/track.js'
 import {line} from '../src/course.js'
 import {tourPose} from '../src/tour.js'
 import {terrainWindows} from '../src/terrain-window.js'
+import {flowSurface} from '../src/tarn.js'
 
 function prepare(...meshes){
   const scene=new T.Scene()
@@ -86,6 +87,28 @@ test('near and far banks, shelf and road never trim the visible edge when switch
     rangeDetail(slopes,p.s,'High')
     for(const mesh of slopes)checkWindow(mesh,camera)
   }
+})
+test('a zoomed river view retains all visible water and honours the station gate',()=>{
+  const mesh=flowSurface(new T.MeshBasicMaterial(),false,2122,2202,false)
+  mesh.userData.watercourse=true
+  prepare(mesh)
+  let trimmed=false
+  for(const system of [T.WebGLCoordinateSystem,T.WebGPUCoordinateSystem]){
+    for(const t of [.1,.45,.95]){
+      const p=tourPose(12,t,5,0,-.17,2.4)
+      const camera=new T.PerspectiveCamera(p.tour.fov,.48,.12,23000)
+      camera.coordinateSystem=system
+      camera.position.fromArray(p.tour.eye)
+      camera.rotation.set(p.pitch,-p.heading,0,'YXZ')
+      mesh.visible=true
+      const fraction=checkWindow(mesh,camera)
+      if(fraction<.75)trimmed=true
+      mesh.visible=false
+      mesh.parent.onBeforeRender(null,null,camera)
+      assert.equal(mesh.visible,false)
+    }
+  }
+  assert.ok(trimmed)
 })
 test('warmup prepares every tree and granite LOD even if none are visible at the start',async()=>{
   const scene=new T.Scene(),group=new T.Group(),material=new T.MeshBasicMaterial()

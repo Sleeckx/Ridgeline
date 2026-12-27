@@ -305,8 +305,14 @@ function outcrop(tex,a){
   const mossLine=smoothstep(.59,.91,n.y).mul(smoothstep(.065,.19,moss.g.sub(g.r.mul(.11)))).mul(.83)
   const mineral=g.mul(grit.mul(1.89).add(.51)).mul(vec3(.73,.85,1.06))
   const fracture=smoothstep(.047,.23,g.g).mul(.47).add(.61)
-  m.colorNode=mix(mineral.mul(fracture),moss.mul(.73),mossLine).mul(occlusion)
-  m.roughnessNode=clamp(grit.r.mul(.61).add(.609),.58,.95)
+  // Spray darkens the lower facets. A broken capillary fringe reaches up
+  // the grain, while the saturated band next to the water catches glints.
+  const plane=attribute('waterline','vec3')
+  const height=p.y.sub(dot(p.xz,plane.xy).add(plane.z)).toVarying('vRockClearance')
+  const damp=smoothstep(.04,.48,height.add(g.g.mul(.59)).sub(grit.r.mul(.42))).oneMinus()
+  m.colorNode=mix(mineral.mul(fracture),moss.mul(.73),mossLine.mul(damp.oneMinus()))
+    .mul(occlusion).mul(mix(vec3(1),vec3(.33,.39,.45),damp))
+  m.roughnessNode=mix(clamp(grit.r.mul(.61).add(.609),.58,.95),float(.215),damp)
   m.normalNode=viewNormal(stone)
   const ambient=vec3(.009,.013,.024).mul(occlusion)
   m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vStoneLight')).add(ambient),p),1))()

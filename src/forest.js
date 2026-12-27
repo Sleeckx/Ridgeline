@@ -1,8 +1,39 @@
-import {line,mix,smooth,random,LENGTH} from './course.js'
+import {line,mix,smooth,random,LENGTH,SPAN,GALLERY} from './course.js'
 import {SUN} from './alps.js'
 import {shoulder} from './shoulders.js'
 
 const {sin,cos,abs,min,max}=Math
+// The same patch of gold controls both crown colour and autumn needle fall.
+// The rest of the conifers retain their needles through the winter.
+export function larchGold(s,x,z){
+  if(s<=1760||s>=2365)return 0
+  return smooth(1760,1860,s)*(1-smooth(2290,2365,s))
+    *smooth(-.66,.47,sin(z*.071+x*.126)+.52*cos(x*.17-z*.034)+.26*sin(x*89.1))
+}
+
+// Index the surviving roadside crowns once, after clearings and riverbank
+// transplants. Each four-metre air cell can draw from at most one tree.
+export function needleSources(sections){
+  const cells=new Map()
+  for(const {instances} of sections)for(const row of instances){
+    if(!row.tree||row.distant||row.tall<3)continue
+    const s=row.station
+    if(s<0||s>=LENGTH||s>SPAN[0]-6&&s<SPAN[1]+6||s>GALLERY[0]-6&&s<GALLERY[1]+6)continue
+    const m=row.matrix.elements,x=m[12],z=m[14],r=line(s)
+    const u=(x-r.x)*r.c+(z-r.z)*r.n
+    // Shed from a low bough facing the trail, never from a distant hillside.
+    const reach=min(row.spread*.46,abs(u)-r.w+.85)
+    const lateral=u-Math.sign(u)*reach
+    if(reach<=0||abs(lateral)>r.w+2.7)continue
+    const id=Math.floor(s/4),prior=cells.get(id)
+    if(prior&&abs(prior.u)<=abs(lateral))continue
+    const y=m[13]+row.tall*(row.variant===3?.56:.35)
+    if(y<r.h+.9||y>r.h+12)continue
+    cells.set(id,{s,u:lateral,x:r.x+r.c*lateral,y,z:r.z+r.n*lateral,gold:larchGold(s,x,z)})
+  }
+  return cells
+}
+
 // Cross-slope bands of younger trees let the low sun reach the forest
 // floor. Project these gaps towards the sun in world space so the lighting
 // and the crowns we actually see agree, even around a switchback.

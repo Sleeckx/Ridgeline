@@ -50,11 +50,11 @@ export function airLight(scene,a,stage){
       const glimmer=saturate(k.r.mul(1.35).add(k.g.mul(.4)).sub(.22))
       opacity.mulAssign(t.mul(t).mul(glimmer))
     }).ElseIf(kind.lessThan(5.5),()=>{
-      const vein=q.y.add(q.x.mul(q.x).mul(.21)).sub(.12)
-      const rim=abs(vein).add(abs(q.x).mul(.75))
-      opacity.mulAssign(smoothstep(.72,.93,rim).oneMinus())
-      rgb.mulAssign(smoothstep(-.07,.08,vein).mul(.61).add(.68)
-        .add(smoothstep(0,.091,abs(vein)).oneMinus().mul(.36)))
+      // Narrow blade, a slight bow and a single tapered tip.
+      const axis=q.y.add(q.x.mul(q.x).mul(.26))
+      const blade=abs(axis).add(smoothstep(-.35,1,q.x).mul(.63))
+      opacity.mulAssign(smoothstep(.31,.79,blade).oneMinus().mul(t.mul(3).clamp()))
+      rgb.mulAssign(smoothstep(-.27,.18,axis).mul(.55).add(.71))
     }).ElseIf(kind.lessThan(6.5),()=>{
       // Irregular clods with a wet facet and a broken, darker underside.
       const grain=texture(a.weather,q.mul(.021).add(vec2(seed,seed.mul(6.7)))).level(0).r.sub(.5)

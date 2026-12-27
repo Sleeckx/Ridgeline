@@ -92,45 +92,104 @@ static inline Vec nearMirror(Vec origin,Vec out,float z,Vec distant,float streng
   }
   return distant;
 }
-static inline Vec lakeSurface(float u,float v,float depth,float wake,float kind,Vec ray,float z){
+// The same world-space chart as src/current.js. The fourth channel is
+// optical thickness and remains independent of the advected foam.
+static inline u32 riverSample(Mip chart,float x,float z){
+  return sample(chart,(x*6-.5f)/(chart.w-1),(z*6-.5f)/(chart.h-1),0);
+}
+static inline u32 wavelets(Mip chart,float u,float v){
+  return sample(chart,(frac(u)*320+.5f)/(chart.w-1),(frac(v)*320+2784.5f)/(chart.h-1),0);
+}
+static inline Vec waveTint(u32 value){
+  Vec t=rgb(value);
+  return (Vec){t.x/255.f,t.y/255.f,t.z/255.f};
+}
+static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,float kind,Vec ray,float z,float *alpha){
   const int flow=kind>1.21f,current=kind>2;
   float clock=env[20],wind=clock*.009f;
   const float flats=current?1-ramp(2.5f,3.5f,kind):0,rapid=ramp(3.5f,4.5f,kind);
-  v-=current?clock*(.312f-.117f*flats+.369f*rapid):0;
-  const Vec a=noiseField(u*.38f+wind,v*1.71f-wind);
-  const Vec b=noiseField(v*1.34f-1.6f*wind,u*.83f+2.2f*wind);
   const float x=env[17]+ray.x*z,w=env[19]+ray.z*z;
+  const float near=1-ramp(9,53,z);
+  const float sunlit=localCloud*(current?.43f+.57f*depth:1);
+  Vec a,b;
+  float speed=0,fold=0;
+  if(current){
+    float sx=x+100,sy=-w-1636;
+    u32 field=riverSample(chart,sx,sy);
+    float vx=((float)(field&255)-128)*(7.f/126),vy=((float)((field>>8)&255)-128)*(7.f/126);
+    depth=SAT(((float)(field>>24)-64)/191.f);
+    wake=MAX(wake,((field>>16)&255)*.00392157f);
+    speed=SAT(root(square(vx)+square(vy))*.21f);
+    float t=.94f*clock+sx*.027f+sy*.018f;
+    float f=frac(t)-.5f,g=frac(t+.5f)-.5f,fade=ABS(f)*2;
+    float ax=sx-vx*(f/.94f),az=sy-vy*(f/.94f),bx=sx-vx*(g/.94f),bz=sy-vy*(g/.94f);
+    int step=(int)(fade*256);
+    u32 sea=bi(wavelets(chart,ax*.124f,az*.124f),wavelets(chart,bx*.124f,bz*.124f),step);
+    a=waveTint(sea);
+    fold=((sea>>24)/255.f-.621f)*1.52f;
+    if(near>.025f&&env[28]>.36f){
+      float gx=clock*.047f,gy=-clock*.073f;
+      u32 ripples=bi(wavelets(chart,az*.333f+gx,ax*.333f+gy),wavelets(chart,bz*.333f+gx,bx*.333f+gy),step);
+      b=waveTint(ripples);
+      fold+=((ripples>>24)/255.f-.621f)*.52f;
+    }else b=(Vec){.5f,.5f,.31f};
+  }else{
+    a=noiseField(u*.38f+wind,v*1.71f-wind);
+    b=noiseField(v*1.34f-1.6f*wind,u*.83f+2.2f*wind);
+  }
   const float impact=flow?wake:0;
   const float rim=a.y+b.x*.39f;
-  const float rough=flow?1+.94f*rapid:.44f;
+  const float rough=flow?1:.44f;
   const float swell=.0038f*sinfFast(x*.62f+w*.83f-clock*.67f);
   const float soften=1-.63f*ramp(10,104,z);
-  const float dx=(.035f*(a.x+b.y-1)+swell)*soften*rough,dy=((.064f*(a.y+b.x-1)+swell)*rough+impact*rim*.081f)*soften;
+  float dx=(.035f*(a.x+b.y-1)+swell)*soften*rough,dy=((.064f*(a.y+b.x-1)+swell)*rough+impact*rim*.081f)*soften;
+  if(current){
+    float wave=(.112f+.209f*rapid+.34f*wake+.181f*speed)*(.21f+.79f*near)*(1-.53f*flats);
+    dx=wave*(a.x-.5f+.61f*near*(b.y-.5f));
+    dy=wave*(a.y-.5f+.61f*near*(b.x-.5f))+.032f*speed;
+  }
   Vec view=unit(ray);
   float mu=SAT(-view.y-view.x*dx-view.z*dy);
   Vec bent={view.x+2*mu*dx,view.y,view.z+2*mu*dy};
   Vec out=unit((Vec){bent.x,bent.y+2*mu,bent.z});
   Vec reflected=reflection(bent,-2*(view.x*dx+view.z*dy),z);
-  float f=(flow?.113f:.212f)+.72f*(.02f+.98f*fifth(1-mu));
+  float fresnel=.02f+.98f*fifth(1-mu);
+  float f=(flow?.113f:.212f)+.72f*fresnel;
   if(!current)reflected=nearMirror(ray,out,z,reflected,.87f*(1-impact));
+  else if(near>.01f){
+    float stride=.84f+4.5f*dx;
+    u32 edge=riverSample(chart,x+100+out.x*stride,-w-1636-out.z*stride);
+    float bank=(1-ramp(66,166,(float)(edge>>24)))*near;
+    reflected=blend(reflected,(Vec){43,60,69},bank*.92f);
+    if(env[28]>.53f&&f>.26f)reflected=nearMirror(ray,out,z,reflected,(1-impact)*near*.7f);
+  }
   float deep=ramp(.04f,.9f,depth+(b.y-.5f)*.29f);
   Vec base;
-  if(current){
-    base=blend((Vec){57,187,172},(Vec){19,97,118},deep);
-    base.x+=flats*47;base.y+=flats*11;base.z-=flats*21;
-  }else if(flow)base=blend((Vec){35,107,126},(Vec){13,45,73},deep);
-  else base=blend((Vec){76,159,128},(Vec){13,77,82},deep);
-  float light=(localCloud*.84f+.17f)*(flow?1:1-.69f*wake);
+  float light=(sunlit*.84f+.17f)*(flow?1:1-.69f*wake);
   float caustic=(1-ramp(.011f,.069f,ABS(a.x+b.y-1)))*(1-deep)*(1-f)*(.46f+a.z)*soften;
-  base.x+=caustic*31;base.y+=caustic*72;base.z+=caustic*62;
+  if(current){
+    deep=ramp(.025f,.87f,depth);
+    base=blend((Vec){54+20*flats,128-15*flats,115-25*flats},(Vec){20+9*flats,80,93-10*flats},deep);
+    float close=1-ramp(.015f,.39f,depth);
+    light*=1-.53f*close;
+    caustic*=1-close;
+  }else if(flow)base=blend((Vec){35,107,126},(Vec){13,45,73},deep);
+  else base=blend((Vec){63,120,99},(Vec){13,77,82},deep);
+  base.x+=caustic*14;base.y+=caustic*34;base.z+=caustic*27;
   float glow=SAT(solar(out));
   glow=eighth(eighth(eighth(glow)))*glow;glow=glow*glow*3.55f*65025.f;
   Vec sky={root(LERP(square(base.x)*light,square(reflected.x),f)+glow),
     root(LERP(square(base.y)*light,square(reflected.y),f)+glow*.73f),
     root(LERP(square(base.z)*light,square(reflected.z),f)+glow*.47f)};
   float foam=impact*ramp(.63f,1.136f,rim+b.z*.51f);
-  float edge=(1-ramp(0,.29f,depth))*ramp(.5f,.85f,b.x+a.z*.26f)*.66f;
-  return blend(sky,(Vec){214,244,258},MAX(foam,edge));
+  if(current){
+    float lace=a.z*.64f+b.z*.4f-.32f;
+    float streak=wake*.879f+lace*(near*.9f+.1f)+fold*(near*.47f+.53f);
+    foam=ramp(.46f,1.22f,streak)*ramp(.068f,.44f,wake);
+  }
+  *alpha=LERP(current?.22f:.33f,1,MAX(ramp(.01f,current?.53f:.37f,depth),MAX(foam,fresnel)));
+  float tint=root((.68f*sunlit+.27f)*(.64f+b.y*.59f)*(current?.74f+.26f*ramp(.015f,.39f,depth):1));
+  return blend(sky,(Vec){222*tint,243*tint,253*tint},foam*.87f+.105f*impact);
 }
 static inline Vec spillColor(float u,float v,float edge,float plume,float body){
   float t=v-env[20];

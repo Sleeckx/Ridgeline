@@ -4,7 +4,7 @@
 
 - The track worker constructs each of the 33 batches before the countdown. The terrain, bridge, gallery, cables and lamps are static. Only the rider, suspension, aircraft, cabins, water, weather, shadows and airborne particles need to change during a ride. The renderer prepares representative materials ahead of their first appearance and restores culling even when shader compilation fails.
 - Auto measures completed frames and tunes resolution during the countdown. It also measures how many triangles would go into visible trees and stones. It reduces distant detail gradually when the scene exceeds the current geometry budget. Camera cuts reset that history. A second index range shares mountain vertices with the detailed mesh.
-- Sun and occlusion on the bridge deck and in the gallery are baked into the track vertices. The sky and cloud field modulate broad illumination. Backlit needles and leaves transmit a little warm light. Wet clay darkens while its surface film reflects light. A moving wheel displaces the water and leaves compressed lug marks.
+- Sun and occlusion on the bridge deck and in the gallery are baked into the track vertices. The sky and cloud field modulate broad illumination. Backlit needles transmit a little warm light. Only nearby roadside conifers shed needles. Their colour and density follow the crown tint. Reduced motion suppresses the effect. Wet clay darkens while its surface film reflects light. A moving wheel displaces the water and leaves compressed lug marks.
 - Small pools use the mountain silhouette and a compact sky lookup. The covered gallery and its portal drains stay dry in both renderers, including the tyre contact and sound survey. WebGPU can also capture a clipped reflection of the real scene on the lake and gorge. Auto restricts that extra camera to the tour when it has headroom. High can enable it on a ride. The fallback projects rays into the existing depth buffer for near reflections. At low resolution it reuses rough soil lighting within a 2×2 group of pixels.
 - The portable renderer tests a terrain patch’s projected bounding box against the depth buffer. Patches crossing the near plane remain eligible. The updated bounds produced identical pixels in an offscreen comparison of 122 helmet, chase and tour views on the same machine at 181×376.
 - The air effects share one depth-tested batch. The rear wheel samples the actual surface. Throttle, tyre rotation, speed, braking, side slip, terrain and landing force affect the roost. A contact above a bridge joint can produce a sound but never ejects dirt. The gallery blends four damped stereo reflections into the engine and tyre sounds while the open-air ambience falls away.
@@ -24,6 +24,18 @@ The 0.6.1 to 0.6.2 comparison covered 25 WebGPU samples at 179 × 372 pixels. Su
 Version 0.6.3 replaces repeated falling sheets with six different flow profiles. Each surveyed drop defines the trajectory, terrain and particle origins. The lake is still, with a pier and a boathouse in its reflection. The lower waterway changes width and depth at gravel bars. The mill turns through one bucket every 0.8 seconds. The arch adds a short, open echo. Steering and the camera remain in the road frame as the route approaches the two falls.
 
 The arch mesh follows 36 sections across a rock spur. Its underside cannot hang below the riding envelope. The shadow baker projects the same triangulated surface into the contact atlas. Rebuild lighting after changing the arch, placements or alignment. Both renderers use the same metre-scale projection for granite across the rim and the buttresses.
+
+## River flow and wet rock in 0.6.5
+
+The river survey covers 502 m of track. Run `npm run river` and `npm run build` together if the track geometry, river profile, stone placement, survey or wave spectrum changes. The generator updates both the hashed PNG in `dist/assets` and the spray contacts in `src/river-atlas.js`. Commit them together with the regenerated bundles and service worker.
+
+The bake samples the water, bed and rock triangles in world space. A rock blocks the channel only where its vertical extent reaches the water. A depth-weighted potential solve directs flow into open channels. Near the downstream faces, a short reverse current approximates separated flow. The generator carries entrained air down the resulting velocity field, with a shorter persistence in still water.
+
+One 707 KiB texture holds velocity, foam, optical thickness, sunlight visibility and a repeating capillary wave tile. Two moving samples crossfade as they restart. The result remains bounded over long sessions. The game blends shallows over the submerged geometry and darkens stone near the local river slope. This approximates a steady flow around fixed obstacles. The bike does not change the large-scale river current.
+
+For the WebGPU tour of Larch Valley, Aerial Tramway and Amber Rapids, a reflected camera follows the local water slope on High or when Auto has enough headroom. It fades into the distant sky and hillside outside that reach. The longest side of the capture is capped at 384 pixels. Timed rides and Speed skip the river camera. The portable renderer reuses opaque colour and depth for nearby reflections.
+
+To check the effect, pause the tour and pinch to 2.4×. Compare the foam around the boulder bar at Amber Rapids with the calmer Larch Valley bank. Run `node --test test/river.test.mjs test/dust.test.mjs` to check the flow split, lee current, shoreline contacts, camera budget and local needle fall.
 
 ## References
 
