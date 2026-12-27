@@ -26,7 +26,7 @@ function prepareClouds(){
 // Never let a backlog of rendered input states build up. While busy we only
 // remember the latest pose. A resize is delivered with the next actual frame.
 export function threadedScene(worker,target,onFailure){
-  const renderer={software:true,completedFrames:0}
+  const renderer={software:true,completedFrames:0,drawMs:0}
   let busy=false,pending,frame,light,resizePending,scale=1,tier='Auto'
   function resize(value=scale,quality=tier){
     scale=value;tier=quality
@@ -63,6 +63,7 @@ export function threadedScene(worker,target,onFailure){
         light=data.light;started=true;resolve(scene)
       }else{
         renderer.completedFrames++
+        renderer.drawMs+=data.drawMs||0
         renderer.onframe?.(frame)
         busy=false;submit()
       }

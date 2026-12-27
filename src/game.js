@@ -6,6 +6,7 @@ import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 import {keepScreenAwake} from './awake.js'
 import {paceControl,openingScale,frameCounter} from './pace.js'
+import {rideClock} from './ride-clock.js'
 const $=id=>document.getElementById(id)
 const awake=keepScreenAwake(window,held=>{
   const status=$('screenState')
@@ -19,12 +20,13 @@ const params=new URLSearchParams(location.search)
 const graphics={forceWebGL:params.get('renderer')==='webgl2'||params.has('forceWebGL'),software:params.get('renderer')==='wasm'}
 const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
-let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,frameId=0
+let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0
+const clock=rideClock(loop)
 let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
 let lookTouch,personal,lookTime=0,lookFrame=0
 let manualHelmet=null
 let touch=null,launchTime=0,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer
-let pace,rememberedScale,completed,perfTime=0,frames=0
+let pace,rememberedScale,completed,perfTime=0,frames=0,refreshes=0,lastDrawMs=0
 const keys=new Set()
 function notify(message){
   $('message').textContent=message;$('message').hidden=false
@@ -58,7 +60,7 @@ function change(value){
   $('load').hidden=mode!=='loading'
   $('modal').hidden=!['pause','settings','error','configure','install','installing'].includes(mode)
   $('fps').hidden=!(live&&data.fps)
-  if(!live){cancelAnimationFrame(frameId);releaseTouch();keys.clear();hopQueued=false;launchTime=0}
+  if(!live){clock.stop();releaseTouch();keys.clear();hopQueued=false;launchTime=0}
   updateButtons()
   mixAudio.drive(mode,p,data.sound)
 }
@@ -266,10 +268,12 @@ function lookAround(now){
   idleFrame=requestAnimationFrame(lookAround)
 }
 function revive(){
-  last=performance.now();acc=0;frames=0;perfTime=0
+  acc=0;frames=0;perfTime=0;refreshes=0
+  lastDrawMs=world.renderer.drawMs||0
+  $('fps').textContent=''
   completed=frameCounter(world.renderer)
   pace?.resume()
-  cancelAnimationFrame(frameId);frameId=requestAnimationFrame(loop)
+  last=clock.start(world.renderer.completedFrames!=null)
 }
 async function start(){
   if(mode==='loading')return
@@ -375,9 +379,12 @@ function paint(){
   pose=steeringPose(p,calm,bob+Math.sin(elapsed*2)*.24*calm)
   if(world.renderer.software&&!world.renderer.onframe)placeBike(pose)
 }
-function loop(t){
+function loop(t,refresh){
   if(!['race','count','coast'].includes(mode))return
+  if(refresh)refreshes++
   const realDt=Math.max(0,(t-last)/1000)
+  // A native callback just after a gap update needs no duplicate submission.
+  if(world.renderer.completedFrames!=null&&realDt<.004)return
   let dt=clamp(realDt,0,.48)
   last=t;elapsed+=dt
   if(mode==='count'){
@@ -419,11 +426,15 @@ function loop(t){
   }
   frames+=delivered;perfTime+=realDt
   if(perfTime>1.3){
-    if(data.fps)$('fps').textContent=world.backend+' · '+Math.round(frames/perfTime)+' FPS'
-    frames=0;perfTime=0
+    const drawMs=world.renderer.drawMs||0
+    if(data.fps){
+      const work=frames&&drawMs>lastDrawMs?' · '+Math.round((drawMs-lastDrawMs)/frames)+' ms/draw':''
+      const cadence=refreshes/perfTime<12?' · '+Math.round(refreshes/perfTime)+' Hz browser':''
+      $('fps').textContent=world.backend+' · '+Math.round(frames/perfTime)+' FPS'+work+cadence
+    }
+    lastDrawMs=drawMs;frames=0;perfTime=0;refreshes=0
   }
   paint();render()
-  frameId=requestAnimationFrame(loop)
 }
 $('settings').onclick=()=>options()
 $('sound').onclick=toggle
@@ -448,6 +459,7 @@ addEventListener('keyup',e=>keys.delete(e.key))
 addEventListener('blur',()=>{releaseTouch();keys.clear();hopQueued=false})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
+    clock.stop()
     if(mode==='race'||mode==='count')pause()
     mixAudio.suspend()
   }else{
