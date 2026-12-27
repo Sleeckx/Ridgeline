@@ -1,5 +1,4 @@
-import {line,roadHeight,LENGTH,random,onSpan,GALLERY} from './course.js'
-import {bay} from './gallery-light.js'
+import {line,roadHeight,LENGTH,random,onSpan,GALLERY,smooth} from './course.js'
 import {clamp01,ramp,mix} from './alps.js'
 import {sprayRunoff,wetZone} from './basin.js'
 const {abs,max,min,sin,cos,exp,floor}=Math
@@ -9,6 +8,9 @@ const {abs,max,min,sin,cos,exp,floor}=Math
 const step=.5,N=1+(LENGTH+130)/step
 const channels=[new Float32Array(N),new Float32Array(N)]
 export const catchments=[]
+// The portal drains extend beyond the roof. Leave a dry margin for both
+// wheels, the coarser one-metre road mesh and the tail of the spray sound.
+const exposure=s=>smooth(8,16,max(GALLERY[0]-s,s-GALLERY[1]))
 function bowl(s,side){
   const at=d=>{const r=line(d);return roadHeight(r,r.w*side*.44)}
   return (at(s-1.6)+at(s+1.6)-2*at(s))*.5
@@ -25,6 +27,7 @@ function survey(){
     }
   }
   function catchment(s,side,half,strength){
+    if(!exposure(s))return
     const channel=channels[side>0?1:0]
     for(let i=Math.max(0,floor((s-2.2*half)/step));i<=Math.min(N-1,Math.ceil((s+half*2.2)/step));i++){
       const t=(i*step-s)/half
@@ -60,10 +63,12 @@ function survey(){
       channel[i]=max(channel[i],v*exp(-(((i*step-at)/half)**2))+.037)
     }
   }
-  // Seepage runs along the foot of the covered wall. Keep it in the
-  // same survey as tyre contact, wet clay, spray and the reflected lights.
-  for(let s=GALLERY[0]+bay*1.41;s<GALLERY[1]-5;s+=bay*2){
-    if(!catchments.some(b=>abs(s-b.s)<4.5))catchment(s,1,2.26,1.04)
+  // Apply shelter last, after every hollow and clay patch has contributed.
+  // The mesh, wheel contacts and forward visibility all sample these arrays.
+  for(let i=(GALLERY[0]-16)/step;i<=(GALLERY[1]+16)/step;i++){
+    const rain=exposure(i*step)
+    channels[0][i]*=rain
+    channels[1][i]*=rain
   }
 }
 survey()

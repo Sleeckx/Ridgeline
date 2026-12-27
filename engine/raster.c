@@ -117,7 +117,7 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
     float uz=(c->u-a->u)*invh-du*xm, vz=(c->v-a->v)*invh-dv*xm, zz=(c->z-a->z)*invh-dz*xm;
     float az=1.f/(a->z+b->z+c->z),u0=(a->u+b->u+c->u)*az,v0=(a->v+b->v+c->v)*az;
     float footprint=MAX((ABS(du-dz*u0)+ABS(uz-zz*u0))*m->level[0].w,(ABS(dv-dz*v0)+ABS(vz-zz*v0))*m->level[0].h)*az*2.7f;
-    if(m->type==8)footprint=.408f*az*m->level[0].w/focal;
+    if(m->type==8||m->type==15)footprint=.408f*az*m->level[0].w/focal;
     while(footprint>2.0f&&lod<m->count-1){lod++;footprint*=.5f;}
     if(m->type==6&&lod>0)lod--;
   }
@@ -160,7 +160,7 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
       }else if(m->type==12){
         color=spillColor(u,v,red*z,green*z,blue*z);
         if(color.x<0)continue;
-      }else if(m->type==8){
+      }else if(m->type==8||m->type==15){
         Vec stone=gneiss(level,lod,ray,z,lat*z,water*z);
         color=(Vec){stone.x*red*z,stone.y*green*z,stone.z*blue*z};
       }else{

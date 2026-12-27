@@ -74,8 +74,8 @@ function art(){
 }
 function portableMaterials(tex){
   const table={}
-  for(const name of ['road','rock','bough','bark','grass','flag','board','post','gate','finish','massif','slope','timber','iron','masonry']){
-    const source={road:'dirt',grass:'flora',slope:'floor',rock:'gneiss',masonry:'gneiss'}[name]||name
+  for(const name of ['road','rock','bough','bark','grass','flag','board','post','gate','finish','massif','slope','timber','iron','masonry','arch']){
+    const source={road:'dirt',grass:'flora',slope:'floor',rock:'gneiss',masonry:'gneiss',arch:'gneiss'}[name]||name
     table[name]={name,map:tex[source],alphaTest:['bough','grass','flag'].includes(name),userData:{}}
   }
   table.road.userData={shadow:tex.shadows,ground:tex.floor,rock:tex.rock}

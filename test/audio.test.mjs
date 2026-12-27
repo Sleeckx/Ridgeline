@@ -4,6 +4,7 @@ import {contacts,Mix} from '../src/audio.js'
 import {acoustics,wallReturns,overheadSound} from '../src/acoustics.js'
 import {tourPose} from '../src/tour.js'
 import {fallsSound} from '../src/basin.js'
+import {bankSound} from '../src/acoustics.js'
 import {reset,step,STEP} from '../src/physics.js'
 import {line} from '../src/course.js'
 
@@ -148,4 +149,19 @@ test('turning around in the tour reverses pan for rotors, cable rollers and fall
     assert.ok(Math.abs(pan+right)<1e-8&&v===w&&v>0)
   }
   assert.equal(overheadSound(reset()),undefined)
+})
+
+test('the mill wheel and quiet landing stay local and follow the listener',()=>{
+  assert.equal(bankSound(reset()),undefined)
+  for(const [index,name] of [[6,'landing'],[11,'timber-wheel']]){
+    const p=tourPose(index,.52,8,.45),a=bankSound(p)
+    assert.equal(a.name,name)
+    assert.ok(a.gain>.2&&Math.abs(a.pan)>.19)
+    p.heading+=Math.PI
+    const b=bankSound(p)
+    assert.ok(Math.abs(a.pan+b.pan)<1e-8&&a.gain===b.gain)
+  }
+  const [, ,gorge]=fallsSound(tourPose(3,.51,8))
+  const [, ,rapids]=fallsSound(tourPose(12,.51,8))
+  assert.ok(rapids>gorge+.3)
 })

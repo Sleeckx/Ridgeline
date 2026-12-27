@@ -95,26 +95,32 @@ static inline Vec nearMirror(Vec origin,Vec out,float z,Vec distant,float streng
 static inline Vec lakeSurface(float u,float v,float depth,float wake,float kind,Vec ray,float z){
   const int flow=kind>1.21f,current=kind>2;
   float clock=env[20],wind=clock*.009f;
-  v-=current?clock*.363f:0;
+  const float flats=current?1-ramp(2.5f,3.5f,kind):0,rapid=ramp(3.5f,4.5f,kind);
+  v-=current?clock*(.312f-.117f*flats+.369f*rapid):0;
   const Vec a=noiseField(u*.38f+wind,v*1.71f-wind);
   const Vec b=noiseField(v*1.34f-1.6f*wind,u*.83f+2.2f*wind);
   const float x=env[17]+ray.x*z,w=env[19]+ray.z*z;
-  const float d=root(square(x-env[619])+square(w-env[620]));
-  const float impact=flow?wake:1-ramp(1.3f,12,d);
-  const float rim=flow?a.y+b.x*.39f:sinfFast(d*2.3f-clock*3.9f)*.42f+a.y;
+  const float impact=flow?wake:0;
+  const float rim=a.y+b.x*.39f;
+  const float rough=flow?1+.94f*rapid:.44f;
   const float swell=.0038f*sinfFast(x*.62f+w*.83f-clock*.67f);
   const float soften=1-.63f*ramp(10,104,z);
-  const float dx=(.035f*(a.x+b.y-1)+swell)*soften,dy=(.064f*(a.y+b.x-1)+swell+impact*rim*.081f)*soften;
+  const float dx=(.035f*(a.x+b.y-1)+swell)*soften*rough,dy=((.064f*(a.y+b.x-1)+swell)*rough+impact*rim*.081f)*soften;
   Vec view=unit(ray);
   float mu=SAT(-view.y-view.x*dx-view.z*dy);
   Vec bent={view.x+2*mu*dx,view.y,view.z+2*mu*dy};
   Vec out=unit((Vec){bent.x,bent.y+2*mu,bent.z});
   Vec reflected=reflection(bent,-2*(view.x*dx+view.z*dy),z);
-  float f=.124f+.78f*(.02f+.98f*fifth(1-mu));
+  float f=(flow?.113f:.212f)+.72f*(.02f+.98f*fifth(1-mu));
   if(!current)reflected=nearMirror(ray,out,z,reflected,.87f*(1-impact));
   float deep=ramp(.04f,.9f,depth+(b.y-.5f)*.29f);
-  Vec base=blend((Vec){47,188,168},(Vec){12,98,118},deep);
-  float light=localCloud*.84f+.17f;
+  Vec base;
+  if(current){
+    base=blend((Vec){57,187,172},(Vec){19,97,118},deep);
+    base.x+=flats*47;base.y+=flats*11;base.z-=flats*21;
+  }else if(flow)base=blend((Vec){35,107,126},(Vec){13,45,73},deep);
+  else base=blend((Vec){76,159,128},(Vec){13,77,82},deep);
+  float light=(localCloud*.84f+.17f)*(flow?1:1-.69f*wake);
   float caustic=(1-ramp(.011f,.069f,ABS(a.x+b.y-1)))*(1-deep)*(1-f)*(.46f+a.z)*soften;
   base.x+=caustic*31;base.y+=caustic*72;base.z+=caustic*62;
   float glow=SAT(solar(out));
@@ -122,7 +128,7 @@ static inline Vec lakeSurface(float u,float v,float depth,float wake,float kind,
   Vec sky={root(LERP(square(base.x)*light,square(reflected.x),f)+glow),
     root(LERP(square(base.y)*light,square(reflected.y),f)+glow*.73f),
     root(LERP(square(base.z)*light,square(reflected.z),f)+glow*.47f)};
-  float foam=impact*ramp(.68f,1.19f,rim+b.z*.51f);
+  float foam=impact*ramp(.63f,1.136f,rim+b.z*.51f);
   float edge=(1-ramp(0,.29f,depth))*ramp(.5f,.85f,b.x+a.z*.26f)*.66f;
   return blend(sky,(Vec){214,244,258},MAX(foam,edge));
 }
@@ -139,42 +145,23 @@ static inline Vec spillColor(float u,float v,float edge,float plume,float body){
   return (Vec){srgb((LERP(.012f,.955f,white)+.16f*thin)*light),srgb((LERP(.065f,1.086f,white)+.42f*thin)*light),srgb((LERP(.096f,1.16f,white)+.49f*thin)*light)};
 }
 // Same cross-trail runoff field as the JS tyre survey and TSL fallMask.
-static inline Vec wash(float u,float t,float grain){
-  float shield=ramp(-48,-13,t)*(1-ramp(16,55,t));
+static inline Vec wash(float u,float offset,float grain,float lip){
+  // Length, angle, channel width and secondary strand from runoffProfiles.
+  float stretch=1,angle=0,width=1,branch=.86f;
+  if(lip==1037){stretch=.94f;angle=-.96f;width=1.21f;branch=.93f;}
+  if(lip==2082){stretch=.83f;angle=.93f;width=1.61f;branch=0;}
+  if(lip==2254){stretch=.79f;angle=-.56f;width=.74f;branch=.34f;}
+  const float along=offset/stretch,t=(offset+angle*u)*width;
+  float shield=ramp(-48,-13,along)*(1-ramp(16,55,along));
   float eddy=.14f*sinfFast(9*u+1.57f*t)+.063f*sinfFast(25*u-2.23f*t)+.49f*(grain-.5f);
   float stream=ABS(t+.91f*u+eddy+.28f*sinfFast(4.2f*u));
   float lobe=ABS(t-3.85f+.48f*u-1.44f*eddy+.33f*sinfFast(5.43f*u+1.5708f));
   float trickle=ABS(t+8.07f+.77f*u+eddy+.19f*sinfFast(11*u+1.5708f));
-  float flow=MAX(1-ramp(.39f,1.26f,stream),MAX(.86f*(1-ramp(.23f,.82f,lobe)),.66f*(1-ramp(.13f,.62f,trickle))));
+  float flow=MAX(1-ramp(.39f,1.26f,stream),MAX(branch*(1-ramp(.23f,.82f,lobe)),lip==1305?.66f*(1-ramp(.13f,.62f,trickle)):0));
   float earth=shield*(1-ramp(.93f,1.42f,ABS(u)));
   float low=.22f*sinfFast(1.71f*t+u*5)+.19f*sinfFast(.426f*t-13*u+1.5708f)+.13f*sinfFast(3.43f*t+21*u)+.52f*(grain-.5f);
-  float clay=ramp(.04f,.66f,earth*(.63f+low));
+  float clay=ramp(.04f,.66f,earth*(.63f+low)*stretch);
   return (Vec){MAX(clay,.98f*earth),clay,MAX(flow,.84f*ramp(.94f,1.15f,earth*(.57f+low)))};
-}
-static float arcade[37*4];
-API float* gallery(void){return arcade;}
-static inline Vec ceilingReflection(Vec outside,Vec ray,float station,float lateral,float ripple){
-  float k=MIN(35.999f,MAX(0,(station-1608)*.25f)),q=k-(int)k;
-  float *p=arcade+4*(int)k;
-  float c=LERP(p[0],p[4],q),n=LERP(p[1],p[5],q);
-  float across=ray.x*c+ray.z*n,along=ray.x*n-ray.z*c;
-  float rise=MAX(.028f,-ray.y+ripple-along*LERP(p[2],p[6],q)-across*LERP(p[3],p[7],q));
-  float x=lateral*3.43f,toWall=(5.55f+x)/MAX(.012f,-across),toLamp=3.63f/rise;
-  float wallY=rise*toWall,window=0.f;
-  if(wallY<4.62f){
-    float gap=-sinfFast((station+along*toWall-1608)*.69813f+1.5708f);
-    window=ramp(-.84f,-.43f,gap)*ramp(.31f,.96f,wallY)*(1-ramp(3.82f,4.62f,wallY));
-  }
-  float s=station+along*MIN(toWall,MIN(7.7f/rise,(5.41f-x)/MAX(.012f,across)));
-  float inside=ramp(1606,1610,s)*(1-ramp(1750,1754,s));
-  float lamp=0;
-  if(toLamp<54.f){
-    float band=1+sinfFast((station+along*toLamp-1608)*.69813f+1.5708f);
-    float d=square(x+across*toLamp-4.72f)+band*3.8f;
-    lamp=11054.f/(d+.12f)*(1-ramp(32,54,toLamp));
-  }
-  Vec wall={root(910+lamp),root(1235+.34f*lamp),root(2081+.058f*lamp)};
-  return blend(outside,wall,inside*(1-window));
 }
 // Share only the distant radiance of rough, wet soil within a 2x2 quad.
 // The silhouette of each puddle, sun glints, tread and the Fresnel term
@@ -233,7 +220,7 @@ static __attribute__((noinline)) Vec dirtColor(Mip level,int lod,float u,float v
   float station=v*7;
   float lip=station<1171?1037:station<1694?1305:station<2168?2082:2254;
   if(station>lip-48&&station<lip+55&&edge<1.45f){
-    Vec runoff=wash(lateral,station-lip,grain);
+    Vec runoff=wash(lateral,station-lip,grain,lip);
     damp=MAX(damp,runoff.x);clay=MAX(clay,runoff.y);pool=MAX(pool,runoff.z);
     extra=runoff.y*.038f+runoff.z*.096f;
   }
@@ -269,7 +256,6 @@ static __attribute__((noinline)) Vec dirtColor(Mip level,int lod,float u,float v
     if(f>=.004f){
       float ripple=sinfFast(u*117+v*201+env[20]*2.7f)*.0032f*(env[25]+.44f);
       Vec reflected=wetReflection(ray,ripple,z,f,px,py);
-      if(station>1606&&station<1754)reflected=ceilingReflection(reflected,ray,station,lateral,ripple);
       c=(Vec){root(LERP(square(c.x),square(reflected.x)*env[14],f)),root(LERP(square(c.y),square(reflected.y)*env[15],f)),root(LERP(square(c.z),square(reflected.z)*env[16],f))};
     }
     c.x+=rim;c.y+=rim;c.z+=rim;

@@ -4,6 +4,7 @@ import {Fabrication,part,posePart} from './machine.js'
 import {smooth} from './course.js'
 import {gondola,stationRow} from './ropeway.js'
 import {flyby} from './flight-path.js'
+import {axle,millRow} from './riverside.js'
 
 const {sin,cos,PI,abs}=Math
 const black=0x17202b,dark=0x283641,steel=0x8c949e,glass=0x23516a
@@ -145,6 +146,31 @@ function cabinShell(color){
   m.box([0,-1.84,0],[.99,.23,.74],black)
   return m.build()
 }
+// Reuse the moving prop material and transform buffer for the overshot
+// wheel. One transform turns the rims, spokes and buckets together.
+export function waterwheel(portable){
+  const m=new Fabrication(),oak=0x9b5b2b,tar=0x37221c,band=0x465059,edge=0xc69055
+  const n=24,r=2.86,step=tau/n
+  for(const z of [-.857,.857]){
+    const p=(a,r)=>[r*cos(a),r*sin(a),z]
+    for(let i=0;i<n;i++){
+      const a=i*step
+      m.box(p(a,r-.27),[.39,.714,.235],i%2?oak:0x8c4c26,[0,0,a],.83)
+      m.box(p(a,r-.019),[.117,.765,.258],band,[0,0,a],.34,.66)
+      if(i%3===0){
+        m.box(p(a,1.533),[2.46,.21,.24],edge,[0,0,a],.81)
+        if(!portable)m.rod(p(a,2.56),[2.56*cos(a),2.56*sin(a),z*1.25],.087,band,.081,.53,.52,6)
+      }
+    }
+    m.rod([0,0,z*.67],[0,0,z*1.26],.61,tar,.51,.71,.23,12)
+  }
+  for(let i=0;i<n;i++){
+    const a=step*i
+    m.box([r*cos(a),r*sin(a),0],[.57,.108,1.76],i%2?edge:oak,[0,0,a+.31],.54)
+    m.box([(r-.29)*cos(a),(r-.29)*sin(a),0],[.108,.73,1.69],tar,[0,0,a],.51)
+  }
+  return m.build()
+}
 function flightMaterial(a,portable){
   if(portable)return {name:'airframe'}
   const mat=new T.MeshStandardNodeMaterial({side:T.DoubleSide})
@@ -167,6 +193,7 @@ export function aircraft(scene,a,portable){
   const cabin=add(helicopter()),main=add(rotor(false)),tail=add(rotor(true))
   const balloons=colors.map((_,i)=>add(balloon(i,portable)))
   const gondolas=[add(cabinShell(0xf53c0c)),add(cabinShell(0xffa30e))]
+  const wheel=add(waterwheel(portable))
   const moorings=[[-17.5,6.7,-106],[38,16,-154],[-67,43,-210]]
   const local=new T.Matrix4(),body=new T.Matrix4(),tr=new T.Matrix4(),turn=new T.Euler()
   const view=new T.Frustum(),vp=new T.Matrix4(),bounds=new T.Sphere()
@@ -174,9 +201,18 @@ export function aircraft(scene,a,portable){
   function update(camera,frame){
     const t=frame.time,s=frame.station
     for(const child of group.children)child.visible=false
-    group.visible=s<220||s>=385&&s<632||s>=1776&&s<2080
+    group.visible=s<220||s>=385&&s<632||s>=1776&&s<2144
     if(!group.visible)return
     view.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
+    if(s>=1930){
+      bounds.center.fromArray(axle);bounds.radius=3.38
+      if(view.intersectsSphere(bounds)){
+        // A paddle enters the race every 0.8 s, matching the timber loop.
+        local.makeRotationFromEuler(turn.set(0,-millRow.a,t*tau/(.8*24),'YXZ')).setPosition(...axle)
+        posePart(wheel,local)
+      }
+      if(s>=2080)return
+    }
     if(s>=1776){
       for(let i=0;i<2;i++){
         const {position,swing}=gondola(t,i*2-1,s,frame.cameraView==='tour')

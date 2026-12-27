@@ -1,7 +1,7 @@
 import {line,verge,smooth,mix,clamp,random,onSpan,underRoof,GALLERY,SPAN} from './course.js'
 import {drainage,surfaceAt} from './water.js'
 import {cascades,wetZone} from './basin.js'
-import {falls,isFreshet} from './wildwater.js'
+import {falls,isFreshet,millrace,brook,plunge,terraces} from './wildwater.js'
 import {anchor,lantern} from './structures.js'
 import {bay} from './gallery-light.js'
 import {SUN} from './alps.js'
@@ -182,7 +182,7 @@ export function createDust(groundLight){
       if(level>.51)add(...q.beam,4.17*span,.25,theta,.128*ray,BEAM,1.79,1.16,.65,q.s*.105)
     }
   }
-  // Analytic jets and mist from both shelves of each cascade. Their motion
+  // Analytic jets and mist from individual impact points. Their motion
   // uses absolute age. Nothing needs to spawn when the rider rounds a bend.
   const spraySeed=random(0x171259)
   const plume=Array.from({length:112},()=>({
@@ -191,26 +191,30 @@ export function createDust(groundLight){
   function spray(p){
     if(p.s<382||p.s>2327)return
     for(const f of waterSources){
-      const sheet=f===cascades[0]||isFreshet(f),scale=f.width/4.15
+      const sheet=f===cascades[0]||isFreshet(f),small=f===millrace||f===brook
+      const scale=small?.32:f===terraces?.78:min(2.2,f.width/4.15)
       const fade=p.tour?1-smooth(101,177,abs(p.s-f.s))
         :smooth(f.s-207,f.s-129,p.s)*(1-smooth(f.s+22,f.s+54,p.s))
       if(fade<.001)continue
       const cost=level<.55?3:abs(p.s-f.s)>72?2:1
-      for(let j=0;j<(sheet?112:53);j+=cost){
+      for(let j=0;j<(small?44:sheet?112:f===terraces?89:57);j+=cost){
         const {cycle,across,spin,seed,radius}=plume[j]
-        const shelf=j%5===1,drop=j>69
+        const shelf=f.steps.length>1&&(f===terraces?j%4!==0:j%5===1),drop=small?j>14:j>69
+        const [progress,depth]=f.steps[shelf?j%(f.steps.length-1):f.steps.length-1]
         let u=cycle+clock*(.35+.49*seed)*(drop?1.64:1)
         u-=floor(u)
         const width=shelf?2.54:3.47
         const lift=drop?u*(1-u)*7.5:u*(2.2+radius*2.7)
-        const slide=f.reach*(shelf?.435:1)+u*(drop?3.14:3.85+1.9*seed)+.48*cos(spin+u*5)
-        const offset=across*(width+2.06*u)+.73*sin(5*u+spin)
-        const x=f.x+f.nx*slide+scale*f.nz*offset
-        const z=f.z+f.nz*slide-scale*f.nx*offset
-        const y=f.y-f.h*(shelf?.376:1)+lift*scale+.04
+        const slide=f.reach*progress+(u*(drop?3.14:3.85+1.9*seed)+.48*cos(spin+u*5))*(small?.39:shelf?.46:1)
+        const fork=f.form==='fork'&&!shelf
+        const band=f===terraces?8.89:fork?1.58:scale*width
+        const offset=across*(band+2.06*u*scale)+.73*scale*sin(5*u+spin)+(fork?Math.sign(across)*3.94:0)
+        const x=f.x+f.nx*slide+f.nz*offset
+        const z=f.z+f.nz*slide-f.nx*offset
+        const y=f.y-f.h*depth+lift*scale+.04
         const extent=drop?.016+.035*radius:(shelf?.73:1.04)*(.83+1.96*u+.86*radius)*min(1.69,scale)
         const strength=smooth(0,.14,u)*(1-smooth(.34,1,u))*fade*(cost===1?1:cost===2?1.43:2.17)
-        const alpha=drop?.66:shelf?.133:sheet?.174:.213
+        const alpha=drop?.66:shelf?.133:sheet?.174:f===plunge?.24:.167
         add(x,y,z,extent*1.21,extent*(drop?2.11:1),spin+.72*u,strength*alpha,drop?DROP:HAZE,.71,.88,1.02,seed,246)
       }
     }

@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto'
 import {setDress,SLAB,TILES_X,TILES_Y} from '../src/scenery.js'
 import {random,clamp,verge} from '../src/course.js'
 import {SUN_AZIMUTH as sun,SUN_ELEVATION} from '../src/alps.js'
+import {archRow} from '../src/arch.js'
 // Inverse unwrap of the road chart, 8 texels/m on the trail. Pack all three
 // channels in one fetch. R direct visibility, G contact AO, B damp soil mask.
 const ppm=8,w=192,h=656,H=TILES_X*TILES_Y*640+16
@@ -40,7 +41,7 @@ const shadows=solarMask(mask.width,H,ppm,project)
 for(let slot=0;slot<TILES_X*TILES_Y;slot++){
   const start=(slot-1)*SLAB,{trees,stones,plants,signs}=setDress(start)
   shadows.cast(trees,stones)
-  for(const {r,u,h} of trees)contact(u,r.s,.53+h*.077,.51+h*.07)
+  for(const {r,u,h,root} of trees)if(!root)contact(u,r.s,.53+h*.077,.51+h*.07)
   for(const {r,u,w,d} of stones)contact(u,r.s,w*1.54,d*1.4)
   for(const {r,u,w,h} of plants)shade(direct,u+.33*h*Math.sin(r.a-sun),r.s-.33*h*Math.cos(r.a-sun),r.a-sun,w*.57,h*1.26,.45)
   for(const {r,u,h,type,side} of signs){
@@ -65,6 +66,8 @@ for(let slot=0;slot<TILES_X*TILES_Y;slot++){
     ctx.restore()
   }
 }
+// Broad occlusion below the span. Direct sun is projected separately.
+shade(ao,.23,archRow.s,.028,13.7,11.86,.81)
 shadows.composite(ctx)
 // 132 central samples resolve stake shadows. Each 30-sample shoulder reaches
 // the last tree trunk, including the downhill half of a switchback.

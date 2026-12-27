@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
 import {line,verge} from '../src/course.js'
 import {shoulder} from '../src/shoulders.js'
-import {wetZone,fallsSound,FALLS,LAKE_Y,cascades} from '../src/basin.js'
+import {wetZone,fallsSound,FALLS,LAKE_Y,cascades,landing,glacier} from '../src/basin.js'
 import {setDress,SLAB} from '../src/scenery.js'
 import {surfaceAt,waterNear,rutAt} from '../src/water.js'
 import {tireMoisture} from '../src/dust.js'
@@ -61,8 +61,18 @@ test('real fall ledges, tarn and falling water fit both renderers and do not ent
     }
     assert.equal(show(2400,camera),false)
   }
-  const f=cascades[1]
-  assert.ok(lipPoint(f,0,f.h,f.reach)[1]<LAKE_Y)
+  // The single curtain is on the other side of the riding line. The
+  // boathouse shoreline is now still water all the way to the jetty.
+  assert.ok(lipPoint(glacier,0,glacier.h,glacier.reach)[1]>LAKE_Y)
+  assert.ok(cascades.every(c=>c.s<1317))
+  const [x,y,z]=landing(3,0,10)
+  assert.equal(y,LAKE_Y)
+  let distance=Infinity,bed
+  for(let s=1340;s<1400;s+=1)for(let u=-48;u<-9;u++){
+    const [a,b,c]=shoulder(line(s),u),d=Math.hypot(a-x,c-z)
+    if(d<distance){distance=d;bed=b}
+  }
+  assert.ok(distance<1.6&&bed<LAKE_Y-1)
 })
 
 test('runoff crosses the crown in broken channels and changes contact sound and grip locally',()=>{

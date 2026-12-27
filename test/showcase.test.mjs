@@ -15,7 +15,7 @@ import {detailBudget} from '../src/stands.js'
 import {rangeDetail} from '../src/massif.js'
 
 test('all tour cameras travel with finite poses and safe practice starts',()=>{
-  assert.equal(new Set(vistas.map(v=>v.name)).size,12)
+  assert.equal(new Set(vistas.map(v=>v.name)).size,14)
   let distance=-1
   for(const [index,v] of vistas.entries()){
     assert.ok(v.entry>=0&&v.entry<=v.metres&&v.metres>distance)
@@ -60,8 +60,14 @@ test('bridge and gallery guard rails scrub glancing impacts on both sides',()=>{
   assert.equal(p.recoveries,0)
 })
 test('water runs downhill, wets four crossings, and stays clear of the deck',()=>{
-  assert.equal(falls.length+cascades.length,11)
+  assert.deepEqual([...falls,...cascades].map(f=>f.form).sort(),['brook','curtain','fork','plunge','steps','wheel'])
   for(const f of [...falls,...cascades]){
+    let prev=[0,0]
+    for(const to of f.steps){
+      assert.ok(to.every((n,i)=>n>prev[i]&&n<=1))
+      prev=to
+    }
+    assert.deepEqual(prev,[1,1])
     const [x,y,z]=impact(f)
     assert.ok([x,y,z].every(Number.isFinite)&&y<f.y)
     if(f.group==='gorge')assert.ok(y<=GORGE_Y)
@@ -142,7 +148,8 @@ test('the reflection camera keeps the main HDR format and reuses a still view',(
 })
 test('all landmark buffers survive worker transfer without invalid geometry or portable overflow',()=>{
   for(const portable of [false,true])for(const [s,names] of [[480,['iron','timber']],[560,['iron','timber']],
-    [1600,['iron','timber','masonry']],[1680,['masonry','timber']],[1920,['iron']]]){
+    [1360,['iron','timber']],[1600,['iron','timber','masonry']],[1680,['masonry','timber']],
+    [1920,['iron']],[2080,['iron','masonry','timber']],[2240,['arch']]]){
     const [slice,transfer]=packSection(buildSection(s,portable))
     const {geometry}=unpackSection(structuredClone(slice,{transfer}))
     for(const name of names){

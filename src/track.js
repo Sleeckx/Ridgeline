@@ -1,6 +1,8 @@
 import * as T from 'three/webgpu'
 import {galleryLight} from './gallery-light.js'
 import {buildLandmarks} from './structures.js'
+import {buildBanks} from './riverside.js'
+import {archRow,buildArch} from './arch.js'
 import {shoulder} from './shoulders.js'
 import {drainage} from './water.js'
 import {clamp,smooth,mix,line,verge,pos,LENGTH,LOOKOUT_END} from './course.js'
@@ -159,11 +161,13 @@ function decor(o,items){
 // No WebGL/WebGPU objects, textures or scene state cross the worker boundary.
 export function buildSection(station,portable){
   const items=setDress(station),batches={},geometry={}
-  for(const name of ['road','bark','grass','flag','board','post','gate','finish','timber','iron','masonry'])batches[name]=new Batch()
+  for(const name of ['road','bark','grass','flag','board','post','gate','finish','timber','iron','masonry','arch'])batches[name]=new Batch()
   buildTerrain(batches,station,portable)
   vegetation(batches,items,portable)
   decor(batches,items)
   buildLandmarks(batches,station,SLAB,portable)
+  buildBanks(batches,station,SLAB,portable)
+  if(archRow.s>=station&&archRow.s<station+SLAB)buildArch(batches.arch,batches.grass,portable)
   for(const [name,batch] of Object.entries(batches)){
     if(batch.xyz.length)geometry[name]=batch.geometry(name)
   }
@@ -177,7 +181,7 @@ export function sectionGroup({station,geometry,instances},materials,portable){
     const mesh=new T.Mesh(shape,materials[name])
     if(!portable){
       mesh.receiveShadow=true
-      if(!['road','iron','masonry','timber'].includes(name)){mesh.castShadow=true;mesh.layers.enable(2)}
+      if(!['road','iron','masonry','timber','arch'].includes(name)){mesh.castShadow=true;mesh.layers.enable(2)}
     }
     if(name!=='road'&&name!=='grass')mesh.layers.enable(1)
     group.add(mesh)

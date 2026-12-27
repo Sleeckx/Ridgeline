@@ -1,9 +1,10 @@
-import {acoustics,createAcoustics,seamImpact,overheadSound,rollerNoise} from './acoustics.js'
+import {acoustics,createAcoustics,seamImpact,overheadSound,rollerNoise,bankSound} from './acoustics.js'
 import {clamp,smooth,damp,forest,onSpan,underRoof,SPAN} from './course.js'
 import {tireMoisture} from './dust.js'
 import {fallsSound,wetZone} from './basin.js'
 const tracks=['woods','idle','motor','high','wind','wheels','gravel','falls','wash']
 const impacts=['touchdown']
+const banks=['landing','timber-wheel']
 
 // The wet layer follows both contact patches. Integrate on the physics
 // clock so an entire shallow crossing between two draws is still audible.
@@ -23,14 +24,15 @@ export function contacts(emit){
     air=!p.grounded
     if(air||p.departure){wet=0;return 0}
     let water=0
-    if(p.v>1&&!onSpan(p.s)&&(Math.abs(p.u)>.4||wetZone(p.s)>.03)){
+    const sheltered=underRoof(p.s)
+    if(!sheltered&&p.v>1&&!onSpan(p.s)&&(Math.abs(p.u)>.4||wetZone(p.s)>.03)){
       const front=tireMoisture(p.s+.72,p.u).puddle
       const rear=tireMoisture(p.s-.72,p.u).puddle
       // The driven wheel displaces more water. One continuous swish
       // bridges their separation, then droplets taper off behind the bike.
       water=clamp(.59*front+.71*rear)*smooth(1,6,p.v)
     }
-    wet=damp(wet,water,water>wet?48:12,dt)
+    wet=sheltered?0:damp(wet,water,water>wet?48:12,dt)
     if(wet<.001)wet=0
     if(landing&&p.land>.085){
       emit('touchdown',(.13+.59*Math.sqrt(p.land))*(1-.67*water),1.16-.24*p.land,.052*p.roll)
@@ -98,8 +100,9 @@ export class Mix{
       if(impacts.includes(name)){this.buffers[name]=data;return}
       const src=ctx.createBufferSource(),gain=ctx.createGain()
       src.buffer=data;src.loop=true;gain.gain.value=0
-      const side=name==='falls'||name==='wash'?ctx.createStereoPanner():null
-      const output=name==='woods'||name==='wind'||name==='falls'?this.out:this.room.bus
+      const bank=banks.includes(name)
+      const side=bank||name==='falls'||name==='wash'?ctx.createStereoPanner():null
+      const output=bank||name==='woods'||name==='wind'||name==='falls'?this.out:this.room.bus
       src.connect(gain)
       if(side)gain.connect(side).connect(output)
       else gain.connect(output)
@@ -148,6 +151,17 @@ export class Mix{
     set('high',top*power*.8,clamp(rev/7020,.74,1.38))
     set('woods',(on?.07+.19*forest(p.s)+.13*(1-rush):.245)*room.woods)
     const deck=onSpan(p.s),roof=underRoof(p.s),outside=ride||mode==='tour'
+    // Queue distant ambiences well after the opening run. Jumping straight
+    // into the tour can request either recording at any time.
+    if(outside&&p.s>775&&!this.banksQueued&&this.ctx.decodeAudioData){
+      this.banksQueued=true
+      for(const name of banks)this.play(name)
+    }
+    const bank=outside&&bankSound(p)
+    for(const name of banks){
+      set(name,bank?.name===name?bank.gain:0)
+      if(bank?.name===name)this.fx[name]?.side.pan.setTargetAtTime(bank.pan,t,.071)
+    }
     const above=outside&&overheadSound(p)
     for(const name of ['rotor','sheave']){
       if(name===above?.name){
@@ -156,13 +170,13 @@ export class Mix{
       }else set(name,0)
     }
     if(outside&&p.s>350){
-      const [roar,pan]=fallsSound(p)
-      set('falls',roar)
+      const [roar,pan,pitch]=fallsSound(p)
+      set('falls',roar,pitch)
       this.fx.falls?.side.pan.setTargetAtTime(pan,t,.07)
     }else set('falls',0)
     set('wind',room.wind*(rush*rush*.39+(mode==='tour'?.12:0)),.68+.58*rush)
     if(!ride||!vol)this.wet=0
-    const wet=p.grounded&&!deck?this.wet:0
+    const wet=p.grounded&&!deck&&!roof?this.wet:0
     set('wash',wet*(.17+.42*rush),wet?.83+.31*rush:1,.019)
     if(wet)this.fx.wash?.side.pan.setTargetAtTime(clamp(.06*p.u,-.2,.2),t,.043)
     set('wheels',p.grounded?rush*(.39+p.rough*.48+p.land*.7)*(deck?1.31:roof?1.14:1)*(1-.51*wet):0,(.67+1.06*rush)*(deck?.63:1))

@@ -11,7 +11,7 @@ A portrait motocross time trial for Chrome on Android. Eagle Pass descends 320 m
 - Flick left across the open ridge to launch off the course.
 - Tap the camera to switch between helmet and chase views. Settings lets you change steering sensitivity and the automatic chase camera for launches.
 - Leave **Graphics** on **Auto** to tune detail during the countdown. Restarts reuse the last measured resolution for the current session.
-- Choose **Track tour** for 12 moving views of the actual course. Tap the timeline to skip, drag to look around, pinch to zoom and tap the scenery to hide the controls. **Ride here** starts a practice run ahead of that landmark. Practice leaves your personal best intact.
+- Choose **Track tour** for 14 moving views of the actual course. Tap the timeline to skip, drag to look around, pinch to zoom and tap the scenery to hide the controls. **Ride here** starts a practice run ahead of that landmark. Practice leaves your personal best intact.
 - In the tour, the arrow keys change views, Space pauses the camera, + and − zoom, H hides the controls and Escape returns to the start screen.
 - Open the PWA in Chrome and use **Install game** when available. Choose **Update** on the start screen to apply a new release. Your best time and preferences stay on your device.
 
@@ -35,11 +35,13 @@ The browser renderer uses Three.js r188, WebGPURenderer and composable TSL nodes
 - `src/track.js` prepares all 33 sections during loading. If a browser blocks module workers, it finishes any remaining sections locally before the countdown.
 - `src/pace.js` adjusts Auto graphics using completed frames. The software renderer counts finished worker draws even when the display refreshes faster.
 - `src/world.js` coordinates scene preparation and rendering. `src/atmosphere.js` and `src/cloud-light.js` model daylight, cloud density and shadows.
-- `src/basin.js`, `src/wildwater.js`, `src/water.js` and `src/tarn.js` share a water survey across the valley, wet trail, river and eleven cascades.
+- `src/basin.js`, `src/wildwater.js`, `src/water.js` and `src/tarn.js` share a water survey across the valley, wet trail and river. The six moving water features are a gorge plunge, forked falls, glacier cascade, four-step rapids, millrace and a shallow brook. The covered gallery has drains at both portals.
+- `src/arch.js` generates the rock span and its crest vegetation. The shadow bake uses the same profile. `src/riverside.js` builds the jetty, boathouse and flume. The wheel shares a moving material with the helicopter and tram.
 - `src/structures.js` builds landmarks into the track batches. `node scripts/timber.mjs` regenerates the plank and painted steel textures. Run `npm run lighting` after changing tree placements or the road alignment.
 - `src/dust.js` emits mud, spray and grit from tyre contact. `src/audio.js` and `src/acoustics.js` control wheel impacts, echoes, falls and overhead movement. `src/tour.js` shares the locations and camera paths with the ride.
 - `src/software.js` and `engine/` implement the portable renderer. Rebuild the WebAssembly binary with `sh scripts/compile.sh` after editing C sources.
 - `dist/assets/` and `dist/audio/` include runtime textures, packed terrain, fonts and sounds. Keep these files when rebuilding the JavaScript bundles.
+- `assets/landing.wav` and `assets/timber-wheel.wav` are the original Sound effects at the dock and mill. Rebuild the spatial mono loops with `node scripts/river-sound.mjs` using FFmpeg with libopus.
 - `assets/tyre-water.wav` is the original water recording generated with Sound for this project. Rebuild the stereo spray loop with `node scripts/wash.mjs` using FFmpeg with libopus. During a ride the game samples the water under each tyre at 120 Hz, crossfades gravel into spray and sends the result through the gallery acoustics.
 
 For graphics tests use `?renderer=webgl2` or `?renderer=wasm`. In Chrome DevTools, `window.RidgelineMX.snapshot()` returns the last rendered scene state. The small FPS display in the upper left is on by default and can be turned off in Settings.

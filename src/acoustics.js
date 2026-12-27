@@ -2,6 +2,9 @@ import {GALLERY,SPAN,smooth,clamp,line} from './course.js'
 import {bay} from './gallery-light.js'
 import {flyby} from './flight-path.js'
 import {gondola,terminal} from './ropeway.js'
+import {archRow} from './arch.js'
+import {landing} from './basin.js'
+import {axle,millRow} from './riverside.js'
 
 export const wallReturns=[
   // Seconds, high cut, feedback, pan, first-return amplitude. Short paths
@@ -17,11 +20,23 @@ export function acoustics(s){
   const gap=Math.abs((s-a)-bay*Math.round((s-a)/bay))
   const window=inside*smooth(.28,2.4,gap)
   const deck=smooth(SPAN[0]-4,SPAN[0]+5,s)*(1-smooth(SPAN[1]-5,SPAN[1]+4,s))
+  const arch=1-smooth(3,12,Math.abs(s-archRow.s))
   return {
-    echo:clamp(.69*inside+.18*portal-.073*window+.13*deck),
+    echo:clamp(.69*inside+.18*portal-.073*window+.13*deck+.24*arch),
     dry:1-.137*inside,woods:(1-.88*inside+.14*window)*(1-.78*deck),
-    wind:1-.69*inside+.073*window+.39*deck,deck
+    wind:1-.69*inside+.073*window+.39*deck-.29*arch,deck
   }
+}
+const dock=landing(3,.19,9)
+export function bankSound(p){
+  const wheel=Math.abs(p.s-millRow.s)<74
+  if(!wheel&&Math.abs(p.s-1358)>93)return
+  const [a,b,c]=wheel?axle:dock,r=line(p.s)
+  const [x,y,z]=p.tour?.eye??[r.x+p.u*r.c,p.y+1.54,r.z+p.u*r.n]
+  const d=Math.hypot(a-x,b-y,c-z)
+  const pan=((a-x)*Math.cos(p.heading)+(c-z)*Math.sin(p.heading))/Math.max(3,d)
+  const gain=(1-smooth(wheel?24:35,wheel?58:73,d))/Math.sqrt(1+(d/(wheel?18:32))**2)
+  return {name:wheel?'timber-wheel':'landing',gain:gain*(wheel?.52:.32),pan:clamp(pan,-.88,.88)}
 }
 // Track the visible source in the listener's reference frame. Looking
 // around in the tour rotates the stereo image while keeping distance.

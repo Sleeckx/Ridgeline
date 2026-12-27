@@ -3,9 +3,7 @@ import {Fn,If,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGe
 import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {DRY_ROUGHNESS,DAMP_ROUGHNESS,CLAY_ROUGHNESS,POOL_ROUGHNESS} from './water.js'
-import {FALLS} from './basin.js'
-import {GALLERY} from './course.js'
-import {bay} from './gallery-light.js'
+import {FALLS,runoffProfiles} from './basin.js'
 const viewNormal=Fn(([world])=>normalize(cameraViewMatrix.mul(vec4(world,0)).xyz))
 const up=vec3(0,1,0)
 const model=(parameters={})=>new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.88,...parameters})
@@ -100,54 +98,35 @@ export const rutMask=Fn(([lateral,water,grain,station])=>{
     graduation(CLAY_ROUGHNESS,grain),clay),graduation(POOL_ROUGHNESS,grain),pool)
   return vec4(damp,clay,pool,rough)
 })
-// Runoff is local to the waterfall. Three broken, cross-slope channels
-// join the only two tyre depressions. Match sprayRunoff in basin.js.
+// Evaluate the local diagonal branches only near a crossing. Profiles
+// come from the same survey as tyre contact in basin.js.
 const fallMask=Fn(([u,station,grain])=>{
   const mask=vec3(0).toVar()
   const lip=select(station.lessThan(1171),float(1037),select(station.lessThan(1694),float(FALLS),
     select(station.lessThan(2168),float(2082),float(2254))))
-  const t=station.sub(lip)
-  If(t.greaterThan(-48).and(t.lessThan(55)).and(abs(u).lessThan(1.45)),()=>{
-    const shield=smoothstep(-48,-13,t).mul(smoothstep(16,55,t).oneMinus())
+  const distance=station.sub(lip)
+  If(distance.greaterThan(-48).and(distance.lessThan(55)).and(abs(u).lessThan(1.45)),()=>{
+    const [fork,glacier,mill,brook]=runoffProfiles.map(v=>vec4(...v))
+    const profile=select(station.lessThan(1171),fork,select(station.lessThan(1694),glacier,
+      select(station.lessThan(2168),mill,brook)))
+    const along=distance.div(profile.x)
+    const t=distance.add(profile.y.mul(u)).mul(profile.z)
+    const shield=smoothstep(-48,-13,along).mul(smoothstep(16,55,along).oneMinus())
     const eddy=sin(u.mul(9).add(t.mul(1.57))).mul(.14).add(sin(u.mul(25).sub(t.mul(2.23))).mul(.063)).add(grain.sub(.5).mul(.49))
     const stream=abs(t.add(u.mul(.91)).add(eddy).add(sin(u.mul(4.2)).mul(.28)))
     const lobe=abs(t.sub(3.85).add(u.mul(.48)).sub(eddy.mul(1.44)).add(cos(u.mul(5.43)).mul(.33)))
     const trickle=abs(t.add(8.07).add(u.mul(.77)).add(eddy).add(cos(u.mul(11)).mul(.19)))
+    const strand=select(lip.equal(FALLS),float(.66),float(0))
     const flow=max(smoothstep(.39,1.26,stream).oneMinus(),
-      max(smoothstep(.23,.82,lobe).oneMinus().mul(.86),smoothstep(.13,.62,trickle).oneMinus().mul(.66)))
+      max(smoothstep(.23,.82,lobe).oneMinus().mul(profile.w),smoothstep(.13,.62,trickle).oneMinus().mul(strand)))
     const earth=shield.mul(smoothstep(.93,1.42,abs(u)).oneMinus())
     const low=sin(t.mul(1.71).add(u.mul(5))).mul(.22).add(cos(t.mul(.426).sub(u.mul(13))).mul(.19))
       .add(sin(t.mul(3.43).add(u.mul(21))).mul(.13)).add(grain.sub(.5).mul(.52))
-    const clay=smoothstep(.04,.66,earth.mul(low.add(.63)))
+    const clay=smoothstep(.04,.66,earth.mul(low.add(.63)).mul(profile.x))
     const damp=max(clay,earth.mul(.98))
     mask.assign(vec3(damp,clay,max(flow,smoothstep(.94,1.15,earth.mul(low.add(.57))).mul(.84))))
   })
   return mask
-})
-// Intersect a water reflection with the gallery in local trail coordinates.
-// The warm light repeats in the centre of each bay. Only a left window
-// or the end of the arcade can reflect daylight under this roof.
-const gallerySpecular=Fn(([outside,ray,station,lateral,axis,normal])=>{
-  const across=dot(ray.xz,axis),along=ray.x.mul(axis.y).sub(ray.z.mul(axis.x))
-  const rise=max(.028,dot(normal,ray))
-  const x=lateral.mul(3.43)
-  const toWall=float(5.55).add(x).div(max(.012,across.negate()))
-  const wallS=station.add(along.mul(toWall)).sub(GALLERY[0])
-  const gap=cos(wallS.mul(2*Math.PI/bay)).negate()
-  const wallY=rise.mul(toWall)
-  const daylight=smoothstep(-.84,-.43,gap).mul(smoothstep(.31,.96,wallY))
-    .mul(smoothstep(3.82,4.62,wallY).oneMinus())
-  const toLamp=float(3.63).div(rise)
-  const lampX=x.add(across.mul(toLamp)).sub(4.72)
-  const lampS=station.add(along.mul(toLamp)).sub(GALLERY[0])
-  const band=cos(lampS.mul(2*Math.PI/bay)).add(1)
-  const d=lampX.mul(lampX).add(band.mul(3.8))
-  const light=float(.17).div(d.add(.12)).mul(smoothstep(32,54,toLamp).oneMinus())
-  const wall=vec3(.014,.019,.032).add(vec3(1,.34,.058).mul(light))
-  const s=station.add(along.mul(min(toWall,min(float(7.7).div(rise),
-    float(5.41).sub(x).div(max(.012,across))))))
-  const inside=smoothstep(GALLERY[0]-2,GALLERY[0]+2,s).mul(smoothstep(GALLERY[1]-2,GALLERY[1]+2,s).oneMinus())
-  return mix(outside,wall,inside.mul(daylight.oneMinus()))
 })
 function ground(tex,a,mirror,hill){
   const m=new T.MeshPhysicalNodeMaterial({side:T.DoubleSide,metalness:0,specularIntensity:1})
@@ -223,10 +202,7 @@ function ground(tex,a,mirror,hill){
     const rim=smoothstep(.19,.71,grain).mul(clay).mul(puddle.oneMinus()).mul(facing).mul(near)
     const lit=surface.add(vec3(.073,.027,.009).mul(rim).mul(shadow).mul(occlusion)).toVar()
     If(weight.greaterThan(.0008),()=>{
-      const glint=mirror.reflected(p,ray,ripple).toVar()
-      If(drain.y.greaterThan(GALLERY[0]-2).and(drain.y.lessThan(GALLERY[1]+2)),()=>{
-        glint.assign(gallerySpecular(glint,ray,drain.y,lateral,chart.xy,n))
-      })
+      const glint=mirror.reflected(p,ray,ripple)
       lit.assign(mix(lit,glint.mul(occlusion),weight.mul(groove.mul(-.42).add(1))))
     })
     // The contact patch squeezes water into two diverging ripples.
@@ -366,6 +342,23 @@ export function gpuMaterials(tex,a,reflections){
   wood.outputNode=Fn(()=>{
     const light=a.cloudLight(positionWorld).toVarying('vTimberCloud')
     return vec4(a.aerial(output.rgb.mul(a.contact(positionWorld)).mul(light),positionWorld),1)
+  })()
+  // The rock bridge uses world-space gneiss at the same scale as the
+  // boulders at its feet. Its baked occlusion stays in the vertex color.
+  const arch=m.arch=model()
+  arch.fragmentNode=Fn(()=>{
+    const p=positionWorld,n=normalWorldGeometry
+    const w=pow(abs(n),vec3(4)),f=w.div(max(.0001,w.x.add(w.y).add(w.z)))
+    const q=p.mul(.222)
+    const strata=texture(tex.gneiss,q.zy).rgb.mul(f.x).add(texture(tex.gneiss,q.xz).rgb.mul(f.y))
+      .add(texture(tex.gneiss,q.xy).rgb.mul(f.z))
+    const grain=texture(tex.rock,vec2(p.x.mul(1.12).add(p.z.mul(.82)),p.y.mul(1.12).sub(p.x.mul(.16)))).rgb
+    const layer=strata.mul(grain.mul(1.79).add(.54)).mul(vec3(.81,.92,1.08))
+    const moss=texture(tex.floor,p.xz.mul(.46)).rgb
+    const cover=smoothstep(.57,.89,n.y).mul(smoothstep(.061,.18,moss.g.sub(strata.r.mul(.11))))
+    const beam=a.cloudLight(p).toVarying('vArchShade')
+    const shaded=mix(layer,moss,cover.mul(.84)).mul(variation).mul(beam)
+    return vec4(a.aerial(shaded,p),1)
   })()
   for(const name of ['masonry','iron']){
     const material=m[name]=model()
