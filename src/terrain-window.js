@@ -61,7 +61,7 @@ function terrainWindow(mesh,ring){
   }
 }
 
-// All three grids are static and already in world space. Compute one
+// The terrain and water grids are already in world space. Compute one
 // frustum per camera before Three collects its draws. The oblique lake
 // reflection can see peaks outside the frame of the rider's camera.
 export function terrainWindows(scene){
@@ -75,6 +75,9 @@ export function terrainWindows(scene){
     matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     clip.setFromProjectionMatrix(matrix,camera.coordinateSystem,camera.reversedDepth)
     for(const {mesh,trim} of grids){
+      // Water has an additional station gate. A dormant river section
+      // must stay hidden even if the camera can see its bounding box.
+      if(mesh.userData.watercourse&&!mesh.visible)continue
       if(mesh.parent.visible&&mesh.layers.test(camera.layers))trim(clip)
     }
   }

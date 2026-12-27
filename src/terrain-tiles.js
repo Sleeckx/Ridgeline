@@ -2,7 +2,7 @@
 // every original triangle, diagonal and vertex attribute. Only shared edge
 // values are duplicated. The GPU keeps one indexed grid with shared vertices.
 export const PATCH_WORDS=10
-export function terrainTiles(source,index,cols,alloc,memory){
+export function terrainTiles(source,index,cols,alloc,memory,verticalMotion=0){
   const rows=source.length/(10*cols)
   const tiles=[],stride=10,side=10
   let vertices=0
@@ -38,7 +38,7 @@ export function terrainTiles(source,index,cols,alloc,memory){
     }
     bounds[c+4]=(x0+x1)*.5;bounds[c+5]=(y0+y1)*.5;bounds[c+6]=(z0+z1)*.5
     bounds[c+7]=.5*(x1-x0)+.03
-    bounds[c+8]=.5*(y1-y0)+.03
+    bounds[c+8]=.5*(y1-y0)+.03+verticalMotion
     bounds[c+9]=.5*(z1-z0)+.03
     c+=PATCH_WORDS
   }

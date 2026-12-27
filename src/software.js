@@ -35,7 +35,7 @@ export async function makeRaster(canvas,wasm){
   function register(t,id,type,alpha){
     const img=t?.image
     if(!img){engine.tex(id,0,1,1,0,0,0,type);return}
-    const res=id===15?1:Math.min(1,(id===14?768:id===13?512:type===14?768:1024)/Math.max(img.width,img.height))
+    const res=id===15||type===11?1:Math.min(1,(id===14?768:id===13?512:type===14?768:1024)/Math.max(img.width,img.height))
     // The gallery and the outcrops share gneiss. Reuse complete mip chains,
     // including the same CPU allocation, while keeping their shader types.
     const prior=images.get(t)
@@ -60,7 +60,7 @@ export async function makeRaster(canvas,wasm){
       }else new Uint8Array(mem.buffer,ptr,pixels.length).set(pixels)
       levels.push([level,w,h,ptr])
       engine.tex(id,level++,w,h,ptr,t.wrapT===1000?1:0,alpha?1:0,type)
-      if(id===15||type===4)break
+      if(id===15||type===4||type===11)break
       w>>=1;h>>=1
     }
     scratch.width=scratch.height=1
@@ -110,7 +110,7 @@ export async function makeRaster(canvas,wasm){
       }
     }
     if(tiled){
-      const tiles=terrainTiles(interleaved,g.index.array,g.userData.columns,buffer,mem)
+      const tiles=terrainTiles(interleaved,g.index.array,g.userData.columns,buffer,mem,type===11?.21:0)
       const entry={tiles,id}
       parts.set(mesh,entry)
       return entry
@@ -150,7 +150,16 @@ export async function makeRaster(canvas,wasm){
       const roots=obj.geometry.attributes.treeRoot
       if(roots)for(let i=0;i<obj.count;i++)transforms[i*16+3]=roots.array[i*4+3]
       const rocks=obj.geometry.attributes.stoneScale
-      if(rocks)for(let i=0;i<obj.count;i++)transforms[i*16+3]=rocks.array[i*2+1]
+      if(rocks){
+        const water=obj.geometry.attributes.waterline.array
+        // The last matrix row is unused by the affine Wasm transform.
+        for(let i=0;i<obj.count;i++){
+          transforms[i*16+3]=rocks.array[i*2+1]
+          transforms[i*16+7]=water[i*3]
+          transforms[i*16+11]=water[i*3+1]
+          transforms[i*16+15]=water[i*3+2]
+        }
+      }
       new Float32Array(mem.buffer,tints,obj.count*3).set(obj.instanceColor.array.subarray(0,obj.count*3))
       engine.instances(v,n,index,count,id,matrices,tints,normals,obj.count,bounds?.r||0,bounds?.mid||0,bounds?.h||0)
     }else engine.batch(v,n,index,count,id)

@@ -4,6 +4,7 @@ import {CENTER_X,CENTER_Z,SIZE} from './alps.js'
 import {WATER_TINT} from './climate.js'
 import {LAKE_Y} from './basin.js'
 import {GORGE_Y} from './wildwater.js'
+import {streamPlane} from './current.js'
 
 export function mirrorPlane(snap){
   if(!(snap.quality==='High'||snap.cameraView==='tour'&&snap.quality==='Auto'&&snap.pressure<.4))return
@@ -11,8 +12,17 @@ export function mirrorPlane(snap){
   if(snap.whitewater&&snap.station>491&&snap.station<668&&snap.eye[1]>GORGE_Y+.2&&
       (snap.eye[1]<GORGE_Y+22||snap.cameraView==='tour'))return GORGE_Y
 }
+// A single sloping patch approximates the reach below the tour camera.
+// As the river turns away, fade back to the normal mountain reflection.
+export function riverMirror(snap){
+  if(snap.cameraView!=='tour'||!snap.whitewater)return
+  if(!(snap.quality==='High'||snap.quality==='Auto'&&snap.pressure<.4))return
+  if(snap.station>=1850&&snap.station<1950)return streamPlane(snap.station+19,-15,11)
+  if(snap.station>=2170&&snap.station<2200)return streamPlane(snap.station+12,-11,8)
+}
+
 // Screen-independent ridge and cloud reflections cover the ruts on both
-// backends. Only a visible, flat expanse can also request a second camera.
+// backends. Only views with sufficient headroom can request another camera.
 export function createReflections(renderer,scene,camera,atmosphere,massif){
   const w=192,data=new Uint8Array(w*4)
   const silhouette=new T.DataTexture(data,w,1,T.RGBAFormat)
@@ -29,7 +39,8 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
   const forward=new T.Vector3(),up=new T.Vector3()
   const plane=new T.Plane(),clip=new T.Vector4(),q=new T.Vector4()
   let lastStation=-100,frame=0,lastPlane
-  const mirrorY=uniform(0),lastRotation=new T.Quaternion(),lastEye=new T.Vector3()
+  const equation=uniform(new T.Vector4(0,1,0,0)),fadeWidth=uniform(.42)
+  const lastRotation=new T.Quaternion(),lastEye=new T.Vector3()
   const reflected=Fn(([p,ray,ripple,tarn])=>{
     const angle=atan(ray.x,ray.z.negate()).div(2*Math.PI).add(.5/w)
     const profile=texture(silhouette,vec2(angle,.5)).level(0)
@@ -56,7 +67,7 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     const coord=q.xy.div(max(.01,q.w)).mul(vec2(.5,-.5)).add(.5).add(ripple.mul(.61))
     const view=texture(target.texture,coord).level(0).rgb
     const edge=saturate(vec2(.5).sub(coord.sub(.5).abs()).mul(18))
-    const weight=smoothstep(.085,.42,p.y.sub(mirrorY).abs()).oneMinus()
+    const weight=smoothstep(.085,fadeWidth,dot(vec4(p,1),equation).abs()).oneMinus()
     return mix(sky,view,gain.mul(weight).mul(edge.x).mul(edge.y)).mul(glint)
   })
   function update(snap,width,height){
@@ -72,30 +83,38 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
       lastStation=snap.station
     }
     const y=allowed?mirrorPlane(snap):undefined
-    if(y===undefined){gain.value=0;lastPlane=undefined;return false}
-    mirrorY.value=y
-    gain.value=1
-    const scale=Math.min(.46,512/Math.max(width,height))
+    const reach=allowed?riverMirror(snap):undefined
+    if(y===undefined&&!reach){gain.value=0;lastPlane=undefined;return false}
+    if(reach)plane.setComponents(-reach[0],1,-reach[1],-reach[2]).normalize()
+    else plane.setComponents(0,1,0,-y)
+    if(plane.distanceToPoint(camera.position)<.2){gain.value=0;lastPlane=undefined;return false}
+    const key=reach?'stream':y
+    gain.value=reach?.89:1
+    const scale=Math.min(.46,(reach?384:512)/Math.max(width,height))
     const tw=Math.ceil(width*scale),th=Math.ceil(height*scale)
     // Reproject with the previous view between captures. No feedback loop:
     // reflective soil and cockpit only live on the main camera's layer.
-    if(++frame<3&&lastPlane===y&&target.width===tw&&target.height===th&&
+    if(++frame<(reach?4:3)&&lastPlane===key&&target.width===tw&&target.height===th&&
        lastEye.distanceToSquared(camera.position)<9&&Math.abs(lastRotation.dot(camera.quaternion))>.997)return false
     frame=0
+    const normal=plane.normal
+    equation.value.set(normal.x,normal.y,normal.z,plane.constant)
+    fadeWidth.value=reach?1.27:.42
     target.setSize(tw,th)
     mirror.layers.set(1)
     mirror.fov=camera.fov;mirror.aspect=camera.aspect
     mirror.near=camera.near;mirror.far=camera.far
-    mirror.position.copy(camera.position);mirror.position.y=y*2-camera.position.y
-    forward.set(0,0,-1).applyQuaternion(camera.quaternion);forward.y*=-1
-    up.set(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1
+    mirror.position.copy(camera.position).addScaledVector(normal,-2*plane.distanceToPoint(camera.position))
+    forward.set(0,0,-1).applyQuaternion(camera.quaternion).reflect(normal)
+    up.set(0,1,0).applyQuaternion(camera.quaternion).reflect(normal).negate()
     mirror.up.copy(up)
     mirror.lookAt(forward.add(mirror.position))
     mirror.coordinateSystem=renderer.coordinateSystem
     mirror.updateProjectionMatrix();mirror.updateMatrixWorld()
-    // WebGPU clip depth spans zero to W. Use the horizontal water surface as the
+    // WebGPU clip depth spans zero to W. Use the local water surface as the
     // near plane so the reflected eye cannot see the underside of the embankment.
-    plane.setComponents(0,1,0,-y+.022).applyMatrix4(mirror.matrixWorldInverse)
+    plane.constant+=.022
+    plane.applyMatrix4(mirror.matrixWorldInverse)
     clip.set(plane.normal.x,plane.normal.y,plane.normal.z,plane.constant)
     q.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(mirror.projectionMatrixInverse)
     const denom=clip.dot(q)
@@ -108,7 +127,7 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     const previous=renderer.getRenderTarget()
     try{renderer.setRenderTarget(target);renderer.render(scene,mirror)}
     finally{renderer.setRenderTarget(previous)}
-    lastEye.copy(camera.position);lastRotation.copy(camera.quaternion);lastPlane=y
+    lastEye.copy(camera.position);lastRotation.copy(camera.quaternion);lastPlane=key
     return true
   }
   return {reflected,update,get target(){return gain.value?target:null}}

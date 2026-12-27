@@ -6,6 +6,7 @@
     "build": "node scripts/build.mjs",
     "test": "node --test",
     "lighting": "node scripts/light.mjs",
+    "river": "node scripts/river.mjs",
     "raster": "sh scripts/compile.sh"
   },
   "dependencies": {

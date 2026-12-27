@@ -6,6 +6,7 @@ import {lookAhead} from './basin.js'
 import {hdrAvailable,configureDisplay,exposureMeter} from './display.js'
 import {presentation} from './presentation.js'
 import {lightingAsset} from './light-atlas.js'
+import {riverAsset} from './river-atlas.js'
 import {createDust,tyreTrail} from './dust.js'
 import {airLight} from './airlight.js'
 import {flightCamera,flyingRig} from './airshot.js'
@@ -96,13 +97,14 @@ async function platform(target,options){
   return makeRaster(target,options.wasm)
 }
 async function loadTexture(loader,name){
-  const file=name==='shadows'?lightingAsset:name+(name==='massif'?'.png':'.webp')
+  const file=name==='shadows'?lightingAsset:name==='river'?riverAsset:name+(name==='massif'?'.png':'.webp')
   const img=await loader.loadAsync('./assets/'+file)
   const t=img.isTexture?img:new T.Texture(img)
   if(!img.isTexture)t.needsUpdate=true
   t.name=name
-  t.colorSpace=['massif','blocks','shadows','bark-xy','gneiss-xy'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
-  if(name==='massif')t.flipY=false
+  t.colorSpace=['massif','river','blocks','shadows','bark-xy','gneiss-xy'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
+  if(name==='massif'||name==='river')t.flipY=false
+  if(name==='river'){t.generateMipmaps=false;t.minFilter=T.LinearFilter}
   if(['dirt','blocks','rock','floor','timber','iron','bark','gneiss','bark-xy','gneiss-xy'].includes(name)){t.wrapT=t.wrapS=T.RepeatWrapping;t.anisotropy=4}
   return t
 }
@@ -110,7 +112,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const init=platform(canvasElement,options)
   const track=init.then(r=>prepareTrack(!!r.software,options.workerURL,options.sync))
   const tex={},loader=options.loader||new T.TextureLoader()
-  const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif','timber','iron']
+  const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif','timber','iron','river']
   const load=async name=>{tex[name]=await loadTexture(loader,name)}
   const data=options.field||fetch('./assets/eagle.bin').then(r=>r.arrayBuffer())
   // Overlap the software sky with the track worker and image downloads.
@@ -141,7 +143,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     cockpit=createCockpit(scene,camera,tex.cockpit)
   }
   const range=outerRange(field,mats.massif),apron=skirt(mats.slope,renderer.software)
-  const water=renderer.software?{lake:{name:'lake'},spill:{name:'spill'}}:waterLights(atmosphere,reflections)
+  const water=renderer.software?{lake:{name:'lake',map:tex.river},spill:{name:'spill'}}:waterLights(atmosphere,reflections,tex.river)
   const tarn=createTarn(scene,water,renderer.software)
   const wildWater=createWildWater(scene,water,renderer.software)
   // Reserve all buffers before the gate. Even remote watercourses must

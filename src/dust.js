@@ -1,11 +1,12 @@
 import {line,verge,smooth,mix,clamp,random,onSpan,underRoof,GALLERY,SPAN} from './course.js'
 import {drainage,surfaceAt} from './water.js'
 import {cascades,wetZone} from './basin.js'
-import {falls,isFreshet,millrace,brook,plunge,terraces} from './wildwater.js'
+import {falls,byRiver,isFreshet,millrace,brook,plunge,terraces} from './wildwater.js'
 import {anchor,lantern} from './structures.js'
 import {bay} from './gallery-light.js'
 import {SUN} from './alps.js'
 import {needleSources} from './forest.js'
+import {splashes} from './river-atlas.js'
 
 const {sin,cos,min,max,abs,atan2,floor,hypot}=Math
 export const DUST_LIMIT=384,STRIDE=12
@@ -153,7 +154,7 @@ export function createDust(groundLight,sections=[]){
           continue
         }
         if(q.beam){
-          if(level<.5||f<.1)continue
+          if(level<.5||f<.1||p.tour&&byRiver(p.s))continue
           const a=f*band*.14*sun*(.86+.14*sin(clock*.63+seed*8))
           add(x,y,z,span*q.span,.26+seed*.53,slope,a,BEAM,1.4,.91,.49,seed)
           continue
@@ -199,6 +200,31 @@ export function createDust(groundLight,sections=[]){
   const plume=Array.from({length:112},()=>({
     seed:spraySeed(),across:spraySeed()*2-1,spin:spraySeed()*6.28,cycle:spraySeed(),radius:spraySeed()
   }))
+  // Only release small droplets at mapped hydraulic jumps. Sample a
+  // ballistic arc analytically, including after a jump in the tour.
+  function whitecaps(p){
+    if(p.s<2070||p.s>2310)return
+    for(let i=0;i<splashes.length;i++){
+      const [s,x,y,z,vx,vz,force]=splashes[i],d=abs(s-p.s)
+      if(d>=43||s<p.s-10)continue
+      const power=force*(1-smooth(24,43,d))*smooth(-10,-5,s-p.s)
+      if(power<.02)continue
+      const n=(p.tour?13:5)*level*power
+      for(let j=0;j<n;j++){
+        const {cycle,across,spin,seed,radius}=plume[(i*13+j)%plume.length]
+        const up=(1.03+seed*1.95)*power
+        const life=2*up/9.81
+        const age=(clock+cycle*3)%life
+        const t=age/life
+        const rise=up*age-4.905*age*age
+        const r=.003+.012*radius*power
+        const side=across*(.117+.63*age)
+        const opacity=power*smooth(0,.17,t)*(1-smooth(.53,1,t))
+        add(x+side+age*vx*.46,y+.084+rise,z+side*cos(spin)+age*vz*.46,
+          r,r*(1.17+.77*abs(2*t-1)),across*(1-2*t),opacity*.71,DROP,.73,.92,1.12,seed,44)
+      }
+    }
+  }
   function spray(p){
     if(p.s<382||p.s>2327)return
     for(const f of waterSources){
@@ -386,6 +412,7 @@ export function createDust(groundLight,sections=[]){
         drifting(p,frame.forest*(1-soaked)*(1-deck),frame.wind,steady)
         shafts(p.s)
         spray(p)
+        if(!steady)whitecaps(p)
       }
       for(const q of particles){
         if(q.end<=stamp)continue
