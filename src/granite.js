@@ -4,7 +4,7 @@ const {abs,min,max,sin,cos,sqrt,floor,PI}=Math
 const TAU=2*PI
 // Weld a subdivided cube before weathering it. Intersections of mineral planes
 // form the angular faces. Parallel joints are cut into the silhouette itself.
-export function granite(variant,lod){
+function quarry(variant,lod){
   const next=random(893193+702*variant),rand=()=>next()*2-1
   const joint=.21+rand()*.16,tilt=rand()*.47,angle=rand()*PI,shift=next()*5.17
   const planes=[]
@@ -13,7 +13,7 @@ export function granite(variant,lod){
     planes.push([cos(a)*r,y,sin(a)*r,.79+.21*next()])
   }
   const axes=[.90+next()*.15,.74+next()*.17,.89+next()*.19]
-  const grid=[12,6,2][lod],points=[],index=[],colors=[],st=[],dict=new Map()
+  const grid=[12,6,2][lod],points=[],index=[],colors=[],st=[],dict=new Map(),faces=[]
   function sample(X,Y,Z){
     const key=(X+grid)*4096+(Y+grid)*64+Z+grid
     if(dict.has(key))return dict.get(key)
@@ -43,6 +43,7 @@ export function granite(variant,lod){
   for(let face=0;face<6;face++){
     const axis=face%3,sign=face<3?1:-1
     const ring=[]
+    faces.push(ring)
     for(let j=0;j<=grid;j++)for(let i=0;i<=grid;i++){
       const coords=[0,0,0]
       coords[axis]=sign*grid
@@ -61,5 +62,47 @@ export function granite(variant,lod){
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geometry.setAttribute('uv',new T.Float32BufferAttribute(st,2))
   geometry.setIndex(index);geometry.computeVertexNormals();geometry.computeBoundingSphere()
-  return {rock:geometry}
+  return {geometry,faces,grid}
+}
+
+// Each 2x2 face is subdivided to 6x6, then 12x12. The alternating diagonal
+// pattern is nested at both ratios. Bake the position, normal and occlusion
+// on the parent triangle for every new vertex. At zero weight the finer
+// surface is exactly planar within each parent triangle, including at seams.
+export function granite(variant,lod){
+  const {geometry:rock,grid,faces}=quarry(variant,lod)
+  const n=rock.attributes.position.count
+  const low=new Float32Array(4*n),normal=new Float32Array(3*n)
+  if(lod===2){
+    normal.set(rock.attributes.normal.array)
+    for(let i=0;i<n;i++){
+      low[i*4+1]=-.39
+      low[i*4+3]=rock.attributes.color.getX(i)
+    }
+  }else{
+    const coarse=quarry(variant,lod+1)
+    const g=coarse.grid,ratio=grid/g,attrs=coarse.geometry.attributes
+    for(let face=0;face<6;face++)for(let j=0;j<=grid;j++)for(let i=0;i<=grid;i++){
+      const k=faces[face][j*(grid+1)+i]
+      const u=min(floor(i/ratio),g-1),v=min(floor(j/ratio),g-1)
+      const x=i/ratio-u,y=j/ratio-v,c=(u+v)%2?max(0,x+y-1):min(x,y)
+      const id=v*(g+1)+u,base=coarse.faces[face]
+      const a=base[id],b=base[id+1],e=base[id+g+2],d=base[id+g+1]
+      const at=(array,l)=>array[3*a+l]*(1-x-y+c)+array[3*b+l]*(x-c)+array[3*e+l]*c+array[3*d+l]*(y-c)
+      for(let t=0;t<3;t++){
+        low[k*4+t]=at(attrs.position.array,t)
+        normal[k*3+t]=at(attrs.normal.array,t)
+      }
+      low[k*4+3]=at(attrs.color.array,0)
+    }
+  }
+  rock.setAttribute('parentRock',new T.BufferAttribute(low,4))
+  rock.setAttribute('parentNormal',new T.BufferAttribute(normal,3))
+  return {rock}
+}
+export function stoneDetail(size,distance,radius){
+  const visible=smooth(.0033,.0075,size)*(1-smooth(88+radius,115+radius,distance))
+  const progress=visible*(1+smooth(.048,.116,size)+smooth(.166,.301,size))
+  const lod=progress>2?0:progress>1?1:2
+  return {lod,density:clamp(progress-2+lod)}
 }

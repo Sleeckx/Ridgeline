@@ -17,6 +17,8 @@ static int W,H;
 static int spanStart[4096],spanEnd[4096],lastUncovered;
 static float localCloud;
 static float focal,*Z;
+static int tileCols,tileRows;
+static float minDepth[48000];
 static u32 *rgba;
 #define API __attribute__((visibility("default")))
 static inline float MAX(float a,float b){return a>b?a:b;}
@@ -34,6 +36,7 @@ static inline u32 pack(float r,float g,float b){
 API float* camera(void){return matrix;}
 API void begin(int w,int h,u32* c,float* z,float f){
   W=w;H=h;rgba=c;Z=z;focal=f;
+  tileCols=tileRows=0;
   for(int i=0;i<w*h;i++)Z[i]=0.f;
 }
 API void tex(int id,int level,int w,int h,u32* pixels,int repeat,int alpha,int type){
@@ -94,6 +97,9 @@ static void triangle(Point a,Point b,Point c,Material *m){
   if(c.y<=0||a.y>=limit||c.y-a.y<.0001f)return;
   int yStart=ceiling(MAX(0,a.y)),yEnd=ceiling(MIN(limit,c.y)),yMid=ceiling(b.y);
   if(yEnd<=yStart)return;
+  // Subpixel slivers are common in the trunks, spokes and fine leaflets.
+  // No point inside the triangle can reach an integer pixel in this case.
+  if(ceiling(MIN(a.x,MIN(b.x,c.x)))>=MAX(a.x,MAX(b.x,c.x)))return;
   const float height=c.y-a.y,invh=1.f/height,mid=(b.y-a.y)*invh;
   const float dx=b.x-LERP(a.x,c.x,mid);
   if(ABS(dx)<.0001f)return;
@@ -160,18 +166,20 @@ static void clipped(Point a,Point b,Point c,Material *m){
 static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,float *model,Vec *normals,Vec tint){
   if(count>28672)return;
   Material *m=materials+material;
-  if(m->type==4)skySpans(1.f/220.f);
-  if(m->type==5)skySpans(1.f/12.f);
   if(m->type==2)localCloud=cloudTransmission(env[17],env[18],env[19]);
   if((m->type==4||m->type==5)&&!lastUncovered)return;
   float shade=root(localCloud);
   // Instances are rotated around Y and scaled independently along each axis.
   // Compute the inverse-transpose factors once per instance.
   float ix=0,iy=0,iz=0;
+  float growths[3]={1,1,1};
   if(model&&m->type!=10){
     ix=1/(square(model[0])+square(model[2]));
     iy=1/model[5];
     iz=1/(square(model[8])+square(model[10]));
+    if(m->type==6||m->type==9){
+      for(int k=0;k<3;k++)growths[k]=ease(model[3]-k);
+    }
   }
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
@@ -199,14 +207,21 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       a.g=a.g*(.66f+.58f*sun)+chrome*.77f+glint*.77f;
       a.b=a.b*(.76f+.41f*sun)+chrome+glint*.57f;
     }else if(model){
+      Vec n=normals[i];
+      if(m->type==8&&model[3]<1){
+        float weight=model[3];
+        n=blend(normals[i+count],n,weight);
+        Vec low=normals[i+count*2];
+        a.x=LERP(low.x,a.x,weight);a.y=LERP(low.y,a.y,weight);a.z=LERP(low.z,a.z,weight);
+        a.r=LERP(a.lat,a.r,weight);a.g=LERP(a.lat*.9915f,a.g,weight);a.b=LERP(a.lat*.987f,a.b,weight);
+      }
       if(m->type==6||m->type==9){
-        float growth=ease(model[3]-a.water);
+        float growth=growths[(int)a.water];
         a.x*=growth;a.z*=growth;a.lat*=growth;
-        a.y*=ease(model[3]);
+        a.y*=growths[0];
       }
       float x=a.x*model[0]+a.z*model[8]+model[12],z=a.x*model[2]+a.z*model[10]+model[14];
       a.y=a.y*model[5]+model[13];a.x=x;a.z=z;
-      Vec n=normals[i];
       n=unit((Vec){n.x*ix*model[0]+n.z*iz*model[8],n.y*iy,n.x*ix*model[2]+n.z*iz*model[10]});
       float sun=MAX(0,solar(n));
       if(m->type==8){
@@ -267,6 +282,66 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
 API void batch(Vertex* verts,int count,u32* index,int total,int material){
   drawBatch(verts,count,index,total,material,0,0,gray(1));
 }
-API void instances(Vertex* verts,int count,u32* index,int total,int material,float* model,Vec* colors,Vec* normals,int instances){
-  for(int i=0;i<instances;i++)drawBatch(verts,count,index,total,material,model+16*i,normals,colors[i]);
+// A 4x4 cell only occludes geometry when every sample has a nearer depth.
+// Transparent holes between needles remain open, as do incomplete edge cells.
+API void tileDepth(void){
+  tileCols=W>>2;tileRows=H>>2;
+  if(tileCols*tileRows>48000){tileCols=0;return;}
+  for(int j=0;j<tileRows;j++)for(int i=0;i<tileCols;i++){
+    float* src=Z+j*4*W+i*4;
+    float z=1e6f;
+    for(int y=0;y<4;y++){
+      z=MIN(z,MIN(MIN(src[0],src[1]),MIN(src[2],src[3])));
+      if(z<=0)break;
+      src+=W;
+    }
+    minDepth[j*tileCols+i]=z;
+  }
+}
+static inline int hidden(float x,float y,float z,float r,float h){
+  float d=-(matrix[2]*x+matrix[6]*y+matrix[10]*z+matrix[14]);
+  float delta=r*(ABS(matrix[2])+ABS(matrix[10]))+h*ABS(matrix[6]);
+  if(d+delta<=NEAR)return 1;
+  if(d-delta<5){
+    float sx=matrix[0]*x+matrix[4]*y+matrix[8]*z+matrix[12];
+    float sy=matrix[1]*x+matrix[5]*y+matrix[9]*z+matrix[13];
+    float maxX=r*(ABS(matrix[0])+ABS(matrix[8]))+h*ABS(matrix[4]);
+    float maxY=r*(ABS(matrix[1])+ABS(matrix[9]))+h*ABS(matrix[5]);
+    return (ABS(sx)-maxX)*focal>W*.5f*(d+delta)||(ABS(sy)-maxY)*focal>H*.5f*(d+delta);
+  }
+  float sx=(matrix[0]*x+matrix[4]*y+matrix[8]*z+matrix[12])*focal/d;
+  float sy=-(matrix[1]*x+matrix[5]*y+matrix[9]*z+matrix[13])*focal/d;
+  float near=1/(d-delta);
+  float dx=(focal*(r*(ABS(matrix[0])+ABS(matrix[8]))+h*ABS(matrix[4]))+ABS(sx)*delta)*near+1;
+  float dy=(focal*(r*(ABS(matrix[1])+ABS(matrix[9]))+h*ABS(matrix[5]))+ABS(sy)*delta)*near+1;
+  sx+=W*.5f;sy+=H*.5f;
+  if(sx+dx<0||sy+dy<0||sx-dx>W||sy-dy>H)return 1;
+  if(!tileCols)return 0;
+  int x0=(int)MAX(0,(sx-dx)*.25f),x1=ceiling((sx+dx)*.25f);
+  int y0=(int)MAX(0,(sy-dy)*.25f),y1=ceiling((sy+dy)*.25f);
+  if((x1>tileCols&&tileCols*4<W)||(y1>tileRows&&tileRows*4<H))return 0;
+  x1=(int)MIN(x1,tileCols);y1=(int)MIN(y1,tileRows);
+  for(int j=y0;j<y1;j++)for(int i=x0;i<x1;i++)if(minDepth[j*tileCols+i]<=near)return 0;
+  return 1;
+}
+typedef struct {int first,count,start,total;float x,y,z,r,h;} Patch;
+API void terrain(Vertex *verts,u32 *index,Patch *patches,int count,int material){
+  skySpans(materials[material].type==4?1.f/220.f:1.f/12.f);
+  if(!lastUncovered)return;
+  for(int j=0;j<count;j++){
+    Patch p=patches[j];
+    if(hidden(p.x,p.y,p.z,p.r,p.h))continue;
+    drawBatch(verts+p.first,p.count,index+p.start,p.total,material,0,0,gray(1));
+  }
+}
+API void instances(Vertex* verts,int count,u32* index,int total,int material,float* model,Vec* colors,Vec* normals,int instances,float radius,float center,float height){
+  for(int i=0;i<instances;i++){
+    float *m=model+16*i;
+    if(radius>0){
+      float r=radius*root(MAX(square(m[0])+square(m[2]),square(m[8])+square(m[10])))+.27f;
+      float h=height*m[5];
+      if(hidden(m[12],m[13]+center*m[5],m[14],r,h+.11f))continue;
+    }
+    drawBatch(verts,count,index,total,material,m,normals,colors[i]);
+  }
 }

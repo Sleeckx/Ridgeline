@@ -1,6 +1,7 @@
 import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {surface} from './canvas.js'
 import {DUST_LIMIT,STRIDE} from './dust.js'
+import {terrainTiles} from './terrain-tiles.js'
 // The software path consumes the same plain frame, world meshes, compressed
 // height normals and contact atlas. It has no WebGL or WebGPU dependency.
 export async function makeRaster(canvas,wasm){
@@ -66,8 +67,9 @@ export async function makeRaster(canvas,wasm){
     if(n>28672)throw new Error('Portable mesh batch too large')
     const p=a.position.array,uv=a.uv.array,l=a.color.array,norm=a.normal.array
     const flow=a.drain?.array,bend=a.bend?.array
-    const v=buffer(n*40),index=buffer(g.index.count*4)
-    const interleaved=new Float32Array(mem.buffer,v,n*10)
+    const tiled=!!g.userData.columns
+    const v=tiled?0:buffer(n*40),index=tiled?0:buffer(g.index.count*4)
+    const interleaved=tiled?new Float32Array(n*10):new Float32Array(mem.buffer,v,n*10)
     for(let i=0;i<n;i++){
       const b=i*10,j=i*3
       interleaved[b]=p[j];interleaved[b+1]=p[j+1];interleaved[b+2]=p[j+2]
@@ -82,30 +84,54 @@ export async function makeRaster(canvas,wasm){
         interleaved[b+8]=x
         interleaved[b+9]=flow[i*4+(x<0?2:3)]
       }else{
-        interleaved[b+8]=bend?.[i]||0
+        interleaved[b+8]=type===8?Math.sqrt(a.parentRock.getW(i)):bend?.[i]||0
         interleaved[b+9]=a.branchTier?.array[i]??norm[j+1]
       }
+    }
+    if(tiled){
+      const tiles=terrainTiles(interleaved,g.index.array,g.userData.columns,buffer,mem)
+      const entry={tiles,id}
+      parts.set(mesh,entry)
+      return entry
     }
     new Uint32Array(mem.buffer,index,g.index.count).set(g.index.array)
     let normals=0
     if(mesh.isInstancedMesh){
-      normals=buffer(norm.byteLength)
+      normals=buffer(norm.byteLength*(type===8?3:1))
       new Float32Array(mem.buffer,normals,norm.length).set(norm)
+      if(type===8){
+        new Float32Array(mem.buffer,normals+norm.byteLength,norm.length).set(a.parentNormal.array)
+        const low=new Float32Array(mem.buffer,normals+norm.byteLength*2,norm.length)
+        const data=a.parentRock.array
+        for(let i=0;i<n;i++)for(let j=0;j<3;j++)low[i*3+j]=data[i*4+j]
+      }
     }
-    const entry={v,n,index,count:g.index.count,id,normals}
+    let bounds=null
+    if(mesh.isInstancedMesh&&type!==10){
+      let r=0,lo=0,hi=0
+      for(let i=0;i<n;i++){
+        r=Math.max(r,Math.hypot(p[i*3],p[i*3+2]))
+        lo=Math.min(lo,p[i*3+1]);hi=Math.max(hi,p[i*3+1])
+      }
+      bounds={r,mid:(lo+hi)*.5,h:(hi-lo)*.5}
+    }
+    const entry={v,n,index,count:g.index.count,id,normals,bounds}
     parts.set(mesh,entry)
     return entry
   }
   function drawObject(obj){
     if(!obj.visible)return
-    const {v,n,index,count,id,normals}=parts.get(obj)||upload(obj)
-    if(normals){
+    const {v,n,index,count,id,normals,bounds,tiles}=parts.get(obj)||upload(obj)
+    if(tiles)engine.terrain(tiles.ptr,tiles.idx,tiles.info,tiles.count,id)
+    else if(normals){
       const transforms=new Float32Array(mem.buffer,matrices,obj.count*16)
       transforms.set(obj.instanceMatrix.array.subarray(0,obj.count*16))
       const roots=obj.geometry.attributes.treeRoot
       if(roots)for(let i=0;i<obj.count;i++)transforms[i*16+3]=roots.array[i*4+3]
+      const rocks=obj.geometry.attributes.stoneScale
+      if(rocks)for(let i=0;i<obj.count;i++)transforms[i*16+3]=rocks.array[i*2+1]
       new Float32Array(mem.buffer,tints,obj.count*3).set(obj.instanceColor.array.subarray(0,obj.count*3))
-      engine.instances(v,n,index,count,id,matrices,tints,normals,obj.count)
+      engine.instances(v,n,index,count,id,matrices,tints,normals,obj.count,bounds?.r||0,bounds?.mid||0,bounds?.h||0)
     }else engine.batch(v,n,index,count,id)
   }
   function weather(noise){
@@ -139,7 +165,17 @@ export async function makeRaster(canvas,wasm){
     engine.begin(W,H,rgba,z,focal)
     // Keep nearer objects ahead of the massif. The procedural sky is evaluated
     // only for pixels still uncovered after depth-tested 3D geometry.
-    for(const g of scene.children)if(g.visible&&g.isGroup)for(const obj of g.children)drawObject(obj)
+    let stands
+    for(const g of scene.children)if(g.visible&&g.isGroup){
+      if(g.userData.stands)stands=g
+      else if(g.userData.station===undefined)for(const obj of g.children)drawObject(obj)
+    }
+    for(const g of scene.children)if(g.visible&&g.isGroup&&g.userData.station!==undefined)
+      for(const obj of g.children)drawObject(obj)
+    if(stands)for(let lod=0;lod<3;lod++){
+      if(lod>0)engine.tileDepth()
+      for(const obj of stands.children)if(obj.userData.detail===lod)drawObject(obj)
+    }
     for(const obj of scene.children)if(obj.visible&&obj.isMesh)drawObject(obj)
     engine.sky()
     if(debris?.count){

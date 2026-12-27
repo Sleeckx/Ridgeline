@@ -199,7 +199,21 @@ function propMat(name,map,a){
 }
 function outcrop(tex,a){
   const m=model({roughness:.79})
-  const p=positionWorld,bed=normalWorldGeometry
+  const parent=attribute('parentRock','vec4'),coarse=attribute('parentNormal','vec3')
+  const basis=attribute('stoneBasis','vec4'),size=attribute('stoneScale','vec2')
+  const weight=size.y
+  m.positionNode=Fn(()=>{
+    const offset=parent.xyz.sub(positionGeometry).mul(weight.oneMinus())
+    return positionLocal.add(vec3(dot(offset.xz,basis.xz),offset.y.mul(size.x),dot(offset.xz,basis.yw)))
+  })()
+  const bed=normalize(Fn(()=>{
+    const n=mix(coarse,attribute('normal','vec3'),weight)
+    const x=basis.xy.div(dot(basis.xy,basis.xy)),z=basis.zw.div(dot(basis.zw,basis.zw))
+    const horizontal=x.mul(n.x).add(z.mul(n.z))
+    return vec3(horizontal.x,n.y.div(size.x),horizontal.y)
+  })().toVarying('vRockNormal'))
+  const occlusion=mix(vec3(1,.983,.974).mul(parent.w),variation,weight).toVarying('vRockAO')
+  const p=positionWorld
   const face=normalize(p.dFdx().cross(p.dFdy()))
   const facet=select(dot(bed,face).lessThan(0),face.negate(),face)
   const n=normalize(mix(bed,facet,.35))
@@ -217,10 +231,10 @@ function outcrop(tex,a){
   const mossLine=smoothstep(.59,.91,n.y).mul(smoothstep(.065,.19,moss.g.sub(g.r.mul(.11)))).mul(.83)
   const mineral=g.mul(grit.mul(1.89).add(.51)).mul(vec3(.73,.85,1.06))
   const fracture=smoothstep(.047,.23,g.g).mul(.47).add(.61)
-  m.colorNode=mix(mineral.mul(fracture),moss.mul(.73),mossLine).mul(variation)
+  m.colorNode=mix(mineral.mul(fracture),moss.mul(.73),mossLine).mul(occlusion)
   m.roughnessNode=clamp(grit.r.mul(.61).add(.609),.58,.95)
   m.normalNode=viewNormal(stone)
-  const ambient=vec3(.009,.013,.024).mul(variation)
+  const ambient=vec3(.009,.013,.024).mul(occlusion)
   m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p)).add(ambient),p),1))()
   return m
 }

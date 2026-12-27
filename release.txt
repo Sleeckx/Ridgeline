@@ -1,1 +1,1 @@
-0.3.3 Animate the rider through corners, jumps and landings and scatter dust and spray through sunlit pine groves
+0.3.4 Smooth boulder silhouettes and lighting, cull occluded trees and accelerate terrain drawing

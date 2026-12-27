@@ -325,6 +325,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
       const delta=g.userData.station-p.s
       g.visible=delta>-(p.coast?distance:15)-SLAB&&delta<distance+SLAB*.3
     }
+    camera.userData.belowTrail=!!(p.coast||p.departure)
     stands.update(groups,camera,quality,p.s,r.f)
     steering.pose(camera,p,bike,home,external)
     rider.draw(p,external)

@@ -1,7 +1,7 @@
 import {shoulder} from './shoulders.js'
 import * as T from 'three/webgpu'
 import {line,smooth,clamp,LOOKOUT_END} from './course.js'
-import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
+import {SUN,SIZE,CELLS,CENTER_X,CENTER_Z} from './alps.js'
 const {abs,sin,cos,max,min}=Math
 
 function landscape(geometry,material){
@@ -13,6 +13,7 @@ function landscape(geometry,material){
 }
 export function outerRange(field,material){
   const g=new T.BufferGeometry(),n=field.xyz.length/3,st=new Float32Array(n*2)
+  g.userData.columns=CELLS+1
   for(let i=0;i<n;i++){
     st[2*i]=(field.xyz[3*i]-CENTER_X)/SIZE+.5
     st[2*i+1]=(field.xyz[3*i+2]-CENTER_Z)/SIZE+.5
@@ -33,6 +34,7 @@ export function skirt(material,portable=false){
   for(let s=-35;s<=LOOKOUT_END+15;s+=portable?8:4)rows.push(s)
   for(let s=LOOKOUT_END+17;s<=3180;s+=35)rows.push(s)
   const g=new T.BufferGeometry(),count=cols*rows.length
+  g.userData.columns=cols
   const p=new Float32Array(count*3),uv=new Float32Array(count*2),colors=new Float32Array(count*3)
   const index=[]
   for(let j=0;j<rows.length;j++){
