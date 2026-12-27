@@ -52,6 +52,13 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 #touch{touch-action:none}
 #hud{pointer-events:none;text-shadow:0 1px 6px #0009}
 #pauseBtn{position:absolute;right:var(--pad);top:var(--top);pointer-events:auto}
+#cameraBtn{position:absolute;top:var(--top);right:calc(var(--pad) + clamp(42px,10.4cqw,56px) + 10px);z-index:2}
+#cameraBtn svg{width:53%;height:53%}
+#cameraBtn[data-view=chase]{background:#150e09a8;border-color:#ff8c43;color:#ff893d}
+#game[data-mode=coast] #cameraBtn{right:var(--pad)}
+#game[data-view=chase] #hint{top:max(26cqh,calc(var(--top) + 145px))}
+#game[data-view=chase] #count{top:29%}
+#game[data-view=chase] #flight:not([hidden])~#hint{display:none}
 .timer{position:absolute;left:var(--pad);top:var(--top);font:var(--display);font-size:clamp(34px,8cqw,52px);letter-spacing:.02em;gap:.22em;font-variant-numeric:tabular-nums}
 .timer svg{width:.76em;height:.76em;filter:drop-shadow(0 1px 3px #0004)}
 .rail,.course{position:absolute;left:var(--pad);right:var(--pad);top:calc(var(--top) + clamp(58px,14cqw,82px))}
@@ -91,7 +98,7 @@ h1,h2{font:var(--display);font-size:min(18cqw,8.65cqh);margin:.052em 0 .144em -.
 .record{font:var(--display);font-size:min(15cqw,8.8cqh);color:#ff7f32;margin:-.16em 0 .3em}
 #update{position:absolute;right:var(--pad);bottom:calc(22cqh + env(safe-area-inset-bottom));z-index:4;font-weight:800;background:#fff;color:#111;box-shadow:0 3px 18px #0007;border-radius:30px;padding:10px 17px;font-size:15px;gap:5px}
 #fps{position:absolute;top:calc(var(--top) + 35px);left:var(--pad);color:white;z-index:1;font:600 12px Barlow;pointer-events:none;text-shadow:0 1px 3px black}
-#message{top:48%;white-space:normal;width:max-content;max-width:85%;z-index:10}
+#message{top:48%;white-space:normal;width:max-content;max-width:85%;z-index:10;pointer-events:none}
 @container (aspect-ratio > .542){
  #track{margin-top:2.6cqh}
  #mast{top:2.5cqh}

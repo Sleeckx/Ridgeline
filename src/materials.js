@@ -140,7 +140,7 @@ function ground(tex,a,mirror,hill){
   m.normalNode=viewNormal(normal)
   m.outputNode=Fn(()=>{
     const shadow=mix(vec3(.28,.45,.69),vec3(1),mix(packed.r,float(1),a.nearShadow(p).mul(.87)))
-    const occlusion=float(.18).add(packed.g.mul(.82))
+    const occlusion=float(.18).add(packed.g.mul(.82)).mul(a.contact(p))
     const cloud=a.cloudLight(p).toVarying('vTrailCloud')
     const surface=output.rgb.mul(shadow).mul(occlusion).mul(cloud)
     const view=normalize(p.sub(a.eye))

@@ -6,7 +6,7 @@ import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 const $=id=>document.getElementById(id)
 const storage='ridgeline.1'
-let data={edgeView:true,sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
+let data={edgeView:true,chase:false,sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
 if(data.quality==='Detail')data.quality='High'
 const params=new URLSearchParams(location.search)
@@ -16,6 +16,7 @@ const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,frameId=0
 let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
 let lookTouch,personal,lookTime=0,lookFrame=0
+let manualHelmet=null
 let touch=null,launchTime=0,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0,lastCompleted=0
 const keys=new Set()
 function notify(message){
@@ -45,6 +46,7 @@ function change(value){
   if(mode!=='finish')lookTouch=null
   $('home').hidden=!['home','settings','loading','error'].includes(mode)
   $('hud').hidden=!live
+  $('cameraBtn').hidden=!(live||mode==='finish')
   $('load').hidden=mode!=='loading'
   $('modal').hidden=!['pause','settings','error','configure','install','installing'].includes(mode)
   $('fps').hidden=!(live&&data.fps)
@@ -74,10 +76,27 @@ function placeBike([x,y,angle]){
 }
 function render(){
   const menu=mode==='home'||mode==='settings'
-  p.edgeView=data.edgeView
+  p.chase=!menu&&data.chase
+  p.edgeView=data.edgeView&&manualHelmet!==p.departure
+  const external=p.chase||!!(p.departure&&p.edgeView)
+  const view=external?'chase':'helmet'
+  if($('cameraBtn').dataset.view!==view){
+    $('cameraBtn').dataset.view=$('game').dataset.view=view
+    $('cameraBtn').setAttribute('aria-label',external?'Switch to helmet view':'Switch to chase view')
+    $('world').setAttribute('aria-label',external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
+  }
   world.draw(p,data.reduce,menu,pose,brightness)
   if(world.renderer.software&&!world.renderer.onframe)$('bike').hidden=world.snapshot.externalCamera
 }
+function switchCamera(){
+  if(!['count','race','coast','finish'].includes(mode))return
+  data.chase=$('cameraBtn').dataset.view!=='chase'
+  // An explicit choice also wins during the automatic off-ridge shot.
+  manualHelmet=data.chase?null:p.departure
+  save()
+  render()
+}
+$('cameraBtn').onclick=switchCamera
 function idle(now){
   if(mode!=='home'||document.hidden||!world||data.reduce)return
   if(now-idleTime>(world.renderer.software?460:67)){render();idleTime=now}
@@ -137,14 +156,14 @@ function options(paused=false){
     ['Sound',data.sound?'On':'Off',toggle],
     ['Graphics',data.quality,()=>{const values=['Auto','High','Speed'];data.quality=values[(values.indexOf(data.quality)+1)%3];quality=ratio();world?.resize(quality,data.quality);if(world)render()}],
     ['Steering',data.sensitivity,()=>{const v=['Balanced','Quick','Gentle'];data.sensitivity=v[(v.indexOf(data.sensitivity)+1)%3]}],
-    ['Off-ridge view',data.edgeView?'Chase':'Helmet',()=>data.edgeView=!data.edgeView],
+    ['Chase on ridge launch',data.edgeView?'Auto':'Off',()=>data.edgeView=!data.edgeView],
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
     ['Show FPS',data.fps?'On':'Off',()=>data.fps=!data.fps]
   ]
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Drag to steer. Pull down to brake. Swipe up to jump. On the open ridge, flick left across the screen or hold a hard left to launch off the edge. Release to let the bike straighten.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>'+
+    '<p class="note">Tap the camera to switch between helmet and chase views. Drag to steer, pull down to brake and swipe up to jump. On the open ridge, flick left across the screen or hold a hard left to launch off the edge.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>'+
     (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
   if(!paused)$('checkVersion').onclick=()=>{if(release.ready)release.apply();else release.check(true)}
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
@@ -382,6 +401,7 @@ $('start').onclick=start
 $('pauseBtn').onclick=pause
 addEventListener('keydown',e=>{
   if(e.repeat)return
+  if(e.code==='KeyC'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){switchCamera();return}
   if(e.key==='Escape'){
     if(mode==='race'||mode==='count')pause()
     else if(mode==='finish')setStats($('summary').hidden)

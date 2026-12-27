@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {Fn,attribute,uv,output,vec4} from 'three/tsl'
+import {Fn,attribute,uv,output,vec4,vec3,smoothstep,mix} from 'three/tsl'
 
 // Physical dimensions are metres, +Y is up, -Z is the front of the bike.
 // A mesh spans one rigid part. Vertex UVs store roughness and metallic weight.
@@ -80,8 +80,16 @@ export function machineSurface(a,portable){
   mat.name='machine'
   const color=attribute('color','vec3')
   mat.colorNode=color;mat.roughnessNode=uv().x;mat.metalnessNode=uv().y
-  mat.emissiveNode=color.mul(.15)
-  mat.outputNode=Fn(()=>vec4(output.rgb.mul(a.cloudLight(a.eye)),1))()
+  // Only painted plastics and lacquer receive the thin secondary highlight.
+  // The uncoated visor, metals, tyres and jersey retain their own BRDF.
+  const painted=smoothstep(.35,.52,uv().x).oneMinus().mul(smoothstep(.23,.5,uv().y).oneMinus())
+  mat.clearcoatNode=painted.mul(.29)
+  mat.clearcoatRoughnessNode=uv().x.mul(.39).add(.105)
+  mat.emissiveNode=color.mul(.09)
+  mat.outputNode=Fn(()=>{
+    const diffuse=mix(vec3(.74,.82,.97),vec3(1),a.machineLight)
+    return vec4(output.rgb.mul(a.cloudLight(a.eye)).mul(diffuse),1)
+  })()
   return mat
 }
 export function part(group,geometry,mat){

@@ -2,7 +2,7 @@
 // image is involved. Both the rays and the reflected silhouette move with eye.
 typedef struct {float x,y,z;} Vec;
 typedef unsigned short u16;
-static float env[608];
+static float env[614];
 static u32 *cloudField;
 API float* environment(void){return env;}
 API void clouds(u32* data){cloudField=data;}

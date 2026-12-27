@@ -115,7 +115,7 @@ export async function makeRaster(canvas,wasm){
     camera.updateMatrixWorld()
     const focal=H*.5*camera.projectionMatrix.elements[5]
     new Float32Array(mem.buffer,engine.camera(),16).set(camera.matrixWorldInverse.elements)
-    const frame=new Float32Array(mem.buffer,engine.environment(),608)
+    const frame=new Float32Array(mem.buffer,engine.environment(),614)
     frame.set(snapshot.zenithRGB,0);frame.set(snapshot.horizonRGB,3)
     frame.set(snapshot.sunVector,6);frame.set(snapshot.valleyFogColor,9)
     frame[12]=snapshot.valleyFogDensity;frame[13]=snapshot.averageTrailWetness
@@ -126,6 +126,8 @@ export async function makeRaster(canvas,wasm){
     frame.set(snapshot.silhouetteRidgeHeights,32)
     frame.set(snapshot.ridgeSlopes,224)
     frame.set(snapshot.ridgeDistances,416)
+    frame.set(snapshot.bikeContact,608)
+    frame[612]=snapshot.contactWeight;frame[613]=snapshot.machineLight
     // The road can reflect the mountain atlas on the very first frame.
     if(!preparedMassif){
       const mountain=scene.children.find(m=>m.material?.name==='massif')

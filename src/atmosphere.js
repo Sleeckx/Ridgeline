@@ -99,6 +99,17 @@ export function createAtmosphere(renderer,scene,noise){
   const sun=uniform(new T.Vector3(...SUN)),eye=uniform(new T.Vector3(0,1.52,0)),time=uniform(0)
   const altitude=uniform(1.92152),fog=uniform(new T.Vector3(...FOG_COLOR)),density=uniform(FOG_DENSITY),localHaze=uniform(.00072)
   const wind=uniform(new T.Vector2(.68,.24)),cloudOffset=uniform(new T.Vector2())
+  const bike=uniform(new T.Vector4()),contactWeight=uniform(0),machineLight=uniform(1)
+  const contact=Fn(([point])=>{
+    const offset=point.xz.sub(bike.xy)
+    const along=abs(dot(offset,vec2(bike.z,bike.w.negate())))
+    const across=dot(offset,bike.wz)
+    const tyre=vec2(across.mul(5.85),along.sub(.718).mul(3.43))
+    const chassis=vec2(across.mul(1.54),along.mul(.72))
+    const ao=saturate(dot(chassis,chassis)).oneMinus().mul(.36)
+      .add(saturate(dot(tyre,tyre)).oneMinus().mul(.57))
+    return contactWeight.mul(ao).oneMinus()
+  })
   const tables=buildLUTs(renderer,sun,altitude)
   const weather=new T.DataTexture(noise,WEATHER_RES,WEATHER_RES,T.RGBAFormat)
   weather.wrapS=weather.wrapT=T.RepeatWrapping
@@ -178,6 +189,8 @@ export function createAtmosphere(renderer,scene,noise){
   scene.add(key,key.target,ambient)
   let lastShadow=-Infinity,lastPoint=new T.Vector3(1e6,0,0)
   function update(snap,rest){
+    bike.value.fromArray(snap.bikeContact)
+    contactWeight.value=snap.contactWeight;machineLight.value=snap.machineLight
     time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
     wind.value.fromArray(snap.wind);cloudOffset.value.fromArray(snap.cloudOffset)
     density.value=snap.valleyFogDensity;localHaze.value=snap.localHaze
@@ -200,5 +213,5 @@ export function createAtmosphere(renderer,scene,noise){
     // animate every frame. Reuse the same cubemap and its mip storage.
     if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
   }
-  return {sun,eye,time,wind,nearShadow,aerial,sky,skyRadiance,cloudLight,weather,dome,update,tables,environment:env}
+  return {sun,eye,time,wind,contact,machineLight,nearShadow,aerial,sky,skyRadiance,cloudLight,weather,dome,update,tables,environment:env}
 }

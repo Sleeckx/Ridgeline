@@ -311,7 +311,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     camera.near=.12
     const external=flightCamera(camera,p,steady)
     camera.updateProjectionMatrix()
-    if(p.coast){
+    if(p.coast&&!external){
       const blend=smooth(.15,1,p.coast.progress)
       camera.rotation.y-=p.coast.yaw
       camera.rotation.x=mix(camera.rotation.x,.065,blend)+p.coast.look
@@ -327,6 +327,10 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     frame=snapshot(p,camera.position,now(),quality)
     frame.cockpit=home?[0,0,0]:bike
     frame.externalCamera=external
+    frame.cameraView=p.chase?'chase':external?'ridge':'helmet'
+    frame.bikeContact=[p.departure?.x??(r.x+r.c*p.u),p.departure?.z??(r.z+r.n*p.u),sin(p.heading),cos(p.heading)]
+    frame.contactWeight=external?1-smooth(.015,.72,p.jump):0
+    frame.machineLight=external?mix(groundLight(p.s,p.u),1,smooth(.05,3,p.jump)):brightness
     frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles
     if(renderer.software)renderer.render(scene,camera,frame)
     else{

@@ -183,11 +183,20 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       n=(Vec){n.x*model[0]+n.y*model[4]+n.z*model[8],
               n.x*model[1]+n.y*model[5]+n.z*model[9],
               n.x*model[2]+n.y*model[6]+n.z*model[10]};
-      float sun=MAX(0,solar(n));
-      float chrome=a.v*eighth(SAT(n.y*.8f+.43f));
-      a.r=a.r*(.64f+.75f*sun)+chrome*.39f;
-      a.g=a.g*(.68f+.59f*sun)+chrome*.42f;
-      a.b=a.b*(.75f+.41f*sun)+chrome*.47f;
+      float sun=MAX(0,solar(n))*env[613];
+      float gloss=SAT(1-a.u*1.98f);
+      float chrome=0,glint=0;
+      if(gloss>0){
+        Vec view=unit((Vec){env[17]-a.x,env[18]-a.y,env[19]-a.z});
+        float vn=2*SAT(view.x*n.x+view.y*n.y+view.z*n.z);
+        float h=SAT(.54f+(n.y*vn-view.y)*1.12f);
+        float incidence=SAT(solar(n)*vn-solar(view));
+        glint=gloss*env[613]*square(square(eighth(incidence)));
+        chrome=h*gloss*(.142f+.68f*a.v);
+      }
+      a.r=a.r*(.62f+.78f*sun)+chrome*.65f+glint;
+      a.g=a.g*(.66f+.58f*sun)+chrome*.77f+glint*.77f;
+      a.b=a.b*(.76f+.41f*sun)+chrome+glint*.57f;
     }else if(model){
       if(m->type==6||m->type==9){
         float growth=ease(model[3]-a.water);

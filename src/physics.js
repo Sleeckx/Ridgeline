@@ -5,7 +5,7 @@ export const STEP=1/120
 const ratios=[0,425,305,235,194,163]
 export function reset(){
   const r=line(0)
-  return {s:0,fork:0,spin:0,spinRate:0,u:0,velocity:0,v:0,vy:0,y:roadHeight(r,0),pitch:atan(r.gr),roll:0,steer:0,heading:r.a,
+  return {s:0,fork:0,spin:0,spinRate:0,rearSpin:0,rearRate:0,u:0,velocity:0,v:0,vy:0,y:roadHeight(r,0),pitch:atan(r.gr),roll:0,steer:0,heading:r.a,
     time:0,gear:1,rpm:1950,shift:0,throttle:0,brake:0,travel:0,sv:0,grounded:true,land:0,air:0,jump:0,
     kick:0,rough:0,hopDelay:0,hopHeld:false,departure:null,resetTime:0,recoveries:0,resetAt:0,resetSpeed:0,guard:0,lastSafe:0,top:0,airtime:0,bestAir:0,splits:[],section:0,turn:0,shade:0,side:0,apex:0}
 }

@@ -60,6 +60,13 @@ static inline Vec dirtColor(Mip level,int lod,float u,float v,float lateral,floa
     value*=(1-.225f*damp)*(1-.24f*clay)*(1-.38f*pool);
   }
   float occlusion=(.36f+shade.y*.64f)*(.77f+shade.z*.23f);
+  if(env[612]>0 && z<9.f){
+    float dx=env[17]+z*ray.x-env[608],dz=env[19]+z*ray.z-env[609];
+    float along=ABS(dx*env[610]-dz*env[611]),across=dx*env[611]+dz*env[610];
+    float contact=SAT(1-square((along-.718f)*3.43f)-square(across*5.85f));
+    float body=SAT(1-square(along*.72f)-square(across*1.54f));
+    occlusion*=1-env[612]*(body*.24f+contact*.36f);
+  }
   value*=occlusion;
   float light=shade.x;
   c.x*=value*(.48f+light*.64f);

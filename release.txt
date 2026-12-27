@@ -1,1 +1,1 @@
-0.3.1 Thicken the forest, blend pine detail continuously and light the trail with moving shadows
+0.3.2 Switch between helmet and chase view throughout a ride, with subtle lacquer reflections and tire contact shadows

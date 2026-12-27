@@ -10,6 +10,12 @@ export function steerFork(p,dt){
   if(p.grounded)p.spinRate=p.v/TIRE_RADIUS
   else p.spinRate=max(0,p.spinRate-(.58+p.brake*82)*dt)
   p.spin=(p.spin+p.spinRate*dt)%(Math.PI*2)
+  // Integrate the smaller rear wheel separately. Multiplying the wrapped
+  // front angle would introduce a visible jump on every full revolution.
+  const slip=clamp(p.throttle*(.018+.12*p.rough+.04*abs(p.steer))-.16*p.brake,-.16,.22)
+  if(p.grounded)p.rearRate=p.v*(1+slip)/.334
+  else p.rearRate=damp(p.rearRate,p.brake>.6?0:p.v*(1+.09*p.throttle)/.334,4.6,dt)
+  p.rearSpin=(p.rearSpin+p.rearRate*dt)%(Math.PI*2)
 }
 export function steeringPose(p,calm=1,bob=0){
   const angle=p.fork*53-p.roll*1.94*calm
