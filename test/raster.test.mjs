@@ -1,0 +1,55 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+
+// Draw two opaque surfaces with one-pixel gaps and thin angled branches.
+// Compare regular depth testing against coarse occlusion in the actual game binary.
+test('portable depth culling preserves partial tiles, gaps and nearer faces',async()=>{
+  const bytes=readFileSync(new URL('../dist/raster.wasm',import.meta.url))
+  const {instance:{exports:renderer}}=await WebAssembly.instantiate(bytes)
+  const {memory}=renderer
+  const w=35,h=33,focal=16
+  let address=Number(renderer.__heap_base.value)
+  memory.grow(1)
+  function reserve(bytes){
+    const base=address
+    address=(address+bytes+15)&~15
+    return base
+  }
+  const pixels=reserve(w*h*4),z=reserve(w*h*4)
+  const vertices=reserve(4*40),indices=reserve(6*4)
+  const output=new Uint32Array(memory.buffer,pixels,w*h)
+  const camera=new Float32Array(memory.buffer,renderer.camera(),16)
+  camera[0]=camera[5]=camera[10]=camera[15]=1
+  const env=new Float32Array(memory.buffer,renderer.environment(),619)
+  env[7]=env[27]=1;env[22]=1140
+  renderer.tex(0,0,1,1,0,0,0,0)
+  renderer.tex(1,0,1,1,0,0,0,9)
+  new Uint32Array(memory.buffer,indices,6).set([0,1,2,0,2,3])
+  function draw(material,d,corners){
+    const positions=new Float32Array(memory.buffer,vertices,40)
+    for(const [i,[x,y]] of corners.entries()){
+      positions.set([(x+.5-w/2)*d/focal,(h/2-y-.5)*d/focal,-d,0,0,1-material,material,0,0,0],i*10)
+    }
+    renderer.batch(vertices,4,indices,6,material)
+  }
+  function frame(coarse){
+    output.fill(0)
+    renderer.begin(w,h,pixels,z,focal)
+    draw(0,2,[[-1,-1],[15.4,-1],[15.4,34],[-1,34]])
+    draw(0,2,[[16.5,-1],[31.8,-1],[31.8,29],[16.5,29]])
+    if(coarse)renderer.tileDepth()
+    for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){
+      draw(1,4,[[x-.3,y-.3],[x+1.6,y-.3],[x+1.6,y+1.6],[x-.3,y+1.6]])
+    }
+    draw(1,1,[[1,4.9],[29,7.9],[29,8.3],[1,5.3]])
+    return output.slice()
+  }
+  const control=frame(false)
+  const near=control[w+1],far=control[w+16]
+  assert.ok((near&255)>200&&(near>>8&255)<30)
+  assert.ok((far>>8&255)>200&&(far&255)<30)
+  assert.equal(control[32*w+34],far)
+  assert.equal(control[5*w+1],far)
+  assert.deepEqual(frame(true),control)
+})
