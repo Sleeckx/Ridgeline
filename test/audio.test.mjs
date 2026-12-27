@@ -1,31 +1,92 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {contacts} from '../src/audio.js'
+import {contacts,Mix} from '../src/audio.js'
 import {acoustics,wallReturns,overheadSound} from '../src/acoustics.js'
 import {tourPose} from '../src/tour.js'
 import {fallsSound} from '../src/basin.js'
 import {reset,step,STEP} from '../src/physics.js'
 import {line} from '../src/course.js'
 
-test('each actual wheel crossing splashes once, dry crowns and overflights stay quiet',()=>{
-  function cross(u,air){
+test('water follows both tyres continuously without firing any impact sound',()=>{
+  function cross(u,air,speed=30){
     const p=reset(),events=[]
     const hit=contacts((...args)=>events.push(args))
-    p.grounded=!air;p.v=30
-    for(let i=0;i<64;i++){
-      p.time+=STEP;p.s=i*.25;p.u=line(p.s).w*u
-      hit(p)
+    const levels=[]
+    p.grounded=!air;p.v=speed
+    for(let s=0;s<22;s+=speed*STEP){
+      p.time+=STEP;p.s=s;p.u=line(p.s).w*u
+      levels.push(hit(p))
     }
-    return events
+    // Continue on the dry crown for half a second after the last pool.
+    for(let i=0;i<60;i++){
+      p.time+=STEP;p.s+=speed*STEP;p.u=0
+      levels.push(hit(p))
+    }
+    assert.deepEqual(events,[])
+    assert.ok(levels.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
+    return levels
   }
   for(const u of [.44,-.44]){
-    const events=cross(u,false)
-    assert.equal(events.length,1)
-    assert.equal(events[0][0],'spray')
-    assert.ok(u*events[0][3]>0)
-    assert.deepEqual(cross(u,true),[])
+    const wet=cross(u,false)
+    assert.ok(Math.max(...wet)>.55)
+    assert.ok(wet.every((v,i)=>!i||Math.abs(v-wet[i-1])<.34))
+    assert.equal(wet.filter((v,i)=>v>.18&&wet[i-1]<=.18).length,1)
+    assert.ok(wet.at(-1)<.01)
+    assert.ok(cross(u,true).every(v=>v===0))
   }
-  assert.deepEqual(cross(0,false),[])
+  assert.ok(cross(0,false).every(v=>v===0))
+  const slow=cross(.44,false,6),fast=cross(.44,false,42)
+  assert.ok(slow.filter(v=>v>.1).length>2*fast.filter(v=>v>.1).length)
+  assert.ok(Math.max(...fast)>.5)
+  assert.ok(Math.max(...cross(.44,false,3))<.4)
+})
+test('water rises at the front wheel, peaks behind it, and clears on reset or takeoff',()=>{
+  const p=Object.assign(reset(),{grounded:true,v:12})
+  const sample=contacts(()=>{})
+  function ride(s){
+    p.time+=STEP;p.s=s;p.u=line(s).w*.44
+    return sample(p)
+  }
+  for(let i=0;i<60;i++)ride(i*.1)
+  const front=ride(6)
+  for(let i=61;i<74;i++)ride(i*.1)
+  const both=ride(7.4)
+  assert.ok(front>.45&&front<.63&&both>.87)
+  p.grounded=false
+  assert.equal(ride(7.5),0)
+  p.grounded=true
+  assert.ok(ride(7.6)>0)
+  p.resetTime=1
+  assert.equal(ride(7.7),0)
+  p.resetTime=0;p.v=0
+  assert.equal(ride(7.7),0)
+})
+test('wheel wash lowers dry rolling noise, pans with the rut and stops when muted',t=>{
+  const previous=globalThis.document
+  globalThis.document={hidden:false}
+  t.after(()=>{if(previous===undefined)delete globalThis.document;else globalThis.document=previous})
+  const mix=new Mix(),param=()=>({setTargetAtTime(v){this.target=v}})
+  mix.ctx={currentTime:0};mix.out={gain:param()};mix.room={update(){}}
+  for(const name of ['wash','gravel','wheels']){
+    mix.fx[name]={gain:{gain:param()},src:{playbackRate:param()},side:{pan:param()}}
+  }
+  const p=Object.assign(reset(),{grounded:true,v:32,s:6.8,u:0})
+  const {wash,gravel,wheels}=mix.fx
+  mix.drive('race',p,true)
+  const grit=gravel.volume,rolling=wheels.volume
+  assert.equal(wash.volume,0)
+  p.u=line(p.s).w*.44
+  for(let i=0;i<8;i++){p.time+=STEP;mix.contact(p)}
+  mix.drive('race',p,true)
+  assert.ok(wash.volume>.3&&wash.volume<.6&&wash.side.pan.target>0)
+  assert.ok(gravel.volume<grit*.35&&wheels.volume<rolling*.65)
+  const fast=wash.rate
+  p.v=8;mix.drive('race',p,true)
+  assert.ok(wash.rate<fast&&wash.volume<.3)
+  mix.drive('race',p,false)
+  assert.equal(wash.volume,0)
+  mix.drive('tour',p,true)
+  assert.equal(wash.volume,0)
 })
 test('the first manual jump triggers one landing effect at contact',()=>{
   const p=reset(),events=[]
