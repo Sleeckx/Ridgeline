@@ -49,9 +49,10 @@ API void particles(float *data,int count){
             alpha*=t*t*(1+.26f*stripe);
           }break;
           case 5:{
-            float vein=v+u*u*.21f-.12f;
-            alpha*=1-ramp(.72f,.93f,ABS(vein)+ABS(u)*.75f);
-            l=.78f+.37f*ramp(-.07f,.08f,vein)+.19f*(1-ramp(0,.091f,ABS(vein)));
+            // Correct for the minimum pixel radius on a fine, tapered needle.
+            float axis=v+u*u*.26f,blade=ABS(axis)+.63f*ramp(-.35f,1,u);
+            alpha*=(1-ramp(.31f,.79f,blade))*SAT(3*t)*SAT(data[5]*k/ry);
+            l=.81f+.32f*ramp(-.27f,.18f,axis);
           }break;
           case 6:{
             float grain=(cloudSample(u*.021f+seed,v*.021f+6.7f*seed)&255)*.00392157f-.5f;

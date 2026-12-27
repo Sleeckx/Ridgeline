@@ -2,6 +2,7 @@ import {shoulder} from './shoulders.js'
 import * as T from 'three/webgpu'
 import {clamp,smooth,mix} from './course.js'
 import {conifer} from './conifers.js'
+import {larchGold} from './forest.js'
 import {granite,stoneDetail} from './granite.js'
 import {ridgeVisibility} from './visibility.js'
 const {abs,sin,cos,max,min,sqrt,floor}=Math
@@ -23,8 +24,7 @@ function instance(record,tree){
   const tint=new T.Color(value,value*(.97+.052*cos(x)),value*(.986+.04*sin(z*.828)))
   if(tree&&r.s>1760){
     // Deep green pockets survive on the shaded bank between golden larches.
-    const gold=smooth(1760,1860,r.s)*(1-smooth(2290,2365,r.s))
-      *smooth(-.66,.47,sin(z*.071+x*.126)+.52*cos(x*.17-z*.034)+.26*sin(x*89.1))
+    const gold=larchGold(r.s,x,z)
     tint.r*=1+gold*(1.71+.28*sin(z*.19));tint.g*=1+gold*.46;tint.b*=1-gold*.48
   }
   const spread=tree?w*1.03+.19:radius,tall=tree?h*1.06+.16:radius

@@ -167,7 +167,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     renderer.prepare(steering.group)
     renderer.prepare(rider.group)
   }
-  const debris=createDust(groundLight)
+  const debris=createDust(groundLight,sections)
   const air=renderer.software?null:airLight(scene,atmosphere,debris)
   let distance=206,scale=1.5,lastScale=-1,quality=options.quality||'Auto',pressure=0
   const output=presentation(renderer)
