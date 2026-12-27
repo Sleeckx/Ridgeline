@@ -42,6 +42,29 @@ export class Fabrication{
   ring(at,major,tube,color,rough,metal,sides=36,profile=7,rotation=[0,Math.PI/2,0]){
     return this.shaped(new T.TorusGeometry(major,tube,profile,sides),at,[1,1,1],rotation,color,rough,metal)
   }
+  // Sweep elliptical sections along +Y (clothing, helmet) or +Z (bodywork).
+  // Ring centres may lean and the cross-sections may be flattened or squared.
+  shell(rows,color,rough=.48,metal=.01,alongZ=false,sides=16,power=.85){
+    const points=[],indices=[]
+    const signed=x=>Math.sign(x)*Math.abs(x)**power
+    for(let i=0;i<rows.length;i++){
+      const [x,y,z,rx,ry]=rows[i]
+      for(let j=0;j<sides;j++){
+        const a=j*2*Math.PI/sides,h=ry*signed(Math.sin(a))
+        points.push(x+rx*signed(Math.cos(a)),alongZ?y+h:y,alongZ?z:z+h)
+        if(i){
+          const p=i*sides+j,r=i*sides+(j+1)%sides
+          if(alongZ)indices.push(p-sides,r-sides,r,p-sides,r,p)
+          else indices.push(p-sides,p,r,p-sides,r,r-sides)
+        }
+      }
+    }
+    const geo=new T.BufferGeometry()
+    geo.setAttribute('position',new T.Float32BufferAttribute(points,3))
+    geo.setIndex(indices);geo.computeVertexNormals()
+    m.identity()
+    return this.geometry(geo,color,rough,metal)
+  }
   build(){
     const g=new T.BufferGeometry()
     for(const [key,data,width] of [['position',this.xyz,3],['normal',this.normal,3],['color',this.color,3],['uv',this.st,2]]){

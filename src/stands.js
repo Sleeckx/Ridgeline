@@ -28,6 +28,18 @@ export function createStands(scene,mats,portable){
   const all=[],group=new T.Group()
   const frustum=new T.Frustum(),vp=new T.Matrix4(),color=new T.Color()
   let triangles=0,visible=0
+  const sight=new T.Line3(),nearest=new T.Vector3()
+  function obscures(camera,row){
+    sight.set(camera.position,camera.userData.subject)
+    sight.closestPointToPoint(row.sphere.center,true,nearest)
+    const [x,y,z]=row.matrix.elements.slice(12,15)
+    const dx=nearest.x-x,dz=nearest.z-z
+    if(row.tree){
+      if(nearest.y>y+row.radius*1.85||nearest.y<y-.31)return false
+      return dx*dx+dz*dz<(row.radius*.35+.49)**2
+    }
+    return row.radius>.4&&nearest.distanceToSquared(row.sphere.center)<(row.radius*.77+.37)**2
+  }
   function bucket(geometry,material,capacity){
     const mesh=new T.InstancedMesh(geometry,material,capacity)
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -59,6 +71,7 @@ export function createStands(scene,mats,portable){
       for(const row of slab.userData.instances){
         const {sphere,tree,radius,matrix,tint,variant}=row
         if(!frustum.intersectsSphere(sphere))continue
+        if(camera.userData.subject&&obscures(camera,row))continue
         const dist=sphere.center.distanceTo(camera.position)
         if(dist>(tree?197:115)+radius)continue
         const size=level*radius/max(1,dist)

@@ -41,7 +41,10 @@ function leaveRidge(p,r){
   const vx=along*r.n+lateral*r.c,vz=-along*r.c+lateral*r.n
   p.departure={x:r.x+r.c*p.u,z:r.z+r.n*p.u,vx,vz,age:0,startY:p.y}
   if(p.grounded){
-    p.vy=clamp(p.vy,-.19*p.v,.23*p.v)+.81
+    // A committed departure unloads the suspension as the front clears the
+    // shoulder. Ignore the first small crest at the lip on the trailing tyre.
+    const lift=2.28+min(1.26,p.v*.059)
+    p.vy=clamp(max(p.vy,along*r.gr+lateral*r.bank),-.18*p.v,.27*p.v)+lift
     p.grounded=false;p.air=0
   }
 }
@@ -64,12 +67,12 @@ function fly(p,dt,input){
   p.brake=damp(p.brake,input.brake||0,5,dt)
   p.rpm=damp(p.rpm,p.brake>.6?4300:8820,3.9,dt)
   // Rejoin a returning bend if it really passes under the tyres.
-  if(p.y<=terrain&&a.age>.11){
+  if(p.y<=terrain&&a.age>.21&&p.vy<=0){
     if(abs(p.u)<q.w*.92&&p.vy<0){
       p.departure=null;p.grounded=true;p.y=terrain;p.velocity=0;p.land=1;p.sv=-3.1
       p.v*=.86;registerAir(p)
     }else startReturn(p)
-  }else if(abs(p.u)>23||a.startY-p.y>18||a.age>2.66||p.s>GATES[p.section+1]-.03)startReturn(p)
+  }else if(abs(p.u)>29||a.startY-p.y>24||a.age>2.95||p.s>GATES[p.section+1]-.03)startReturn(p)
   return false
 }
 export function step(p,dt,input){

@@ -6,7 +6,7 @@ import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 const $=id=>document.getElementById(id)
 const storage='ridgeline.1'
-let data={sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
+let data={edgeView:true,sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:false,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
 if(data.quality==='Detail')data.quality='High'
 const params=new URLSearchParams(location.search)
@@ -16,7 +16,7 @@ const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,frameId=0
 let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
 let lookTouch,personal,lookTime=0,lookFrame=0
-let touch=null,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0,lastCompleted=0
+let touch=null,launchTime=0,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0,lastCompleted=0
 const keys=new Set()
 function notify(message){
   $('message').textContent=message;$('message').hidden=false
@@ -48,7 +48,7 @@ function change(value){
   $('load').hidden=mode!=='loading'
   $('modal').hidden=!['pause','settings','error','configure','install','installing'].includes(mode)
   $('fps').hidden=!(live&&data.fps)
-  if(!live){cancelAnimationFrame(frameId);releaseTouch();keys.clear();hopQueued=false}
+  if(!live){cancelAnimationFrame(frameId);releaseTouch();keys.clear();hopQueued=false;launchTime=0}
   updateButtons()
   mixAudio.drive(mode,p,data.sound)
 }
@@ -74,7 +74,9 @@ function placeBike([x,y,angle]){
 }
 function render(){
   const menu=mode==='home'||mode==='settings'
+  p.edgeView=data.edgeView
   world.draw(p,data.reduce,menu,pose,brightness)
+  if(world.renderer.software&&!world.renderer.onframe)$('bike').hidden=world.snapshot.externalCamera
 }
 function idle(now){
   if(mode!=='home'||document.hidden||!world||data.reduce)return
@@ -101,6 +103,7 @@ function mount(){
   if(!worldTask)worldTask=openWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality},recoverRenderer).then(w=>{
     world=w;quality=ratio()
     if(w.renderer.completedFrames!=null)w.renderer.onframe=frame=>{
+      $('bike').hidden=frame.externalCamera
       if(!['home','settings'].includes(mode))placeBike(frame.cockpit)
     }
     if(mode==='home'||mode==='settings')menuView()
@@ -134,13 +137,14 @@ function options(paused=false){
     ['Sound',data.sound?'On':'Off',toggle],
     ['Graphics',data.quality,()=>{const values=['Auto','High','Speed'];data.quality=values[(values.indexOf(data.quality)+1)%3];quality=ratio();world?.resize(quality,data.quality);if(world)render()}],
     ['Steering',data.sensitivity,()=>{const v=['Balanced','Quick','Gentle'];data.sensitivity=v[(v.indexOf(data.sensitivity)+1)%3]}],
+    ['Off-ridge view',data.edgeView?'Chase':'Helmet',()=>data.edgeView=!data.edgeView],
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
     ['Show FPS',data.fps?'On':'Off',()=>data.fps=!data.fps]
   ]
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Drag to steer. Pull down to brake. Swipe up to jump. Hold a hard left on the open ridge to ride off the edge. Release to let the bike straighten.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>'+
+    '<p class="note">Drag to steer. Pull down to brake. Swipe up to jump. On the open ridge, flick left across the screen or hold a hard left to launch off the edge. Release to let the bike straighten.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'</p>'+
     (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
   if(!paused)$('checkVersion').onclick=()=>{if(release.ready)release.apply();else release.check(true)}
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
@@ -258,11 +262,12 @@ padEl.addEventListener('pointerdown',e=>{
     return
   }
   if(!['race','count'].includes(mode))return
+  launchTime=0
   if(touch){if(mode==='race'&&e.pointerType==='touch')hopQueued=true;return}
   padEl.setPointerCapture(e.pointerId)
   const b=padEl.getBoundingClientRect()
   const scale={Quick:.143,Balanced:.205,Gentle:.286}[data.sensitivity]||.205
-  touch={id:e.pointerId,x:e.clientX,y:e.clientY,range:clamp(b.width*scale,48,146),jumpRange:clamp(b.height*.071,37,67),jumped:false}
+  touch={id:e.pointerId,initial:e.clientX,started:e.timeStamp,width:b.width,x:e.clientX,y:e.clientY,range:clamp(b.width*scale,48,146),jumpRange:clamp(b.height*.071,37,67),jumped:false}
   const stick=$('stick');stick.hidden=false;stick.style.left=e.clientX-b.left+'px';stick.style.top=e.clientY-b.top+'px'
   stick.firstChild.style.transform='none'
 })
@@ -285,6 +290,15 @@ padEl.addEventListener('pointermove',e=>{
   if(Math.abs(dx)>touch.range)touch.x=e.clientX-steer*touch.range
   $('stick').firstChild.style.transform='translate('+steer*43+'px,'+(brake*27-clamp(-dy/touch.jumpRange)*32)+'px)'
 })
+// A deliberate, long left flick is an accessible alternative to holding
+// full lock. A new touch cancels it, and it releases as soon as we take off.
+padEl.addEventListener('pointerup',e=>{
+  if(mode!=='race'||touch?.id!==e.pointerId||line(p.s).f>=.65||p.departure||p.resetTime)return
+  const dx=touch.initial-e.clientX,dy=e.clientY-touch.y
+  if(e.timeStamp-touch.started<460&&dx>touch.width*.34&&Math.abs(dy)<dx*.72&&dy<43){
+    launchTime=p.v<5?1.88:1.04
+  }
+})
 for(const type of ['pointerup','lostpointercapture','pointercancel'])padEl.addEventListener(type,e=>{if(touch?.id===e.pointerId)releaseTouch();if(lookTouch?.id===e.pointerId)lookTouch=null})
 function paint(){
   $('count').textContent=mode==='count'?Math.ceil(count):p.time<.57?'GO!':''
@@ -302,7 +316,9 @@ function paint(){
   if(flight)$('flight').textContent='AIR  '+p.air.toFixed(1)+' s'
   $('recover').hidden=!p.resetTime
   if(p.resetTime)$('recover').style.opacity=String(clamp(Math.min((.76-p.resetTime)/.23,p.resetTime/.3)))
-  if(elapsed>hintEnd)$('hint').textContent=''
+  if(mode==='race'&&hintEnd===4.4&&p.time>2.65&&p.time<5.28&&!p.departure){
+    $('hint').textContent='Flick left to launch off the ridge'
+  }else if(elapsed>hintEnd||p.departure)$('hint').textContent=''
   const calm=data.reduce?.16:1
   const bob=(Math.sin(elapsed*77)*.28*(.2+p.rpm/8400)+Math.sin(p.s*1.9)*.54*p.rough+p.travel*9+p.kick*3)*calm
   const light=world.groundLight(p.s+1,p.u)
@@ -333,9 +349,14 @@ function loop(t){
     const input={steer:steer+Number(keys.has('ArrowRight')||keys.has('d'))-Number(keys.has('ArrowLeft')||keys.has('a')),brake:brake||Number(keys.has('ArrowDown')||keys.has('s')||keys.has(' '))}
     while(acc>=STEP){
       acc-=STEP
+      if(p.departure||p.resetTime||p.guard||input.steer>.5)launchTime=0
+      if(launchTime>0){
+        launchTime-=STEP
+        input.steer=-1
+      }else if(!touch&&!keys.size)input.steer=0
       input.jump=hopQueued
       hopQueued=false
-      if(step(p,STEP,input)){paint();render();finish();return}
+      if(step(p,STEP,input)){finish();paint();render();return}
     }
     if(old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
   }

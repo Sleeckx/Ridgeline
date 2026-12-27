@@ -1,3 +1,4 @@
+import {flightCamera,flyingRig} from './airshot.js'
 import {machineSurface} from './machine.js'
 import {frontAssembly} from './wheels.js'
 import {steeringPose} from './steering.js'
@@ -271,6 +272,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const stands=createStands(scene,mats,renderer.software)
   const machine=machineSurface(atmosphere,renderer.software)
   const steering=frontAssembly(scene,machine,renderer.software)
+  const rider=flyingRig(scene,machine,steering.front,renderer.software)
   let distance=206,scale=1.5,lastScale=-1,quality=options.quality||'Auto'
   let width=1,height=1
   function resize(value=scale,tier=quality){
@@ -292,7 +294,10 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     if(p.departure)camera.position.set(p.departure.x,eye,p.departure.z)
     else camera.position.set(r.x+u*r.c,eye,r.z+u*r.n)
     camera.rotation.set(home?-.036:-.111+p.pitch*.46+.23*Math.atan(line(p.s+5+v*.28).gr)-min(.21,p.jump*.065)+bump*.21,-p.heading,-p.roll*(steady?.1:.34),'YXZ')
-    camera.fov=home?83:86+6*boost+clamp(p.jump*.55,0,4)*impulse;camera.updateProjectionMatrix()
+    camera.fov=home?83:86+6*boost+clamp(p.jump*.55,0,4)*impulse
+    camera.near=.12
+    const external=flightCamera(camera,p,steady)
+    camera.updateProjectionMatrix()
     if(p.coast){
       const blend=smooth(.15,1,p.coast.progress)
       camera.rotation.y-=p.coast.yaw
@@ -304,14 +309,17 @@ export async function makeWorld(canvasElement,onStatus,options={}){
       g.visible=delta>-(p.coast?distance:15)-SLAB&&delta<distance+SLAB*.3
     }
     stands.update(groups,camera,quality)
-    steering.pose(camera,p,bike,home,false)
+    steering.pose(camera,p,bike,home,external)
+    rider.draw(p,external)
     frame=snapshot(p,camera.position,now(),quality)
     frame.cockpit=home?[0,0,0]:bike
+    frame.externalCamera=external
     frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles
     if(renderer.software)renderer.render(scene,camera,frame)
     else{
       atmosphere.update(frame,home)
       cockpit.pose(bike,home,brightness)
+      if(external)cockpit.panel.visible=false
       reflections.update(frame,width,height)
       renderer.render(scene,camera)
     }
