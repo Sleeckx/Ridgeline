@@ -32,12 +32,7 @@ async function stage(){
   }
   await Promise.all(Array.from({length:5},copy))
 }
-self.addEventListener('install',event=>event.waitUntil((async()=>{
-  await stage()
-  // Recover a client whose initial module did not start, so it has no
-  // working Update control. All interactive clients remain opt-in.
-  if(new URL(self.location).searchParams.get('v')==='0.5.0'&&__VERSION__==='0.5.1')await self.skipWaiting()
-})()))
+self.addEventListener('install',event=>event.waitUntil(stage()))
 self.addEventListener('message',e=>{
   if(e.data?.type==='activate')e.waitUntil(self.skipWaiting())
   if(e.data?.type==='version')e.ports[0]?.postMessage(__VERSION__)

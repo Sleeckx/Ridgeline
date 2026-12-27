@@ -1,1 +1,1 @@
-0.5.1 Split the shared engine download and verify offline game modules before switching versions
+0.5.2 Keep complete frames visible across auto quality, phone resize and camera transitions

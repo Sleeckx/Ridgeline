@@ -3,6 +3,7 @@ import {waterLights} from './water-light.js'
 import {createTarn} from './tarn.js'
 import {lookAhead} from './basin.js'
 import {hdrAvailable,configureDisplay,exposureMeter} from './display.js'
+import {presentation} from './presentation.js'
 import {lightingAsset} from './light-atlas.js'
 import {createDust} from './dust.js'
 import {airLight} from './airlight.js'
@@ -323,15 +324,13 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const debris=createDust(groundLight)
   const air=renderer.software?null:airLight(scene,atmosphere,debris)
   let distance=206,scale=1.5,lastScale=-1,quality=options.quality||'Auto'
-  let width=1,height=1
+  const output=presentation(renderer)
   function resize(value=scale,tier=quality){
     const w=options.viewport?.width||canvasElement.clientWidth,h=options.viewport?.height||canvasElement.clientHeight
-    if(!w||!h)return
+    const ratio=output.request(w,h,value)
+    if(!ratio)return
     scale=value;quality=tier
-    const ratio=min(value,Math.sqrt(1230000/(w*h)))
-    width=Math.round(w*ratio);height=Math.round(h*ratio)
-    renderer.setSize(width,height,false)
-    camera.aspect=w/h;camera.updateProjectionMatrix();lastScale=ratio
+    camera.aspect=w/h;lastScale=ratio
     distance=renderer.software?152:quality==='Speed'?166:214
   }
   const start=performance.now(),now=options.clock||(()=>(performance.now()-start)*.001)
@@ -378,16 +377,17 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     frame.machineLight=external?mix(groundLight(p.s,p.u),1,smooth(.05,3,p.jump)):brightness
     frame.visibleProps=stands.visible;frame.propTriangles=stands.triangles
     debris.update(p,camera,frame,steady,home)
-    if(renderer.software)renderer.render(scene,camera,frame,debris)
-    else{
+    if(!renderer.software){
       renderer.toneMappingExposure=frame.exposure
       atmosphere.update(frame,home||p.coast?.progress===1)
       air()
       cockpit.pose(bike,home,brightness)
       if(external)cockpit.panel.visible=false
-      reflections.update(frame,width,height)
-      renderer.render(scene,camera)
+      reflections.update(frame,output.width,output.height)
     }
+    output.commit()
+    if(renderer.software)renderer.render(scene,camera,frame,debris)
+    else renderer.render(scene,camera)
   }
   resize()
   let next=SLAB*4

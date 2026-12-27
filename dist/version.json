@@ -1,1 +1,1 @@
-{"version":"0.5.1","notes":"Split the shared engine download and verify offline game modules before switching versions"}
+{"version":"0.5.2","notes":"Keep complete frames visible across auto quality, phone resize and camera transitions"}

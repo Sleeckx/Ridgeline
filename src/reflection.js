@@ -69,7 +69,7 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     const y=tarn?LAKE_Y:snap.puddleY
     // Reproject with the previous view between captures. No feedback loop:
     // reflective soil and cockpit only live on the main camera's layer.
-    if(++frame%2===0&&Math.abs(lastPlane-y)<.37&&target.width===Math.ceil(width*.5))return false
+    if(++frame%2===0&&Math.abs(lastPlane-y)<.37&&target.width===Math.ceil(width*.5)&&target.height===Math.ceil(height*.5))return false
     lastPlane=y
     target.setSize(Math.ceil(width*.5),Math.ceil(height*.5))
     mirror.layers.set(1)

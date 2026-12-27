@@ -14,7 +14,7 @@ export async function makeRaster(canvas,wasm){
   }
   const module=await WebAssembly.instantiate(wasm)
   const engine=module.instance.exports,mem=engine.memory
-  const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true})
+  const ctx=canvas.getContext('2d',{alpha:false})
   const scratch=surface()
   const temp=scratch.getContext('2d',{willReadFrequently:true})
   let preparedMassif=false
@@ -196,11 +196,14 @@ export async function makeRaster(canvas,wasm){
       engine.particles(air,debris.count)
     }
     if(!image)image=new ImageData(new Uint8ClampedArray(mem.buffer,rgba,W*H*4),W,H)
+    // Keep the last complete frame throughout the CPU raster pass.
+    if(canvas.width!==W)canvas.width=W
+    if(canvas.height!==H)canvas.height=H
     ctx.putImageData(image,0,0)
   }
   function setSize(w,h){
     const r=Math.min(1,Math.sqrt(cap/(w*h)))
-    W=canvas.width=Math.floor(w*r);H=canvas.height=Math.floor(h*r)
+    W=Math.floor(w*r);H=Math.floor(h*r)
     image=null
   }
   return {render,setSize,weather,prepare(group){for(const m of group.children)if(!parts.has(m))upload(m)},get memory(){return head},software:true}

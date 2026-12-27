@@ -391,7 +391,6 @@ function loop(t){
     if(old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
   }
   mixAudio.drive(mode,p,data.sound)
-  paint();render()
   frames++;perfTime+=realDt
   if(perfTime>1.3){
     const completed=world.renderer.completedFrames
@@ -404,6 +403,7 @@ function loop(t){
     }
     frames=0;perfTime=0
   }
+  paint();render()
   frameId=requestAnimationFrame(loop)
 }
 $('settings').onclick=()=>options()
@@ -438,7 +438,12 @@ document.addEventListener('visibilitychange',()=>{
     if(data.sound&&mixAudio.ctx){mixAudio.start();mixAudio.drive(mode,p,data.sound)}
   }
 })
-addEventListener('resize',()=>{if(world){world.resize();render()}})
+addEventListener('resize',()=>{
+  if(!world)return
+  world.resize()
+  // The animation loop already has the next frame scheduled during play.
+  if(mode!=='count'&&mode!=='race'&&mode!=='coast')render()
+})
 document.addEventListener('contextmenu',e=>e.preventDefault())
 change('home')
 mount()
