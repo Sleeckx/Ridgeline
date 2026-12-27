@@ -40,6 +40,7 @@ The browser renderer uses Three.js r188, WebGPURenderer and composable TSL nodes
 - `src/dust.js` emits mud, spray and grit from tyre contact. `src/audio.js` and `src/acoustics.js` control wheel impacts, echoes, falls and overhead movement. `src/tour.js` shares the locations and camera paths with the ride.
 - `src/software.js` and `engine/` implement the portable renderer. Rebuild the WebAssembly binary with `sh scripts/compile.sh` after editing C sources.
 - `dist/assets/` and `dist/audio/` include runtime textures, packed terrain, fonts and sounds. Keep these files when rebuilding the JavaScript bundles.
+- `assets/tyre-water.wav` is the original water recording generated with Sound for this project. Rebuild the stereo spray loop with `node scripts/wash.mjs` using FFmpeg with libopus. During a ride the game samples the water under each tyre at 120 Hz, crossfades gravel into spray and sends the result through the gallery acoustics.
 
 For graphics tests use `?renderer=webgl2` or `?renderer=wasm`. In Chrome DevTools, `window.RidgelineMX.snapshot()` returns the last rendered scene state. The small FPS display in the upper left is on by default and can be turned off in Settings.
 

@@ -1,28 +1,39 @@
 import {acoustics,createAcoustics,seamImpact,overheadSound,rollerNoise} from './acoustics.js'
-import {clamp,smooth,forest,onSpan,underRoof,SPAN} from './course.js'
+import {clamp,smooth,damp,forest,onSpan,underRoof,SPAN} from './course.js'
 import {tireMoisture} from './dust.js'
 import {fallsSound,wetZone} from './basin.js'
-const tracks=['woods','idle','motor','high','wind','wheels','gravel','falls']
-const impacts=['spray','touchdown']
+const tracks=['woods','idle','motor','high','wind','wheels','gravel','falls','wash']
+const impacts=['touchdown']
 
-// Sample after every fixed step. A fast rider can clear a narrow pocket
-// between display frames. The rear tyre shares the front tyre's splash.
+// The wet layer follows both contact patches. Integrate on the physics
+// clock so an entire shallow crossing between two draws is still audible.
 export function contacts(emit){
-  let riding=null,wet=false,air=false,lastSplash=-1,previous=-1,previousS=-1
+  let riding=null,wet=0,air=false,previous=-1,previousS=-1
   return p=>{
     const now=p.time+(p.coast?.age||0)
     if(riding!==p||now<previous||p.resetTime){
-      riding=p;wet=false;air=false;lastSplash=-1;previousS=p.s
+      riding=p;wet=0;air=false;previousS=p.s;previous=now-1/120
     }
+    const dt=clamp(now-previous,0,.1)
     previous=now
     const from=previousS
     previousS=p.s
-    if(p.resetTime)return
+    if(p.resetTime)return 0
     const landing=air&&p.grounded
     air=!p.grounded
-    if(air){wet=false;return}
+    if(air||p.departure){wet=0;return 0}
+    let water=0
+    if(p.v>1&&!onSpan(p.s)&&(Math.abs(p.u)>.4||wetZone(p.s)>.03)){
+      const front=tireMoisture(p.s+.72,p.u).puddle
+      const rear=tireMoisture(p.s-.72,p.u).puddle
+      // The driven wheel displaces more water. One continuous swish
+      // bridges their separation, then droplets taper off behind the bike.
+      water=clamp(.59*front+.71*rear)*smooth(1,6,p.v)
+    }
+    wet=damp(wet,water,water>wet?48:12,dt)
+    if(wet<.001)wet=0
     if(landing&&p.land>.085){
-      emit('touchdown',.13+.59*Math.sqrt(p.land),1.16-.24*p.land,.052*p.roll)
+      emit('touchdown',(.13+.59*Math.sqrt(p.land))*(1-.67*water),1.16-.24*p.land,.052*p.roll)
     }
     // Check both tyres on the fixed clock. Coasting slowly separates the
     // front and rear knocks, jumping clears the joint without a sound.
@@ -35,26 +46,16 @@ export function contacts(emit){
           (wheel<0?.85:1.04)+.063*Math.sin(Math.floor(b)*7.2),clamp(.09*p.u,-.31,.31))
       }
     }
-    let water=0
-    if(p.v>2.2&&!p.departure&&(Math.abs(p.u)>.4||wetZone(p.s)>.03)){
-      const front=tireMoisture(p.s+.72,p.u).puddle
-      const rear=tireMoisture(p.s-.72,p.u).puddle
-      water=Math.max(front,rear)
-    }
-    if(!wet&&water>.32&&now-lastSplash>.39){
-      const pace=smooth(2,34,p.v)
-      emit('spray',(.27+.5*pace)*(.7+.3*water),.83+.43*pace,clamp(.06*p.u,-.2,.2))
-      lastSplash=now
-    }
-    if(water>.32)wet=true
-    if(water<.09)wet=false
+    return wet
   }
 }
 export class Mix{
   constructor(){
     this.fx={};this.ctx=null
     this.buffers={};this.active=new Set()
-    this.contact=contacts((...args)=>this.cue(...args))
+    this.wet=0
+    const sample=contacts((...args)=>this.cue(...args))
+    this.contact=p=>{this.wet=sample(p)}
   }
   start(){
     if(!('AudioContext' in window))return
@@ -97,9 +98,11 @@ export class Mix{
       if(impacts.includes(name)){this.buffers[name]=data;return}
       const src=ctx.createBufferSource(),gain=ctx.createGain()
       src.buffer=data;src.loop=true;gain.gain.value=0
-      const side=name==='falls'?ctx.createStereoPanner():null
-      if(side)src.connect(gain).connect(side).connect(this.out)
-      else src.connect(gain).connect(name==='woods'||name==='wind'?this.out:this.room.bus)
+      const side=name==='falls'||name==='wash'?ctx.createStereoPanner():null
+      const output=name==='woods'||name==='wind'||name==='falls'?this.out:this.room.bus
+      src.connect(gain)
+      if(side)gain.connect(side).connect(output)
+      else gain.connect(output)
       src.start()
       this.fx[name]={src,gain,side}
       if(this.last)this.drive(...this.last)
@@ -123,11 +126,11 @@ export class Mix{
     const vol=enabled&&!document.hidden?.92:0
     if(!ride||!vol)for(const source of this.active)source.stop()
     if(this.volume!==vol){this.out.gain.setTargetAtTime(vol,t,.038);this.volume=vol}
-    const set=(name,volume,rate=1)=>{
+    const set=(name,volume,rate=1,fade=.056)=>{
       const fx=this.fx[name]
       if(!fx)return
       if(Math.abs(volume-(fx.volume??1))>.001){
-        fx.gain.gain.setTargetAtTime(volume,t,.056)
+        fx.gain.gain.setTargetAtTime(volume,t,fade)
         fx.volume=volume
       }
       if(Math.abs(rate-(fx.rate??1))>.001){
@@ -158,8 +161,12 @@ export class Mix{
       this.fx.falls?.side.pan.setTargetAtTime(pan,t,.07)
     }else set('falls',0)
     set('wind',room.wind*(rush*rush*.39+(mode==='tour'?.12:0)),.68+.58*rush)
-    set('wheels',p.grounded?rush*(.39+p.rough*.48+p.land*.7)*(deck?1.31:roof?1.14:1):0,(.67+1.06*rush)*(deck?.63:1))
-    set('gravel',p.grounded&&!deck?rush*(.23+p.rough*1.08+p.land*.86+.58*p.brake):0,1.13+rush*.7)
+    if(!ride||!vol)this.wet=0
+    const wet=p.grounded&&!deck?this.wet:0
+    set('wash',wet*(.17+.42*rush),wet?.83+.31*rush:1,.019)
+    if(wet)this.fx.wash?.side.pan.setTargetAtTime(clamp(.06*p.u,-.2,.2),t,.043)
+    set('wheels',p.grounded?rush*(.39+p.rough*.48+p.land*.7)*(deck?1.31:roof?1.14:1)*(1-.51*wet):0,(.67+1.06*rush)*(deck?.63:1))
+    set('gravel',p.grounded&&!deck?rush*(.23+p.rough*1.08+p.land*.86+.58*p.brake)*(1-.85*wet):0,1.13+rush*.7)
   }
   suspend(){this.ctx?.suspend().catch(()=>{})}
 }
