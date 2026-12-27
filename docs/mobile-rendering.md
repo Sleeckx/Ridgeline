@@ -9,6 +9,14 @@
 - The portable renderer tests a terrain patch’s projected bounding box against the depth buffer. Patches crossing the near plane remain eligible. The updated bounds produced identical pixels in an offscreen comparison of 122 helmet, chase and tour views on the same machine at 181×376.
 - The air effects share one depth-tested batch. The rear wheel samples the actual surface. Throttle, tyre rotation, speed, braking, side slip, terrain and landing force affect the roost. A contact above a bridge joint can produce a sound but never ejects dirt. The gallery blends four damped stereo reflections into the engine and tyre sounds while the open-air ambience falls away.
 
+## Checking the first bend and mirror
+
+The renderer sets its shadow mode before building the sky radiance table. It also prepares all spruce and granite detail levels before play. In an offscreen WebGPU trace of 0.6.1, the first descent triggered a new sky pipeline around 190 m, about 8.4 seconds into an unassisted run. Repeating the same samples through the first ten seconds of 0.6.2 produced no new game buffers or render pipelines after the menu. A separate readback buffer captured each test image.
+
+The reflection camera uses the main target’s linear color space and half-float format. This keeps Three.js from rebuilding pipelines on each change of camera. The two cameras still have different projection matrices. Each clips the terrain independently before collecting its visible meshes.
+
+The GPU stores each static grid as a set of 8 × 8 blocks in one index buffer. Mountain blocks follow the apparent order of peaks from uphill of the start. The road and valley banks follow track distance. Each camera drops consecutive blocks wholly outside its view at the beginning and end of the draw. The indices inside the retained range stay on the GPU. Run `node --test test/terrain-window.test.mjs` to verify the retained topology and independently check omitted triangles against the camera planes.
+
 ## References
 
 The implementation draws on general techniques from the following talks and papers. Published budgets for other engines and hardware do not predict frame rates for this game.

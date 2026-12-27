@@ -47,7 +47,7 @@ function buildTerrain(o,s,reduced){
   const lateral=[960,1040,1280,2000,2080,2240].includes(s)?shelfGrid:grid
   const b=o.road,steps=reduced?10:16,cols=steps+1+grid.length+lateral.length
   const rows=reduced?SLAB:SLAB*2
-  if(reduced)b.columns=cols
+  b.columns=cols
   for(let j=0;j<=rows;j++){
     const r=line(s+SLAB*j/rows),flow=drainage(r)
     for(let k=0;k<cols;k++){
@@ -219,7 +219,12 @@ export async function warmLandmarks(scene,compile){
   }
   try{
     for(const group of scene.children){
-      if(group.userData.watercourse){
+      if(group.userData.stands){
+        // The spruce and granite families share materials but each LOD
+        // needs its own vertex attributes. Some only appear at full speed.
+        show(group)
+        for(const mesh of group.children)if(!mesh.castShadow)show(mesh)
+      }else if(group.userData.watercourse){
         if(!seen.has(group.material)){show(group);seen.add(group.material)}
       }else if(group.isGroup&&(group.userData.station!=null||group.userData.aviation)){
         for(const mesh of group.children){

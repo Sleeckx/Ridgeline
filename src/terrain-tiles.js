@@ -1,6 +1,6 @@
 // Lay out small patches of a regular grid for the portable renderer. Keep
 // every original triangle, diagonal and vertex attribute. Only shared edge
-// values are duplicated. The GPU uses the single original indexed grid.
+// values are duplicated. The GPU keeps one indexed grid with shared vertices.
 export const PATCH_WORDS=10
 export function terrainTiles(source,index,cols,alloc,memory){
   const rows=source.length/(10*cols)

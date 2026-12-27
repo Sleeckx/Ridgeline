@@ -19,7 +19,10 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
   silhouette.wrapS=T.RepeatWrapping
   silhouette.magFilter=silhouette.minFilter=T.LinearFilter
   const allowed=renderer.backend.isWebGPUBackend===true
-  const target=allowed?new T.RenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:true}):null
+  // Both cameras render linear HDR radiance. Match Three's scene target
+  // exactly so a reflection can reuse the ordinary material pipelines.
+  const target=allowed?new T.RenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:true,
+    colorSpace:T.ColorManagement.workingColorSpace}):null
   const mirror=allowed?camera.clone():null
   const transform=uniform(new T.Matrix4()),gain=uniform(0)
   const glint=uniform(new T.Vector3(...WATER_TINT))

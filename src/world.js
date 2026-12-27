@@ -23,6 +23,7 @@ import {createStands} from './stands.js'
 import {createCockpit} from './cockpit.js'
 import {weatherNoise} from './weather.js'
 import {outerRange,skirt,rangeDetail} from './massif.js'
+import {terrainWindows} from './terrain-window.js'
 import {unpackMassif} from './alps.js'
 import {snapshotFactory} from './climate.js'
 import {clamp,smooth,mix,line} from './course.js'
@@ -252,6 +253,9 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   }
   resize()
   if(!renderer.software){
+    // Pack the grids before upload, then enable visibility tests only
+    // after compilation so the whole first turn remains in the warmup.
+    const trim=terrainWindows(scene)
     // The menu hides racing effects. Compile the start-line view, including
     // dust and the rider, under the loading screen before the clock runs.
     const opening=reset()
@@ -261,6 +265,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     try{await warmOpening(groups,distance,()=>warmLandmarks(scene,()=>renderer.compileAsync(scene,camera)))}
     catch(error){console.warn('Shader warmup unavailable',error.message)}
     finally{rider.draw(opening,false);air()}
+    scene.onBeforeRender=trim
   }
   return {backend,draw,resize,renderer,groundLight,lightMap,get snapshot(){return frame},get scale(){return lastScale},get mirror(){return reflections?.target}}
 }
