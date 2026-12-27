@@ -5,6 +5,7 @@ import {openWorld} from './client-renderer.js'
 import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 import {keepScreenAwake} from './awake.js'
+import {paceControl,openingScale,frameCounter} from './pace.js'
 const $=id=>document.getElementById(id)
 const awake=keepScreenAwake(window,held=>{
   const status=$('screenState')
@@ -22,7 +23,8 @@ let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0,fr
 let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
 let lookTouch,personal,lookTime=0,lookFrame=0
 let manualHelmet=null
-let touch=null,launchTime=0,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer,quality=1.5,perfTime=0,frames=0,lastCompleted=0
+let touch=null,launchTime=0,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer
+let pace,rememberedScale,completed,perfTime=0,frames=0
 const keys=new Set()
 function notify(message){
   $('message').textContent=message;$('message').hidden=false
@@ -108,12 +110,14 @@ function idle(now){
   if(now-idleTime>(world.renderer.software?460:67)){render();idleTime=now}
   idleFrame=requestAnimationFrame(idle)
 }
-function menuView(){
+function menuView(alreadyDrawn=false){
   if(!world)return
   brightness=1;pose=[0,0,0]
   $('bike').style.opacity='';$('bike').style.filter='none';$('bike').style.transform='none'
-  world.resize(world.renderer.software?1:Math.min(1.86,ratio()),data.quality)
-  render()
+  const software=world.renderer.software
+  const scale=data.quality==='Auto'?openingScale(software,ratio(),rememberedScale):software?1:Math.min(1.86,ratio())
+  world.resize(scale,data.quality)
+  if(!alreadyDrawn)render()
   cancelAnimationFrame(idleFrame)
   idleTime=performance.now();idleFrame=requestAnimationFrame(idle)
 }
@@ -126,13 +130,13 @@ function recoverRenderer(message){
 }
 function mount(){
   if(!worldTask)worldTask=openWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality},recoverRenderer).then(w=>{
-    world=w;quality=ratio()
+    world=w;pace=null;rememberedScale=undefined
     if(w.renderer.completedFrames!=null)w.renderer.onframe=frame=>{
       $('bike').hidden=frame.externalCamera
       if(!['home','settings'].includes(mode))placeBike(frame.cockpit)
     }
-    if(mode==='home'||mode==='settings')menuView()
-    else{w.resize(quality,data.quality);render()}
+    if(mode==='home'||mode==='settings')menuView(w.renderer.completedFrames===0)
+    else if(mode!=='loading'){rideQuality();render()}
     $('bike').hidden=!w.renderer.software
     $('preparing').hidden=true
     return w
@@ -151,6 +155,11 @@ function ratio(){
   if(world?.renderer.software)return data.quality==='High'?1.14:data.quality==='Speed'?.47:.70
   return data.quality==='High'?2.35:data.quality==='Speed'?1.05:Math.min(devicePixelRatio<1.2?1.35:devicePixelRatio,1.78)
 }
+function rideQuality(){
+  const ceiling=ratio()
+  pace=data.quality==='Auto'?paceControl(world.renderer.software,ceiling,rememberedScale):null
+  world.resize(pace?.scale??ceiling,data.quality)
+}
 function home(){
   p=reset();change('home');menuView();$('start').focus({preventScroll:true})
   release.check()
@@ -160,7 +169,11 @@ function options(paused=false){
   change(paused?'configure':'settings')
   const rows=[
     ['Sound',data.sound?'On':'Off',toggle],
-    ['Graphics',data.quality,()=>{const values=['Auto','High','Speed'];data.quality=values[(values.indexOf(data.quality)+1)%3];quality=ratio();world?.resize(quality,data.quality);if(world)render()}],
+    ['Graphics',data.quality,()=>{
+      const values=['Auto','High','Speed']
+      data.quality=values[(values.indexOf(data.quality)+1)%3]
+      if(world){rideQuality();render()}
+    }],
     ['Steering',data.sensitivity,()=>{const v=['Balanced','Quick','Gentle'];data.sensitivity=v[(v.indexOf(data.sensitivity)+1)%3]}],
     ['Chase on ridge launch',data.edgeView?'Auto':'Off',()=>data.edgeView=!data.edgeView],
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
@@ -253,7 +266,9 @@ function lookAround(now){
   idleFrame=requestAnimationFrame(lookAround)
 }
 function revive(){
-  last=performance.now();acc=0;frames=0;perfTime=0;lastCompleted=world.renderer.completedFrames||0
+  last=performance.now();acc=0;frames=0;perfTime=0
+  completed=frameCounter(world.renderer)
+  pace?.resume()
   cancelAnimationFrame(frameId);frameId=requestAnimationFrame(loop)
 }
 async function start(){
@@ -268,9 +283,9 @@ async function start(){
     return
   }
   if(document.hidden){pause();return}
-  w.resize(quality=ratio(),data.quality)
-  pose=[0,0,0];brightness=1;render()
-  count=2.55;change('count');paint()
+  rideQuality()
+  pose=[0,0,0];brightness=1
+  count=2.55;change('count');paint();render()
   $('hint').innerHTML='<svg><use href="#drag"/></svg>Steer &nbsp;·&nbsp; ↑ Jump &nbsp;·&nbsp; ↓ Brake'
   hintEnd=4.4
   revive()
@@ -326,25 +341,30 @@ padEl.addEventListener('pointerup',e=>{
   }
 })
 for(const type of ['pointerup','lostpointercapture','pointercancel'])padEl.addEventListener(type,e=>{if(touch?.id===e.pointerId)releaseTouch();if(lookTouch?.id===e.pointerId)lookTouch=null})
+// Keep the countdown, hints and static labels out of the paint loop when
+// their content hasn't changed. The timer still follows the physics clock.
+function label(id,value){
+  const element=$(id),text=String(value)
+  if(element.textContent!==text)element.textContent=text
+}
 function paint(){
-  $('count').textContent=mode==='count'?Math.ceil(count):p.time<.57?'GO!':''
-  $('time').textContent=time(p.time)
-  $('kmh').textContent=Math.round(p.v*3.6);$('gear').textContent=p.gear
+  label('count',mode==='count'?Math.ceil(count):p.time<.57?'GO!':'')
+  label('time',time(p.time))
+  label('kmh',Math.round(p.v*3.6));label('gear',p.gear)
   $('gear').nextElementSibling.firstChild.style.transform='scaleX('+clamp(p.rpm/8900)+')'
   $('progress').style.transform='scaleX('+p.s/LENGTH+')'
   $('pin').style.left=p.s/LENGTH*100+'%'
-  $('left').textContent=LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m'
-  $('section').textContent=mode==='coast'?(personal?'Personal best':'Finish'):p.s>225&&p.s<620?'Upper Timber':p.s>732&&p.s<800?'Fir Bend':p.s>1210&&p.s<1317?'Glacier Falls':p.s>=1317&&p.s<1390?'Mirror Lake':NAMES[p.section]
-  if(mode==='coast')$('left').textContent='Eagle Pass'
+  label('left',mode==='coast'?'Eagle Pass':LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m')
+  label('section',mode==='coast'?(personal?'Personal best':'Finish'):p.s>225&&p.s<620?'Upper Timber':p.s>732&&p.s<800?'Fir Bend':p.s>1210&&p.s<1317?'Glacier Falls':p.s>=1317&&p.s<1390?'Mirror Lake':NAMES[p.section])
   $('brake').style.opacity=String(p.brake)
   const flight=p.air>.19&&!p.grounded&&!p.resetTime
-  $('flight').hidden=!flight
-  if(flight)$('flight').textContent='AIR  '+p.air.toFixed(1)+' s'
-  $('recover').hidden=!p.resetTime
+  if($('flight').hidden===flight)$('flight').hidden=!flight
+  if(flight)label('flight','AIR  '+p.air.toFixed(1)+' s')
+  if($('recover').hidden===!!p.resetTime)$('recover').hidden=!p.resetTime
   if(p.resetTime)$('recover').style.opacity=String(clamp(Math.min((.76-p.resetTime)/.23,p.resetTime/.3)))
   if(mode==='race'&&hintEnd===4.4&&p.time>2.65&&p.time<5.28&&!p.departure){
-    $('hint').textContent='Flick left to launch off the ridge'
-  }else if(elapsed>hintEnd||p.departure)$('hint').textContent=''
+    label('hint','Flick left to launch off the ridge')
+  }else if(elapsed>hintEnd||p.departure)label('hint','')
   const calm=data.reduce?.16:1
   const bob=(Math.sin(elapsed*77)*.28*(.2+p.rpm/8400)+Math.sin(p.s*1.9)*.54*p.rough+p.travel*9+p.kick*3)*calm
   const light=world.groundLight(p.s+1,p.u)
@@ -391,16 +411,15 @@ function loop(t){
     if(old!==p.section){$('hint').textContent='Split '+p.section+'   ·   '+time(p.splits.at(-1));hintEnd=elapsed+2}
   }
   mixAudio.drive(mode,p,data.sound)
-  frames++;perfTime+=realDt
+  const delivered=completed()
+  if(pace&&(mode==='count'||mode==='race')){
+    const scale=pace.sample(realDt,delivered,mode==='count')
+    if(scale!==undefined)world.resize(scale,data.quality)
+    if(mode==='race')rememberedScale=pace.scale
+  }
+  frames+=delivered;perfTime+=realDt
   if(perfTime>1.3){
-    const completed=world.renderer.completedFrames
-    const fps=(completed==null?frames:completed-lastCompleted)/perfTime
-    lastCompleted=completed||0
-    if(data.fps)$('fps').textContent=world.backend+' · '+Math.round(fps)+' FPS'
-    if(data.quality==='Auto'&&mode==='race'){
-      const q=clamp(quality+(fps<39?-.18:fps<50?-.08:fps>57?.05:0),world.renderer.software?.46:.78,ratio())
-      if(Math.abs(q-quality)>.038)world.resize(quality=q)
-    }
+    if(data.fps)$('fps').textContent=world.backend+' · '+Math.round(frames/perfTime)+' FPS'
     frames=0;perfTime=0
   }
   paint();render()

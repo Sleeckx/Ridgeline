@@ -55,9 +55,10 @@ export function airLight(scene,a,stage){
   const mesh=new T.Mesh(geometry,m)
   mesh.frustumCulled=false;mesh.visible=false;mesh.renderOrder=1800
   scene.add(mesh)
-  return ()=>{
-    mesh.visible=stage.count>0
-    geometry.instanceCount=Math.min(stage.count,DUST_LIMIT)
+  return (warmup=false)=>{
+    // Include this material in compileAsync even with no dust at the gate.
+    mesh.visible=warmup||stage.count>0
+    geometry.instanceCount=warmup?1:Math.min(stage.count,DUST_LIMIT)
     if(mesh.visible){
       packed.clearUpdateRanges()
       packed.addUpdateRange(0,geometry.instanceCount*STRIDE)

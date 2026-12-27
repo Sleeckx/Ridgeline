@@ -70,6 +70,7 @@ export function threadedScene(worker,target,onFailure){
   })
 }
 export async function openWorld(target,onStatus,options,onFailure){
+  const workerURL=typeof Worker!=='undefined'&&!options.mainThread?workerModule():null
   const replace=()=>{
     const spare=target.cloneNode(false)
     target.replaceWith(spare)
@@ -79,14 +80,14 @@ export async function openWorld(target,onStatus,options,onFailure){
     try{
       const adapter=!options.forceWebGL&&await navigator.gpu?.requestAdapter({powerPreference:'high-performance'})
       if(adapter||document.createElement('canvas').getContext('webgl2')){
-        return await makeWorld(target,onStatus,{...options,forceWebGL:!adapter,requireGPU:true,clouds:prepareClouds()})
+        return await makeWorld(target,onStatus,{...options,workerURL,forceWebGL:!adapter,requireGPU:true,clouds:prepareClouds()})
       }
     }catch(error){console.warn('Hardware graphics',error.message);replace()}
   }
-  if(target.transferControlToOffscreen&&typeof Worker!=='undefined'&&!options.mainThread){
+  if(target.transferControlToOffscreen&&workerURL){
     let worker
     try{
-      worker=new Worker(workerModule(),{type:'module',name:'Eagle Pass terrain'})
+      worker=new Worker(workerURL,{type:'module',name:'Eagle Pass terrain'})
       const canvas=target.transferControlToOffscreen()
       const ready=threadedScene(worker,target,message=>{
         replace();onFailure(message)
@@ -101,5 +102,5 @@ export async function openWorld(target,onStatus,options,onFailure){
       console.warn('Offscreen rendering',error.message)
     }
   }
-  return makeWorld(target,onStatus,{...options,software:true})
+  return makeWorld(target,onStatus,{...options,workerURL,software:true})
 }

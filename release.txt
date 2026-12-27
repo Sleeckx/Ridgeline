@@ -1,1 +1,1 @@
-0.5.2 Keep complete frames visible across auto quality, phone resize and camera transitions
+0.5.3 Prepare Eagle Pass before the countdown and tune Auto graphics before the first turn

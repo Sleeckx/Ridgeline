@@ -90,7 +90,6 @@ const q=new T.Quaternion(),swing=new T.Matrix4(),lowerFork=new T.Matrix4()
 export function flyingRig(scene,mat,front,portable){
   const group=new T.Group()
   group.visible=false;scene.add(group)
-  let model
   const motion={support:0,steer:0,age:0,front:0,rear:0,shockLength:0}
   function build(){
     const add=geometry=>part(group,geometry,mat)
@@ -99,6 +98,9 @@ export function flyingRig(scene,mat,front,portable){
     for(const m of group.children){m.layers.enable(2);m.layers.enable(1);m.castShadow=true;m.receiveShadow=true}
     return model
   }
+  // Build once while loading. An early ridge launch or camera switch can
+  // now pose the rider without constructing the bike in that display frame.
+  const model=build()
   function draw(p,on,age=0,steady=false){
     group.visible=on
     if(front.castShadow!==on){
@@ -107,7 +109,6 @@ export function flyingRig(scene,mat,front,portable){
       else front.layers.set(0)
     }
     if(!on)return
-    if(!model)model=build()
     const {frame,rider,rear,fork,slider,link,spring}=model
     const a=p.departure,air=a?.age||p.air
     const support=p.grounded&&!a&&!p.resetTime?1-smooth(.10,2.38,p.v):0

@@ -185,8 +185,8 @@ export function createAtmosphere(renderer,scene,noise,volume){
   }
   scene.add(key,key.target,ambient)
   let lastShadow=-Infinity,lastPoint=new T.Vector3(1e6,0,0)
-  function update(snap,rest){
-    clouds.samples.value=snap.quality==='High'?72:snap.quality==='Speed'?28:44
+  function update(snap,rest,pressure=0){
+    clouds.samples.value=snap.quality==='High'?72:snap.quality==='Speed'?28:Math.round(44-16*pressure)
     bike.value.fromArray(snap.bikeContact)
     boot.value.fromArray(snap.bootContact)
     contactWeight.value=snap.contactWeight;machineLight.value=snap.machineLight
