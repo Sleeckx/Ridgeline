@@ -4,6 +4,7 @@ import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {DRY_ROUGHNESS,DAMP_ROUGHNESS,CLAY_ROUGHNESS,POOL_ROUGHNESS} from './water.js'
 import {FALLS,runoffProfiles} from './basin.js'
+import {immersion} from './water-light.js'
 const viewNormal=Fn(([world])=>normalize(cameraViewMatrix.mul(vec4(world,0)).xyz))
 const up=vec3(0,1,0)
 const model=(parameters={})=>new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.88,...parameters})
@@ -181,7 +182,10 @@ function ground(tex,a,mirror,hill){
     graduation(CLAY_ROUGHNESS,grain),clay),graduation(POOL_ROUGHNESS,grain),puddle)
   // Broaden distant specular lobes as ripples shrink below a pixel.
   const farWater=smoothstep(5,31,length(p.sub(a.eye))).toVarying('vWaterDistance')
-  const gravelRough=smoothstep(-.03,.38,chart.w.add(grain.mul(.17))).mul(.63).add(.31)
+  // Specular highlights belong on wet exposed grains and the moving
+  // surface. A submerged bed has no second air-water interface.
+  const gravelRough=max(smoothstep(-.03,.38,chart.w.add(grain.mul(.17))).mul(.51).add(.43),
+    smoothstep(.01,.19,chart.w.negate()).mul(.86))
   m.roughnessNode=mix(rough.add(puddle.mul(farWater).mul(.086)).add(groove.mul(.146)),gravelRough,edge)
   m.iorNode=mix(float(1.48),float(WATER_IOR),puddle)
   const wave=sin(p.x.mul(11).add(p.z.mul(14)).sub(a.time.mul(1.6))).mul(.63)
@@ -232,7 +236,7 @@ function ground(tex,a,mirror,hill){
       const foam=smoothstep(.014,.093,ripple).oneMinus().mul(strength).mul(puddle).mul(grain.mul(.58).add(.38))
       lit.assign(lit.mul(print.oneMinus()).add(vec3(.33,.51,.55).mul(foam)))
     })
-    return vec4(a.aerial(lit,p),1)
+    return vec4(a.aerial(lit,p),immersion(chart.w,view))
   })()
   return m
 }
@@ -327,10 +331,11 @@ function outcrop(tex,a){
   const damp=smoothstep(.04,.48,height.add(g.g.mul(.59)).sub(grit.r.mul(.42))).oneMinus()
   m.colorNode=mix(mineral.mul(fracture),moss.mul(.73),mossLine.mul(damp.oneMinus()))
     .mul(occlusion).mul(mix(vec3(1),vec3(.33,.39,.45),damp))
-  m.roughnessNode=mix(clamp(grit.r.mul(.61).add(.609),.58,.95),float(.215),damp)
+  m.roughnessNode=mix(clamp(grit.r.mul(.61).add(.609),.58,.95),float(.215).add(smoothstep(.01,.19,height.negate()).mul(.58)),damp)
   m.normalNode=viewNormal(stone)
   const ambient=vec3(.004,.007,.014).mul(occlusion)
-  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vStoneLight')).add(ambient),p),1))()
+  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vStoneLight')).add(ambient),p),
+    immersion(height,normalize(p.sub(a.eye)))))()
   return m
 }
 function barkMaterial(tex,a){
@@ -350,8 +355,10 @@ export function gpuMaterials(tex,a,reflections){
   const granite=texturedRock(tex),hill=hillside(tex)
   const slope=model()
   slope.colorNode=hill(positionWorld,normalWorldGeometry,variation.g,positionWorld.dFdx(),positionWorld.dFdy(),variation.b).mul(variation.r)
-  slope.roughnessNode=smoothstep(-.04,.4,variation.b).mul(.57).add(.31)
-  slope.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld)),positionWorld),1))()
+  slope.roughnessNode=max(smoothstep(-.04,.4,variation.b).mul(.45).add(.43),
+    smoothstep(.01,.19,variation.b.negate()).mul(.86))
+  slope.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld)),positionWorld),
+    immersion(variation.b,normalize(positionWorld.sub(a.eye)))))()
   const m={road:ground(tex,a,reflections,hill),massif:massif(tex,a,granite),slope,
     rock:outcrop(tex,a),bark:barkMaterial(tex,a)}
   for(const name of ['bough','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)

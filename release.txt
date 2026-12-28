@@ -1,1 +1,1 @@
-0.6.6 Scene-wide anti-aliasing, richer light and shadows, soft shores, stable pines, smoother jumps and manual steering
+0.6.7 Clear shallows, natural underwater light and smoother sky changes on the descent

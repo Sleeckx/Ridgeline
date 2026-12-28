@@ -1,5 +1,12 @@
 # Rendering Eagle Pass on a phone
 
+## Changes in 0.6.7
+
+- At Millrace Bend the shallow part of the survey lined up with ground three metres below the river along the camera ray. This exposed direct sun and a sharp tree shadow through deep water. The contact maps still drive foam, current and bank shading. The ground, slope and rock shaders now write an estimate of immersion at the visible surface to the unused alpha channel of the existing half-float scene target. The water blend uses that value and restores alpha to one. The final display pass always outputs opaque colour. No depth copy or extra water draw is needed.
+- The portable renderer uses the distance from the water to the first opaque hit in its existing depth buffer. There is a test with a shallow entry and a bed at three different distances. Two more checks trace the original view at tour stop 12 and a coarse terrain triangle across the channel.
+- Sky radiance is precomputed at the top and bottom of the altitude range during loading. The display and reflections interpolate as the rider descends. A 26-view offscreen WebGPU comparison with 0.6.6 removed 11 sky table updates, including the one at 190 m. These are counts of rendering operations. Frame times still depend on the phone.
+- The public Sites update contains the compiled game in `dist/`. This private repository contains the matching source, tests, build scripts and assets. Start subsequent builds here.
+
 ## Changes in 0.6.6
 
 - Each planted tree has a fixed crown, trunk and set of wind weights. A whole-tree coverage fade uses distance, height and graphics preset. A lower frame rate cannot cause more branches to appear. The software renderer uses wider sprays and a simpler permanent mesh. The directional shadow bake uses the full geometry.

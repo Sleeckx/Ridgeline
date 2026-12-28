@@ -15,7 +15,10 @@ export function clearance(r,u,h){
   if(r.s>=516&&r.s<=652&&u>=-85&&u<=50)return h-GORGE_Y
   if(u>=-r.w)return 4
   if(r.s>=1156&&r.s<=1407&&-u>lakeRim(r.s)-.6&&u>=-242)return h-LAKE_Y
-  if(byRiver(r.s)&&-u<riverWidth(r.s)+3)return h-streamY(r.s)
+  // Keep the entire cell that straddles the far shore on the same datum.
+  // The valley grid can span 9 m here. Interpolating from a synthetic
+  // dry vertex cuts a diagonal through the middle of the submerged face.
+  if(byRiver(r.s)&&-u<riverWidth(r.s)+12)return h-streamY(r.s)
   return 4
 }
 

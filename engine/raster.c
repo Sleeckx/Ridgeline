@@ -158,18 +158,13 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
         }
         color=(Vec){base.x*(.47f+direct*.93f)*(1-.52f*soaked),base.y*(.56f+direct*.7f)*(1-.41f*soaked),base.z*(.66f+direct*.48f)*(1-.35f*soaked)};
       }else if(m->type==11){
-        float opacity=1;
-        color=lakeSurface(level,u,v,red*z,green*z,blue*z,ray,z,&opacity);
-        // Keep the existing depth and colour until the thin edge has been
-        // blended over the actual submerged triangles in display space.
-        if(Z[i]>0){
-          float distance=(1/Z[i]-z)*MAX(.22f,ABS(ray.y));
-          // Foam goes opaque away from the contact, with no threshold
-          // at which a single bright pixel skips the entire edge blend.
-          float edge=ramp(.008f,.38f,distance);
-          opacity=MIN(opacity,edge);
-        }
-        if(opacity<.999f&&Z[i]>0){
+        color=lakeSurface(level,u,v,red*z,green*z,blue*z,ray,z);
+        // Measure the ray from this surface to the nearest submerged
+        // triangle. The vertical survey at the entry point can be very
+        // shallow even when the ray travels across a deep channel.
+        if(Z[i]>0 && (1/Z[i]-z)<2.5f){
+          float path=(1/Z[i]-z)*root(ray.x*ray.x+ray.y*ray.y+ray.z*ray.z);
+          float opacity=1-square(square(SAT(1-.4f*path)));
           Vec front=rgb(display(aerial(color,ray,z)));
           Vec result=blend(rgb(rgba[i]),front,opacity);
           rgba[i]=pack(result.x,result.y,result.z);Z[i]=iz;

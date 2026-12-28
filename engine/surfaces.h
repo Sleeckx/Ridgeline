@@ -110,7 +110,7 @@ static inline Vec waveTint(u32 value){
   Vec t=rgb(value);
   return (Vec){t.x/255.f,t.y/255.f,t.z/255.f};
 }
-static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,float kind,Vec ray,float z,float *alpha){
+static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,float kind,Vec ray,float z){
   const int flow=kind>1.21f,current=kind>2;
   float clock=env[20],wind=clock*.009f;
   const float flats=current?1-ramp(2.5f,3.5f,kind):0,rapid=ramp(3.5f,4.5f,kind);
@@ -212,8 +212,6 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
     float streak=wake*.879f+lace*(near*.9f+.1f)+fold*(near*.47f+.53f);
     foam=ramp(.46f,1.22f,streak)*ramp(.068f,.44f,wake);
   }
-  float film=current?depth:depth+.033f*ripple+.074f*(a.x-.5f);
-  *alpha=MAX(ramp(current?.008f:.026f,current?.53f:.73f,film),foam*ramp(0,current?.12f:.15f,depth));
   float tint=root((.68f*sunlit+.27f)*(.64f+b.y*.59f)*(current?.74f+.26f*ramp(.015f,.39f,depth):1));
   return blend(sky,(Vec){222*tint,243*tint,253*tint},foam*.87f+.105f*impact);
 }
