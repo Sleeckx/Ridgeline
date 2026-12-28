@@ -53,3 +53,35 @@ test('portable depth culling preserves partial tiles, gaps and nearer faces',asy
   assert.equal(control[5*w+1],far)
   assert.deepEqual(frame(true),control)
 })
+
+test('coverage smooths diagonal colour edges, preserving flats, straight lines and fine wires',async()=>{
+  const bytes=readFileSync(new URL('../dist/raster.wasm',import.meta.url))
+  const {instance:{exports:renderer}}=await WebAssembly.instantiate(bytes)
+  const w=57,h=61,base=Number(renderer.__heap_base.value),offset=w*h*4
+  renderer.memory.grow(1)
+  const pixels=new Uint32Array(renderer.memory.buffer,base,w*h)
+  const result=new Uint32Array(renderer.memory.buffer,base+offset,w*h)
+  const red=0xff2037bd,blue=0xffcc5427,ink=0xff181121
+  renderer.begin(w,h,base,base+offset,18)
+  for(const reach of [1,3,6]){
+    for(let i=0;i<pixels.length;i++)pixels[i]=i%w<27?blue:red
+    renderer.antialias(reach)
+    assert.deepEqual(result,pixels)
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const d=x-((y>>1)+6)
+      pixels[y*w+x]=d<0?blue:d===9?ink:red
+    }
+    const original=pixels.slice()
+    renderer.antialias(reach)
+    assert.deepEqual(pixels,original)
+    let mixed=0
+    for(let y=6;y<h-6;y++){
+      const k=y*w+(y>>1)+6
+      assert.equal(result[k-3],blue)
+      assert.equal(result[k+3],red)
+      assert.ok((result[k+9]&255)<82)
+      if(result[k]!==red||result[k-1]!==blue)mixed++
+    }
+    assert.equal(mixed,h-12)
+  }
+})

@@ -8,7 +8,7 @@ const ratios=[0,425,305,235,194,163]
 export function reset(){
   const r=line(0)
   return {s:0,fork:0,spin:0,spinRate:0,rearSpin:0,rearRate:0,u:0,velocity:0,v:0,vy:0,y:roadHeight(r,0),pitch:atan(r.gr),roll:0,steer:0,heading:r.a,
-    body:relaxed(),time:0,gear:1,rpm:1950,shift:0,throttle:0,brake:0,travel:0,sv:0,grounded:true,land:0,air:0,jump:0,mud:0,
+    body:relaxed(),manual:false,time:0,gear:1,rpm:1950,shift:0,throttle:0,brake:0,travel:0,sv:0,grounded:true,land:0,air:0,jump:0,mud:0,
     kick:0,rough:0,hopDelay:0,hopHeld:false,departure:null,resetTime:0,recoveries:0,resetAt:0,resetSpeed:0,guard:0,lastSafe:0,top:0,airtime:0,bestAir:0,splits:[],section:0,turn:0,shade:0,side:0,apex:0}
 }
 export function practiceAt(station){
@@ -83,10 +83,27 @@ function fly(p,dt,input){
   return false
 }
 export function step(p,dt,input){
+  p.manual=input.assist===0||input.assist===false
   const done=advance(p,dt,input)
   steerFork(p,dt)
   balance(p,dt)
   return done
+}
+// In manual mode heading lives in world space. Project a straight wheel
+// displacement back onto the curved, graded survey for contact and timing.
+// Neither the upcoming bend nor distance from the centre steers the bars.
+function freeSteer(p,r,dt,rate){
+  if(p.grounded)p.heading+=rate*dt
+  const delta=p.heading-r.a
+  const horizontal=Math.sqrt(1-r.gr*r.gr),speed=p.v*horizontal
+  if(speed<.00001){p.velocity=0;return 0}
+  const ds=speed*cos(delta)*dt/clamp(horizontal-p.u*r.k,.55,1.4)
+  const q=line(p.s+ds)
+  const x=r.x+r.c*p.u+sin(p.heading)*speed*dt-q.x
+  const z=r.z+r.n*p.u-cos(p.heading)*speed*dt-q.z
+  p.u=(x*q.c+z*q.n)/(q.c*q.c+q.n*q.n)
+  p.velocity=speed*sin(p.heading-q.a)
+  return ds+(x*q.n-z*q.c)/clamp(Math.sqrt(1-q.gr*q.gr)-p.u*q.k,.55,1.4)
 }
 function advance(p,dt,input){
   if(p.resetTime>0)return returning(p,dt)
@@ -95,12 +112,14 @@ function advance(p,dt,input){
   p.hopDelay=max(0,p.hopDelay-dt)
   const hop=input.jump&&!p.hopHeld&&p.grounded&&p.hopDelay===0
   p.hopHeld=!!input.jump
-  if(p.guard>0)input={steer:0,brake:0}
+  if(p.guard>0&&!p.manual)input={steer:0,brake:0}
   const r=line(p.s),v=p.v,off=abs(p.u)/r.w,edge=smooth(.84,1.34,off)
   const preview=line(min(LENGTH,p.s+v*.54+3)),next=line(min(LENGTH,p.s+v*1.2+5))
-  const k=r.k*.58+preview.k*.42, corner=clamp(k*39,-1,1)
+  const course=r.k*.58+preview.k*.42
   const assist=input.assist??.55
   p.steer=damp(p.steer,clamp(input.steer??0,-1,1),p.grounded?14.4:5,dt)
+  const yawRate=p.steer*min(v*.17,1.64,41/max(1,v)+.29)*(1-.24*edge-.14*p.mud)
+  const k=p.manual?yawRate/max(1,v):course,corner=clamp(k*39,-1,1)
   p.brake=damp(p.brake,input.brake||0,12,dt)
   p.rough=damp(p.rough,edge,9,dt)
   // Friction budget is shared by cornering and braking. On an outside line the bank adds grip.
@@ -114,7 +133,7 @@ function advance(p,dt,input){
   p.mud=damp(p.mud,targetMud,targetMud>p.mud?18:4,dt)
   const grip=(10.6+abs(r.bank)*10)*(1-edge*.37)*(1-p.brake*.28)*(1-.13*p.mud-.06*wet)
   const slip=clamp((demand-grip)*.08)
-  const autoLift=smooth(.011,.037,max(abs(k),abs(next.k)*.86))*(1-.5*assist)
+  const autoLift=smooth(.011,.037,max(abs(course),abs(next.k)*.86))*(1-.5*assist)
   p.throttle=damp(p.throttle,(1-p.brake)*(1-autoLift*.62),7,dt)
   p.shift=max(0,p.shift-dt)
   const shaft=ratios[p.gear]*v
@@ -130,15 +149,20 @@ function advance(p,dt,input){
   let accel=p.grounded?power-drag-p.brake*13.8-scrub-9.81*sin(atan(r.gr))-.56:-drag*.27
   if(v<5&&p.brake<.15)accel=max(2.4,accel)
   p.v=clamp(v+accel*dt,0,42)
-  // At small inputs the motorcycle follows a line through the corner. A
-  // deliberate full lean progressively releases the centring force.
-  const centrifugal=k*v*v,correction=clamp(centrifugal*(.43-.16*assist),-2.85,2.85)
-  const control=smooth(.26,.94,abs(p.steer))
-  const steer=p.steer*min(10.65,v*.67)*(.62+.38*control)
-  const restoring=p.u*(.79+assist*1.19)*(1-.91*control)
-  const target=steer-correction*(.68+.26*slip)*(1-control*.91)-restoring
-  p.velocity=damp(p.velocity,clamp(target,-.76*p.v,.76*p.v),p.grounded?7.4-edge*1.35-1.6*p.mud:.54,dt)
-  p.u+=p.velocity*dt
+  const centrifugal=k*v*v
+  let travel
+  if(p.manual){
+    travel=freeSteer(p,r,dt,yawRate)
+    if(travel<0){startReturn(p);return false}
+  }else{
+    const correction=clamp(centrifugal*(.43-.16*assist),-2.85,2.85)
+    const control=smooth(.26,.94,abs(p.steer))
+    const steer=p.steer*min(10.65,v*.67)*(.62+.38*control)
+    const restoring=p.u*(.79+assist*1.19)*(1-.91*control)
+    const target=steer-correction*(.68+.26*slip)*(1-control*.91)-restoring
+    p.velocity=damp(p.velocity,clamp(target,-.76*p.v,.76*p.v),p.grounded?7.4-edge*1.35-1.6*p.mud:.54,dt)
+    p.u+=p.velocity*dt
+  }
   // The new barriers are solid. A glancing hit scrubs speed once and
   // guides the rider down the deck. Other exposed shoulders stay launchable.
   const limit=onSpan(p.s)?3.12:underRoof(p.s)?4.08:Infinity
@@ -147,6 +171,7 @@ function advance(p,dt,input){
     p.u=limit*side
     p.velocity=-.24*hit*side
     if(hit>1.7){p.v*=1-min(.15,hit*.017);p.kick=.15}
+    if(p.manual&&hit>0)p.heading=r.a+Math.asin(clamp(p.velocity/max(1,p.v),-.7,.7))
   }
   if(off<.84&&p.grounded)p.lastSafe=p.s
   p.kick=max(0,p.kick-dt*3)
@@ -157,7 +182,7 @@ function advance(p,dt,input){
   }
   if(abs(p.u)>r.w+3.45){startReturn(p);return false}
   const along=Math.sqrt(max(0,p.v*p.v-p.velocity*p.velocity))
-  const ds=along*dt/clamp(1-p.u*r.k,.86,1.14)
+  const ds=travel??along*dt/clamp(1-p.u*r.k,.86,1.14)
   const prev=p.s
   p.s=min(LENGTH,p.s+ds)
   p.time+=dt*(prev+ds>LENGTH?(LENGTH-prev)/ds:1)
@@ -172,8 +197,10 @@ function advance(p,dt,input){
     const impulse=2.76+min(1.86,p.v*.059)+clamp(grade,0,.24)*3.1
     p.grounded=false;p.air=0;p.vy=vy+impulse
     p.hopDelay=.86;p.sv=-1.24;p.kick=.18
-  }else if(p.grounded && p.v>12 && curvature*p.v*p.v < -14 && grade>.025 && p.land===0){
-    p.grounded=false;p.air=0;p.vy=vy
+  }else if(p.grounded && p.v>12 && curvature*p.v*p.v < -14 && q.gr>.025 && p.land===0){
+    // Ruts and tread noise move the suspension. Only the surveyed ramp
+    // and the rider's velocity across the bank launch the whole bike.
+    p.grounded=false;p.air=0;p.vy=along*q.gr+q.bank*p.velocity
   }
   if(!p.grounded){
     p.vy-=9.81*dt;p.y+=p.vy*dt;p.air+=dt
@@ -188,10 +215,10 @@ function advance(p,dt,input){
   const bump=p.grounded?clamp(curvature*v*v*.003,-.07,.08)+sin(p.s*3.2)*.018*(1+edge*2)*clamp(v*.1):-.11
   p.sv+=((bump-p.travel)*175-18*p.sv)*dt
   p.travel+=p.sv*dt
-  const lean=atan(centrifugal/16)*.69+p.steer*.244+p.velocity*.021
+  const lean=atan(centrifugal/16)*.69+p.steer*.244+(p.manual?0:p.velocity*.021)
   p.roll=damp(p.roll,clamp(lean,-.86,.86),5,dt)
   p.pitch=damp(p.pitch,atan(p.grounded?grade:p.vy/max(1,p.v))+.007*accel,5.9,dt)
-  p.heading=damp(p.heading,mix(q.a,line(p.s+4+v*.2).a,.44)+atan(p.velocity/max(9,p.v))*.71,12.5,dt)
+  if(!p.manual)p.heading=damp(p.heading,mix(q.a,line(p.s+4+v*.2).a,.44)+atan(p.velocity/max(9,p.v))*.71,12.5,dt)
   p.side=damp(p.side,p.velocity,6,dt)
   p.turn=corner
   p.apex=inside

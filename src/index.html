@@ -54,7 +54,10 @@
        <button id="start" class="primary"><svg><use href="#flag"/></svg>Start ride</button>
        <button id="tourBtn"><svg><use href="#camera"/></svg>Track tour</button>
      </div>
-     <div class="guide"><svg><use href="#drag"/></svg>Drag to steer <i></i> Auto throttle</div>
+     <div class="guide">
+       <span><svg><use href="#drag"/></svg>Drag to steer</span>
+       <button id="steeringAssist" type="button" role="switch" aria-label="Steering assist" aria-checked="true">Steering assist <b aria-hidden="true">On</b></button>
+     </div>
    </div>
  </section>
  <div id="touch" aria-label="Drag to steer, swipe up to jump and pull down to brake"></div>

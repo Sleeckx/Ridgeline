@@ -1,5 +1,5 @@
 import {verge,mix,smooth,LENGTH} from './course.js'
-import {basinHeight,lakeSide,FALLS,cascades,shelfHeight} from './basin.js'
+import {basinHeight,lakeBank,lakeSide,FALLS,cascades,shelfHeight} from './basin.js'
 import {bankXZ,riverTerrain} from './wildwater.js'
 const {abs,min,max,sin,cos,sign}=Math
 export function shoulder(r,u,beyond=0){
@@ -22,7 +22,7 @@ export function shoulder(r,u,beyond=0){
     h-=smooth(322,550,d)*820
   }
   if(lakeSide(r.s,u)){
-    h=basinHeight(r.s,d,x,z,h)
+    h=lakeBank(r.s,d,x,z,basinHeight(r.s,d,x,z,h))
   }
   if(u>5.5&&r.s>1190&&r.s<1440)h=shelfHeight(cascades[0],d,x,z,h)
   // The cut in the right bank catches the cascade and guides it down to

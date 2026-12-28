@@ -2,7 +2,6 @@ import {makeWorld} from './world.js'
 import {reset} from './physics.js'
 import {cloudVolume} from './cumulus.js'
 import {sendTrack} from './track.js'
-import {openingScale} from './pace.js'
 
 const viewport={width:1,height:1}
 let scene
@@ -19,7 +18,7 @@ async function start({canvas,base,quality,width,height}){
   const loader={async loadAsync(path){return createImageBitmap(await (await load(path)).blob())}}
   const field=load('assets/eagle.bin').then(r=>r.arrayBuffer())
   scene=await makeWorld(canvas,()=>{},{viewport,quality,field,loader,font,software:true,workerURL:self.location.href})
-  scene.resize(quality==='Auto'?openingScale(true,.70):1,quality)
+  scene.resize(quality==='Auto'?.70:1,quality)
   scene.draw(reset(),true,true)
   const light=scene.lightMap.slice()
   self.postMessage({type:'ready',light,snapshot:scene.snapshot},[light.buffer])

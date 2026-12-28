@@ -165,10 +165,12 @@ export function createAtmosphere(renderer,scene,noise,volume){
     lastEnv=time
   }
   captureSky(0)
-  scene.environmentIntensity=.49
-  const key=new T.DirectionalLight(0xffc28a,6.1)
+  // A low west sun and a cooler, softer skylight. Keep light bouncing
+  // into the shaded side of the rider and the cutting.
+  scene.environmentIntensity=.374
+  const key=new T.DirectionalLight(0xffc894,7.53)
   key.position.copy(sun.value).multiplyScalar(7000)
-  const ambient=new T.HemisphereLight(0xadcfff,0x80644e,.57)
+  const ambient=new T.HemisphereLight(0xabcfff,0x80644e,.425)
   key.castShadow=true
   const shadow=key.shadow
   Object.assign(shadow.camera,{left:-21,right:21,bottom:-12,top:12,near:.1,far:144})

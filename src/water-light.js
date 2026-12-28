@@ -1,9 +1,9 @@
 import * as T from 'three/webgpu'
 import {Fn,float,vec2,vec3,vec4,attribute,uv,normalize,positionWorld,positionGeometry,dot,reflect,sin,cos,max,mix,saturate,smoothstep,pow,texture,length,fract,abs} from 'three/tsl'
 import {WATER_F0,WATER_IOR} from './climate.js'
-import {channel} from './current.js'
+import {channel,pools,shoreSize} from './current.js'
 
-export function waterLights(a,mirror,flowMap){
+export function waterLights(a,mirror,flowMap,shoreMap){
   // Blend over the actual submerged banks in a single depth-writing pass.
   const surface={side:T.DoubleSide,roughness:.083,ior:WATER_IOR,transparent:true,depthWrite:true,forceSinglePass:true}
   const lake=new T.MeshPhysicalNodeMaterial(surface),river=new T.MeshPhysicalNodeMaterial(surface)
@@ -16,6 +16,15 @@ export function waterLights(a,mirror,flowMap){
     const ray=normalize(p.sub(a.eye))
     const wind=clock.mul(.009)
     const flowing=smoothstep(1.2,1.3,q.b),stream=uv()
+    // Sample the opaque meshes at this fragment. Coarse water vertices
+    // alone miss narrow spurs, submerged steps and individual stones.
+    const [basin,gorge]=pools
+    const atlas=vec2(...shoreSize)
+    const origin=mix(vec2(basin.west,basin.north),vec2(gorge.west,gorge.north),flowing)
+    const scale=mix(float(basin.ppm),float(gorge.ppm),flowing)
+    const st=vec2(p.x,p.z.negate()).sub(origin).mul(scale).add(vec2(0,flowing.mul(gorge.offset)))
+    const survey=texture(shoreMap,st.div(atlas)).level(0)
+    const depth=survey.r,shore=survey.b.mul(20)
     const soften=smoothstep(10,104,length(p.sub(a.eye))).mul(-.63).add(1)
     const a1=noise(stream.mul(vec2(.38,1.71)).add(vec2(wind,wind.negate())))
     const a2=noise(stream.yx.mul(vec2(1.34,.83)).add(vec2(wind.mul(-1.6),wind.mul(2.2))))
@@ -23,15 +32,28 @@ export function waterLights(a,mirror,flowMap){
     // The lee of the lake is calm enough for reflected roof beams. The
     // river carries advected roughness and torn bands of white water.
     const rough=float(.44).add(flowing.mul(.56))
+    const shallows=smoothstep(.03,2.4,shore).oneMinus()
+    const ripple=sin(shore.mul(12).add(clock.mul(3.4)).add(a2.g.mul(6))).mul(shallows)
     const wave=a1.rg.add(a2.gr).sub(1).mul(vec2(.035,.064)).add(swell.mul(.0038)).mul(rough)
+      .add(vec2(ripple.mul(.009),ripple.mul(.014)))
     const impact=q.g.mul(flowing)
     const rim=a2.r.mul(.39).add(a1.g)
     const n=normalize(vec3(wave.x.mul(soften),1,wave.y.add(impact.mul(rim).mul(.081)).mul(soften)))
     const out=reflect(ray,n)
-    const reflected=mirror.reflected(p,out,wave.mul(.27).mul(soften),float(1))
+    // A short, distance-guided ray into the relief catches the facing
+    // bank even without a second camera on a phone under load.
+    const direction=vec2(out.x,out.z.negate()).mul(scale)
+    const probe=distance=>texture(shoreMap,st.add(direction.mul(distance)).div(atlas)).level(0)
+    const t0=shore.add(.77).add(wave.y.mul(7)),first=probe(t0)
+    const t1=t0.add(first.b.mul(20)).add(1.61),second=probe(t1)
+    const bank=max(first.g.mul(15).sub(out.y.mul(t0)),second.g.mul(15).sub(out.y.mul(t1)))
+    const block=smoothstep(-.19,.47,bank).mul(smoothstep(7,18,shore).oneMinus())
+    const capture=mirror.reflected(p,out,wave.mul(.27).mul(soften),float(1))
+    const shade=max(block,shallows.mul(.92))
+    const reflected=mix(capture,vec3(.023,.042,.049).mul(a1.g.add(.54)),shade.mul(.89))
     const incidence=saturate(dot(ray.negate(),n))
     const fresnel=pow(incidence.oneMinus(),5).mul(1-WATER_F0).add(WATER_F0)
-    const deep=smoothstep(.04,.9,q.r.add(a2.g.sub(.5).mul(.29)))
+    const deep=smoothstep(.04,.96,depth.add(a2.g.sub(.5).mul(.14)))
     // Interference between two advected wave fields. Concentrate the
     // transmitted light on the shallow bed, below the reflection lobe.
     const line=smoothstep(.011,.069,a1.r.add(a2.g).sub(1).abs()).oneMinus()
@@ -41,11 +63,14 @@ export function waterLights(a,mirror,flowMap){
     const bed=mix(rimColor,depthColor,deep).add(vec3(.063,.19,.142).mul(caustic))
       .mul(float(1).sub(q.g.mul(flowing.oneMinus()).mul(.69)))
     const haze=bed.mul(a.cloudLight(p).toVarying('vWaterLight').mul(.84).add(.17))
-    const sky=mix(haze,reflected,fresnel.mul(.72).add(.113).add(flowing.oneMinus().mul(.099)))
+    const sky=mix(haze.mul(shallows.mul(-.61).add(1)),reflected,fresnel.mul(.72).add(.113).add(flowing.oneMinus().mul(.099)))
     const sun=pow(saturate(dot(a.sun,out)),soften.mul(615).add(295)).mul(3.55).mul(soften)
     const foam=smoothstep(.63,1.136,rim.add(a2.b.mul(.51))).mul(impact)
-    const lit=mix(sky.add(vec3(1,.73,.47).mul(sun)),vec3(.72,.93,1.02),foam)
-    const alpha=mix(float(.33),float(1),smoothstep(.0,.37,q.r).max(fresnel).max(foam))
+    const lit=mix(sky.add(vec3(1,.73,.47).mul(sun.mul(shade.oneMinus()))),vec3(.72,.93,1.02),foam)
+    // Fresnel changes what the film reflects, never the coverage of a
+    // vanishingly thin edge. Let the real lake bed show through.
+    const film=depth.add(ripple.mul(.033)).add(a1.r.sub(.5).mul(.074))
+    const alpha=smoothstep(.026,.73,film).max(foam.mul(smoothstep(0,.15,depth)))
     return vec4(a.aerial(lit,p),alpha)
   })()
   const {width,length:run,ppm,tile}=channel
@@ -118,7 +143,7 @@ export function waterLights(a,mirror,flowMap){
     const milk=vec3(.71,.86,.93).mul(light.mul(.68).add(.27)).mul(detail.g.mul(.59).add(.64))
       .mul(rim.mul(-.26).add(1))
     const lit=mix(water,milk,foam.mul(.87).add(churn.mul(.105)))
-    const alpha=mix(float(.24),float(1),max(smoothstep(.01,.53,depth),max(fresnel,foam)))
+    const alpha=smoothstep(.008,.53,depth).max(foam.mul(smoothstep(0,.12,depth)))
     return vec4(a.aerial(lit,p),alpha)
   })()
   spill.fragmentNode=Fn(()=>{

@@ -1,4 +1,4 @@
-export const riverAsset='river-50a2c94dab723781.png'
+export const riverAsset='river-c639f6c2f4285310.png'
 // World-space spray contacts [station, x, y, z, vx, vz, strength]
 export const splashes=[
   [2142.368,-50.417,-292.531,-1956.917,0.723,0.14,0.392],

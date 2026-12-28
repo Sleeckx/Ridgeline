@@ -77,13 +77,17 @@ const colors=[
 ]
 function balloon(variant,portable){
   const m=new Fabrication()
-  const profile=[[0,1.32],[2,2.56],[5,4.87],[8,7.32],[11,8.85],[14,9.3],[16.4,8.91],[18.7,7.74],[20.6,5.92],[22.1,3.54],[22.7,.1]]
+  const profile=[[0,1.32],[2,2.56],[5,4.87],[8,7.32],[11,8.85],[14,9.3],[16.4,8.91],[18.7,7.74],[20.6,5.92],[22.1,3.54],[22.7,0]]
+  // Fabric colour changes at a band, the surface normal runs through it.
+  const slopes=profile.map((p,i)=>{
+    const [y0,r0]=profile[i-1]||p,[y1,r1]=profile[i+1]||p
+    return (r0-r1)/(y1-y0)
+  })
   const fabric=colors[variant]
   const panels=16,strips=portable?2:4
   // The recessed seams between gores catch alternating lines of skylight.
   for(let j=1;j<profile.length;j++){
     const [y0,r0]=profile[j-1],[y1,r1]=profile[j]
-    const slope=(r0-r1)/(y1-y0)
     for(let i=0;i<panels;i++){
       const ring=j===1||j===10?2:j===2||j===8?1:j===3||j===7?(i%2?0:1):i%4===0?3:0
       const tint=new T.Color(fabric[ring])
@@ -91,10 +95,10 @@ function balloon(variant,portable){
       for(let k=0;k<=strips;k++){
         const f=k/strips,a=(i+f)*tau/panels
         const rise=sin(f*PI),h=a-.127*cos(f*PI)
-        const normal=new T.Vector3(cos(h),slope,sin(h)).normalize()
-        for(const [y,r] of [[y0,r0],[y1,r1]]){
+        for(const [y,r,slope] of [[y0,r0,slopes[j-1]],[y1,r1,slopes[j]]]){
+          const normal=new T.Vector3(cos(h),slope,sin(h)).normalize()
           const radius=r*(.987+.022*rise)
-          const light=(.65+.37*rise)*(.59+.41*smooth(0,15,y))
+          const light=(.71+.32*rise)*(.56+.44*smooth(0,15,y))
           m.xyz.push(radius*cos(a),y,radius*sin(a))
           m.normal.push(...normal.toArray())
           m.color.push(tint.r*light,tint.g*light,tint.b*light)

@@ -123,6 +123,14 @@ export function riverTerrain(r,u,x,z,h){
       }
       h=max(h,peak(582,53,21,52),peak(614,60,15.5,72),peak(629,47,12,43))
     }
+    // Close both ends of the pool underneath the abutments. The far
+    // valley floor can continue below water beyond the bridge survey.
+    const tip=min(s-SPAN[0],SPAN[1]-s)
+    if(u< -8&&tip<15&&tip> -18){
+      const ridge=GORGE_Y+4.8+.86*jiggle+1.23*sin(x*.31)-.94*max(0,tip)
+      const reach=smooth(-18,-5,tip)*(1-smooth(8,15,tip))*smooth(8,16,d)*(1-smooth(77,98,d))
+      h=mix(h,max(h,ridge),reach)
+    }
     if(s>=SPAN[0]&&s<=SPAN[1]&&d<4.2)h=min(h,r.h-.19)
   }
   if(byRiver(s)&&u< -r.w){

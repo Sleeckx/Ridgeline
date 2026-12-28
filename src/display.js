@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {Fn,float,vec3,uniform,max,min,mix,clamp} from 'three/tsl'
+import {Fn,float,vec3,max,min,mix,clamp,dot} from 'three/tsl'
 
 // Only request the extended presentation format when Chrome reports an
 // HDR output. Linear half-float scene lighting is shared on both GPU paths.
@@ -10,18 +10,20 @@ export function configureDisplay(renderer,requested){
   const context=requested&&renderer.backend.isWebGPUBackend?renderer.backend.context:null
   const config=context?.getConfiguration?.()
   const extended=!!context&&config?.format==='rgba16float'&&config?.toneMapping?.mode==='extended'
-  const range=uniform(extended?3.5:1)
-  // r188 runs this once in its existing linear-to-display pass. The shoulder
-  // has unit slope at the knee, so ordinary paint and shaded rock keep their
-  // contrast. Above diffuse white the sky and wet highlights can use headroom.
+  // Keep the soft toe above black and preserve hue, including orange
+  // paint. A verified extended canvas has room for specular highlights
+  // several times brighter than diffuse white.
   const daylight=Fn(([rgb,exposure])=>{
-    const c=max(vec3(0),rgb.mul(exposure))
+    const range=float(extended?4.5:1)
+    const linear=max(vec3(0),rgb.mul(exposure))
+    const light=dot(linear,vec3(.243,.661,.096))
+    const c=linear.mul(light.div(light.add(.104)).mul(.50).add(.69))
     const peak=max(max(c.x,c.y),c.z)
-    const knee=float(.585),capacity=range.sub(knee)
+    const knee=float(extended?.82:.61),capacity=range.sub(knee)
     const x=max(peak.sub(knee),0)
     const white=min(peak,knee).add(x.mul(capacity).div(capacity.add(x)))
     const hue=c.mul(white.div(max(.000001,peak)))
-    const glow=x.div(x.add(3.62)).mul(.31)
+    const glow=x.div(x.add(extended?6.6:3.62)).mul(.36)
     return clamp(mix(hue,vec3(white),glow),vec3(0),vec3(range))
   },{color:'vec3',exposure:'float',return:'vec3'})
   renderer.library.addToneMapping(daylight,T.CustomToneMapping)

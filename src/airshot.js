@@ -31,9 +31,9 @@ function chaseCamera(camera,p,steady){
   const lookout=stop?smooth(.23,1,stop.progress):0
   const grade=atan((line(p.s+5.4).h-line(p.s-5.4).h)/10.8)
   const pitch=mix(grade*.81+p.pitch*.14,clamp(p.pitch,-.39,.18),smooth(.1,2.1,p.jump))*(1-lookout)
-  const following=mix(p.heading,r.a,steady?.72:.38)
+  const following=p.manual?p.heading:mix(p.heading,r.a,steady?.72:.38)
   const behind=d?mix(following,atan2(d.vx,-d.vz)+(steady?.24:.68),launch):following
-  const yaw=behind+(stop?.yaw||0)+(steady?0:lookAhead(p.s))
+  const yaw=behind+(stop?.yaw||0)+(steady||p.manual?0:lookAhead(p.s))
   const look=stop?.look||0
   const span=4.94+.28*speed+1.05*lookout+.25*launch
   const tilt=.265-pitch-look*.77-.102*lookout

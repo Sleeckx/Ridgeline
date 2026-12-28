@@ -20,9 +20,9 @@ export function balance(p,dt){
   const v=p.v,t=p.time+(p.coast?.age||0),r=line(p.s)
   const speed=smooth(1,21,v)
   const next=line(p.s+v*.39+1),exit=line(p.s+v*.72+2.6)
-  const yaw=clamp((exit.a-r.a)*1.6,-1,1)
+  const yaw=p.manual?p.steer:clamp((exit.a-r.a)*1.6,-1,1)
   const drive=clamp((v-b.lastSpeed)/dt/10,-1,1)
-  const corner=clamp(.65*p.roll+.61*next.k*36*speed+.53*p.steer,-1,1)
+  const corner=clamp(.65*p.roll+(p.manual?0:.61*next.k*36*speed)+.53*p.steer,-1,1)
   const turn=abs(corner),air=smooth(0,.27,p.air)
   const ridge=p.departure?smooth(0,.49,p.departure.age):0
   const forward=r.gr-next.gr

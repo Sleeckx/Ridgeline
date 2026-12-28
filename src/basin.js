@@ -7,6 +7,17 @@ export const FALLS=1305,LAKE_Y=-182.6
 export const landing=(x,h,z)=>[-54.8+x,LAKE_Y+h,-1239.8+z]
 const [dockX,,dockZ]=landing(0,0,0)
 export const lakeSide=(s,u)=>u<0&&s>1100&&s<1495
+// Bury the edge of the plane inside the rock berm. The trail drops below
+// the water level at the end of the lake, behind this narrow divide.
+export const lakeRim=s=>4.55+5.73*smooth(1350,1369,s)
+export function lakeBank(s,d,x,z,height){
+  if(s<1340||s>1418||d<4.2||d>21)return height
+  const edge=d-lakeRim(s)
+  const reach=smooth(1340,1350,s)*(1-smooth(1406,1418,s))*smooth(-2,-.25,edge)*smooth(4.2,5.2,d)
+  const spur=.39*sin(.72*s)+.18*cos(1.33*s+.31*d)+.13*sin(1.7*x-.74*z)
+  const ridge=LAKE_Y+.88+spur-.52*Math.abs(edge)-.08*edge*edge
+  return mix(height,max(height,ridge),reach)
+}
 // Close the basin on all four sides. The crest on the far shore follows
 // nested glacial moraines. Never change the surface under either wheel.
 export function basinHeight(s,d,x,z,h){
@@ -28,8 +39,11 @@ export function basinHeight(s,d,x,z,h){
   const dx=x-dockX,dz=z-dockZ
   const point=1-smooth(8,24,abs(dx+4*sin(dz*.28)))
   const inlet=smooth(-15,-1,dz+.06*dx*dx+2.6*ripple)
-  const island=1-smooth(.2,1.52,((dx+22)/12)**2+((dz-4)/8)**2+1.5*ripple)
-  const hummock=LAKE_Y-10+island*(12.6+6.1*ripple)
+  // The ledges of the islet follow the same fracture planes above and
+  // below the water. Give it a sloping foot instead of a vertical rim.
+  const seam=.56*sin(.63*dx+.39*dz)+.33*cos(.38*dx-1.08*dz)+.22*sin(1.38*dx-.77*dz)
+  const island=1-smooth(-.09,1.65,((dx+22)/12)**2+((dz-4)/8)**2+1.5*ripple-.123*seam)
+  const hummock=LAKE_Y-8+island*(11.17+6.1*ripple+.85*seam)
   const cape=LAKE_Y+2.83-6.46*inlet+8.8*ripple+.13*ridges
   const back=1-smooth(13,40,-dz)
   return mix(basin,max(hummock,mix(basin,cape,point*back)),smooth(9,16,d)*smooth(1310,1331,s)*(1-smooth(1413,1440,s)))
