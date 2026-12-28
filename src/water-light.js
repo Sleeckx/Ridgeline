@@ -3,9 +3,26 @@ import {Fn,float,vec2,vec3,vec4,attribute,uv,normalize,positionWorld,positionGeo
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {channel,pools,shoreSize} from './current.js'
 
+// On a steep bank, a ray that enters ankle-deep water can hit the bed
+// several metres below the surface. The colour target already has a spare
+// alpha channel. Record the optical path where the ray actually ends,
+// after depth testing, without a depth copy or another render pass.
+export const immersion=Fn(([height,view])=>{
+  const grazing=abs(view.y).oneMinus()
+  // The river follows the grade. Limit the path at grazing angles and
+  // leave unmarked terrain (positive clearance) at the opaque default.
+  const metres=max(height.negate(),height.sub(.24)).mul(grazing.mul(grazing).mul(1.63).add(1))
+  const t=saturate(float(1).sub(metres.mul(.5)))
+  const pair=t.mul(t)
+  return pair.mul(pair).oneMinus()
+})
+
 export function waterLights(a,mirror,flowMap,shoreMap){
-  // Blend over the actual submerged banks in a single depth-writing pass.
-  const surface={side:T.DoubleSide,roughness:.083,ior:WATER_IOR,transparent:true,depthWrite:true,forceSinglePass:true}
+  // Read the opaque surface's coverage with the fixed-function blender.
+  // Restore alpha to one before mist, dust and the final display resolve.
+  const surface={side:T.DoubleSide,roughness:.083,ior:WATER_IOR,transparent:true,depthWrite:true,forceSinglePass:true,
+    blending:T.CustomBlending,blendSrc:T.DstAlphaFactor,blendDst:T.OneMinusDstAlphaFactor,
+    blendSrcAlpha:T.OneFactor,blendDstAlpha:T.ZeroFactor}
   const lake=new T.MeshPhysicalNodeMaterial(surface),river=new T.MeshPhysicalNodeMaterial(surface)
   const spill=new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.32})
   const p=positionWorld,q=attribute('color','vec3'),clock=a.time
@@ -67,11 +84,7 @@ export function waterLights(a,mirror,flowMap,shoreMap){
     const sun=pow(saturate(dot(a.sun,out)),soften.mul(615).add(295)).mul(3.55).mul(soften)
     const foam=smoothstep(.63,1.136,rim.add(a2.b.mul(.51))).mul(impact)
     const lit=mix(sky.add(vec3(1,.73,.47).mul(sun.mul(shade.oneMinus()))),vec3(.72,.93,1.02),foam)
-    // Fresnel changes what the film reflects, never the coverage of a
-    // vanishingly thin edge. Let the real lake bed show through.
-    const film=depth.add(ripple.mul(.033)).add(a1.r.sub(.5).mul(.074))
-    const alpha=smoothstep(.026,.73,film).max(foam.mul(smoothstep(0,.15,depth)))
-    return vec4(a.aerial(lit,p),alpha)
+    return vec4(a.aerial(lit,p),1)
   })()
   const {width,length:run,ppm,tile}=channel
   const extent=vec2(width*ppm,run*ppm+tile+2)
@@ -143,8 +156,7 @@ export function waterLights(a,mirror,flowMap,shoreMap){
     const milk=vec3(.71,.86,.93).mul(light.mul(.68).add(.27)).mul(detail.g.mul(.59).add(.64))
       .mul(rim.mul(-.26).add(1))
     const lit=mix(water,milk,foam.mul(.87).add(churn.mul(.105)))
-    const alpha=smoothstep(.008,.53,depth).max(foam.mul(smoothstep(0,.12,depth)))
-    return vec4(a.aerial(lit,p),alpha)
+    return vec4(a.aerial(lit,p),1)
   })()
   spill.fragmentNode=Fn(()=>{
     const t=uv().y.sub(clock)

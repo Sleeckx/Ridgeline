@@ -11,6 +11,46 @@ import {streamY,bankXZ} from '../src/wildwater.js'
 import {riverMirror,createReflections} from '../src/reflection.js'
 import {tourPose} from '../src/tour.js'
 import {buildSection} from '../src/track.js'
+import {skirt} from '../src/massif.js'
+import {waterLights} from '../src/water-light.js'
+
+test('the lake, gorge and river blend using the visible bed, even at a steep drop-off',()=>{
+  const {lake,river}=waterLights({}, {}, new T.Texture(),new T.Texture())
+  for(const water of [lake,river]){
+    assert.equal(water.blending,T.CustomBlending)
+    assert.equal(water.blendSrc,T.DstAlphaFactor)
+    assert.equal(water.blendDst,T.OneMinusDstAlphaFactor)
+    assert.equal(water.blendSrcAlpha,T.OneFactor)
+    assert.equal(water.blendDstAlpha,T.ZeroFactor)
+    assert.ok(water.depthWrite&&water.forceSinglePass)
+  }
+})
+
+test('looking across Millrace Bend measures the actual submerged face on either bank',()=>{
+  const map=new T.MeshBasicMaterial({side:T.DoubleSide})
+  const bed=new T.Mesh(buildSection(2000,false).geometry.road,map)
+  const slopes=skirt(map,false)
+  function ray(t,yaw,pitch,x,y,meshes){
+    const p=tourPose(11,t,17),cam=new T.PerspectiveCamera(p.tour.fov,180/374,.12,23000)
+    cam.position.fromArray(p.tour.eye)
+    cam.rotation.set(pitch,-yaw,0,'YXZ')
+    cam.updateMatrixWorld()
+    const probe=new T.Raycaster()
+    probe.setFromCamera({x,y},cam)
+    const [hit]=probe.intersectObjects(meshes)
+    const {a,b,c}=hit.face,v=hit.barycoord
+    const {chart,color}=hit.object.geometry.attributes
+    const height=i=>chart?chart.getW(i):color.getZ(i)
+    return v.x*height(a)+v.y*height(b)+v.z*height(c)
+  }
+  // With the view paused just after entering stop 12, the camera sees
+  // the floor 3 m down through the very shallow edge beside the stones.
+  assert.ok(ray(.056,-1.34,-.584,.04,0,[bed])< -2.8)
+  // Across the channel a coarse triangle used to interpolate towards
+  // +4 m clearance, putting a stripe of dry ground under the water.
+  const far=ray(.55,-1.27,-.53,.43,.592,slopes)
+  assert.ok(far<-.2&&far>-.55)
+})
 
 test('the flow chart splits around the boulder bar, rejoins downstream and turns back in the lee',async()=>{
   const {west,north,width,length,ppm,tile,speed}=channel

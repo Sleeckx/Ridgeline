@@ -54,6 +54,41 @@ test('portable depth culling preserves partial tiles, gaps and nearer faces',asy
   assert.deepEqual(frame(true),control)
 })
 
+test('a shallow entry fades to opaque over a deep bed on the same camera ray',async()=>{
+  const bytes=readFileSync(new URL('../dist/raster.wasm',import.meta.url))
+  const {instance:{exports:r}}=await WebAssembly.instantiate(bytes)
+  const w=12,area=w*w,ptr=Number(r.__heap_base.value)
+  r.memory.grow(133)
+  const buf=r.memory.buffer,pixels=new Uint32Array(buf,ptr,area)
+  const depth=new Float32Array(buf,ptr+4*area,area)
+  const cam=new Float32Array(buf,r.camera(),16)
+  cam[0]=cam[5]=cam[10]=cam[15]=1
+  const env=new Float32Array(buf,r.environment(),619)
+  env[7]=env[27]=1;env[22]=1140
+  const vertices=ptr+8*area,index=vertices+160,texture=index+24
+  r.clouds(texture+16,texture+16+256*256*4)
+  // An optical depth of zero in the vertical atlas at a steep edge.
+  new Uint32Array(buf,texture,4).fill(0x40008080)
+  r.tex(0,0,2,2,texture,0,0,11)
+  new Uint32Array(buf,index,6).set([0,1,2,0,2,3])
+  const positions=new Float32Array(buf,vertices,40)
+  for(const kind of [0,1.5,3.5]){
+    for(const [i,[x,y]] of [[-2,-2],[2,-2],[2,2],[-2,2]].entries())
+      positions.set([x,y,-2,0,0,0,0,kind,0,0],i*10)
+    const render=(gap,colour)=>{
+      r.begin(w,w,ptr,depth.byteOffset,8)
+      pixels.fill(colour);depth.fill(1/(2+gap))
+      r.batch(vertices,4,index,6,0)
+      return pixels[w*8+5]&255
+    }
+    // Measure transmission independently of the colour of the water.
+    const contrast=gap=>render(gap,0xffeeeeee)-render(gap,0xff101010)
+    assert.ok(contrast(.005)>210)
+    assert.ok(contrast(.4)>40&&contrast(.4)<156)
+    assert.equal(contrast(5),0)
+  }
+})
+
 test('coverage smooths diagonal colour edges, preserving flats, straight lines and fine wires',async()=>{
   const bytes=readFileSync(new URL('../dist/raster.wasm',import.meta.url))
   const {instance:{exports:renderer}}=await WebAssembly.instantiate(bytes)
