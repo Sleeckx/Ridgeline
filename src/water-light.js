@@ -39,14 +39,15 @@ export function immersion(height,view,eye,field){
   return coverage
 }
 
-export function waterLights(a,mirror,flowMap,shoreMap){
+export function waterLights(a,mirror,flowMap,shoreMap,cascade){
   // Read the opaque surface's coverage with the fixed-function blender.
   // Restore alpha to one before mist, dust and the final display resolve.
   const surface={side:T.DoubleSide,roughness:.083,ior:WATER_IOR,transparent:true,depthWrite:true,forceSinglePass:true,
     blending:T.CustomBlending,blendSrc:T.DstAlphaFactor,blendDst:T.OneMinusDstAlphaFactor,
     blendSrcAlpha:T.OneFactor,blendDstAlpha:T.ZeroFactor}
   const lake=new T.MeshPhysicalNodeMaterial(surface),river=new T.MeshPhysicalNodeMaterial(surface)
-  const spill=new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.32})
+  const spill=new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.32,
+    transparent:true,depthWrite:true,forceSinglePass:true})
   const p=positionWorld,q=attribute('color','vec3'),clock=a.time
   const noise=st=>texture(a.weather,st).level(0)
   lake.fragmentNode=Fn(()=>{
@@ -180,25 +181,47 @@ export function waterLights(a,mirror,flowMap,shoreMap){
     const lit=mix(water,milk,foam.mul(.87).add(churn.mul(.105)))
     return vec4(a.aerial(lit,p),1)
   })()
+  // The flow coordinate is elapsed time, not height. Water accelerates
+  // on the face, slows on a shelf and pulls away again at the next lip.
+  // Keep the banks visible through thin areas at the edges of a sheet.
   spill.fragmentNode=Fn(()=>{
-    const t=uv().y.sub(clock)
-    const a1=noise(vec2(uv().x.mul(.119),t.mul(.53)))
-    const a2=noise(vec2(uv().x.mul(.39).add(a1.r.mul(.09)),t.mul(1.37)))
-    const a3=noise(vec2(uv().x.mul(.052),t.mul(.19)))
-    const density=q.r.mul(.27).add(a1.r.mul(.51)).add(a2.g.mul(.23)).add(a3.r.mul(.36))
-    density.lessThan(.612).discard()
-    const fine=smoothstep(.57,1.036,density)
-    const pulse=a1.g.mul(.67).add(a2.r.mul(.46)).add(a2.b.mul(.28)).add(a3.r.mul(.56)).sub(.19)
-    const white=saturate(fine.mul(pulse).mul(.784).add(q.y.mul(.092)).add(q.b.mul(.071)))
-    const thin=smoothstep(.62,1.04,density).oneMinus()
+    const x=uv().x,t=uv().y.sub(clock)
+    const sheet=texture(cascade,vec2(x.mul(.117),t.mul(.328))).bias(-.31).rgb
+    const stripe=texture(cascade,vec2(x.mul(.31).add(sheet.g.mul(.056)),
+      uv().y.mul(.687).sub(clock.mul(.604)).add(sheet.r.mul(.071)))).rgb
+    const spray=texture(cascade,vec2(x.mul(.44).add(stripe.g.mul(.061)),
+      t.mul(1.13).add(sheet.r.mul(.18)))).rgb
+    const channel=smoothstep(1.4,1.9,q.b),mass=saturate(q.b),landing=smoothstep(2.6,3.2,q.b)
+    const jet=sheet.r.mul(.61).add(stripe.r.mul(.39))
+    const fold=sheet.g.mul(.71).add(stripe.g.mul(.29))
+    const bubbles=spray.b.mul(.56).add(stripe.b.mul(.44))
+    const veil=jet.sub(.5).mul(1.04).add(fold.sub(.5).mul(.73)).add(bubbles.sub(.5).mul(.64))
+    const edge=saturate(q.r.mul(1.09).add(veil.mul(.54)).mul(smoothstep(0,.27,q.r)))
+    const fill=smoothstep(.04,.77,edge.add(mass.mul(.15)).sub(.062))
+    const agitation=q.g.mul(.36).add(mass.mul(.115))
+    const flecks=smoothstep(.45,.765,bubbles.add(jet.sub(.48).mul(.57)))
+    const air=smoothstep(.428,1.033,jet.mul(.88).add(fold.mul(.49)).add(agitation)
+      .add(flecks.mul(.127)).sub(.127))
+    const foam=air.mul(.66).add(flecks.mul(.24)).add(spray.r.mul(.17)).clamp()
+    const rapids=jet.mul(.45).add(bubbles.mul(.55)).add(q.g.mul(.208))
+    const field=smoothstep(.479,.757,rapids.add(landing.mul(.064)))
+    const flicker=smoothstep(.61,.822,stripe.b.add(sheet.r.sub(.51).mul(.29)))
+    const glaze=vec3(.023,.107,.116).add(vec3(.082,.143,.186).mul(sheet.g))
+    const streams=mix(glaze,vec3(.79,.896,.954),field.mul(.87).add(flicker.mul(.57)).clamp())
+    const body=mix(vec3(.013,.072,.089),vec3(.86,.981,1.048),foam)
+    const recess=fold.mul(.74).add(.53).mul(jet.mul(.42).add(.74))
     const forward=pow(saturate(dot(normalize(p.sub(a.eye)),a.sun)),5).toVarying('vMistPhase')
-    const light=vec3(.16,.42,.49).mul(thin.mul(.52)).add(vec3(1,.83,.57).mul(forward.mul(thin)))
-    const body=mix(vec3(.012,.065,.096),vec3(.955,1.086,1.16),white).add(light)
-    const flow=body.mul(a.cloudLight(p).toVarying('vSprayLight').mul(.67).add(.33))
-    return vec4(a.aerial(flow,p),1)
+    const scatter=vec3(.97,.82,.59).mul(forward.mul(.5)).mul(edge.oneMinus())
+    const light=a.cloudLight(p).toVarying('vSprayLight').mul(.63).add(.37)
+    const water=mix(body.mul(recess).add(scatter),streams,channel).mul(light)
+    const density=saturate(mass.mul(.39).add(.18).add(foam.mul(.5)).add(veil.mul(.26)))
+    const sheetAlpha=fill.mul(density)
+    const raceAlpha=edge.mul(.088).add(field.mul(.65)).add(flicker.mul(.65))
+      .add(q.g.mul(.47)).mul(smoothstep(.02,.72,edge)).clamp()
+    const alpha=mix(sheetAlpha,raceAlpha,channel)
+    alpha.lessThan(.036).discard()
+    return vec4(a.aerial(water,p),alpha)
   })()
-  // Cut away spray voids in the opaque pass. Individual drifting droplets
-  // and soft mist are composited by the shared particle pass.
   lake.name='lake';river.name='river';spill.name='spill'
   return {lake,river,spill}
 }

@@ -1,5 +1,5 @@
 import {landing} from './basin.js'
-import {millrace} from './wildwater.js'
+import {millrace,racePoint} from './wildwater.js'
 import {line,random} from './course.js'
 import {beam} from './structures.js'
 
@@ -113,12 +113,26 @@ export function millPoint(u,y,z){
 }
 export const axle=millPoint(9.88,3.54,0)
 function flume(o,portable){
-  const woodwork=yard(o.timber,millPoint),strap=yard(o.iron,millPoint)
+  const post=yard(o.timber,millPoint),strap=yard(o.iron,millPoint)
+  const age=tint=>[tint[0]*.47,tint[1]*.61,tint[2]*.73]
+  const woodwork=(a,b,w,h,tint)=>post(a,b,w,h,age(tint))
   const stone=yard(o.masonry,millPoint)
   // Braced trestle. The stream enters from a cutting in the uphill bank.
   for(const side of [-1,1]){
     const z=side*1.41
-    stone([9.88,-1.7,z],[9.88,1.34,z],2.96,1.03,[.82,.77,.71])
+    // The foundation has dark mortar, alternating bed joints and a
+    // projecting cap. Reuse the masonry batch for every stone.
+    stone([9.88,-1.7,z],[9.88,1.29,z],2.86,.94,[.15,.17,.19])
+    const walls=portable?1:3
+    for(let i=0;i<walls;i++){
+      const y=.11+(i+.5)*1.02/walls
+      const cuts=i%2?[8.4,8.94,9.97,10.94,11.36]:[8.4,9.45,10.32,11.36]
+      for(let j=1;j<cuts.length;j++){
+        const k=.29+.13*(.5+.5*cos(i*8+j*4+side))
+        stone([cuts[j-1]+.014,y,z],[cuts[j]-.014,y,z],1.034,1.02/walls-.025,[k,k*1.03,k*1.14])
+      }
+    }
+    stone([8.33,1.23,z],[11.43,1.23,z],1.13,.217,[.57,.57,.53])
     woodwork([9.88,.8,z],[9.88,3.56,z],.41,.4,dark)
     for(const dir of [-1,1]){
       const x=9.88+dir*1.33
@@ -140,8 +154,18 @@ function flume(o,portable){
       const x=10.93+j*1.52,h=6.37+.08*(x-10.72)
       strap([x,h,.73*side],[x,h+.91,.73*side],.083,.076,black)
     }
-    // A worn wooden curb contains the tailrace.
-    woodwork([5.56,.36,z*.72],[8.93,1.06,z],.16,.27,oak)
+    // Splayed wooden sides contain the turbulent outflow until it
+    // reaches the shallow gravel channel beside the riding line.
+    const rim=x=>{
+      const p=racePoint(x,side*1.16)
+      p[1]+=.087+.067*(x-4.18)
+      return p
+    }
+    for(const [a,b] of [[4.18,5.42],[5.42,6.83],[6.83,8.35]]){
+      beam(o.timber,rim(a),rim(b),.18,.304,age(oak),4,1,true)
+      const p=rim(a)
+      beam(o.iron,[p[0],p[1]-.31,p[2]],[p[0],p[1]+.186,p[2]],.205,.122,black,4,1,true)
+    }
   }
   woodwork([10.79,6.44,0],[24.99,7.58,0],1.39,.22,dark)
   strap([9.88,3.54,-1.94],[9.88,3.54,1.94],.57,.57,black,8,false)

@@ -71,7 +71,42 @@ export const plunge=fall(623,28,GORGE_Y-1.2,77,12,12.7,'gorge','plunge',[[1,1]])
 export const horsetail=fall(1037,17,line(1037).h-.45,32,9.7,7.2,'veil','fork',[[.32,.24],[1,1]])
 export const terraces=fall(2028,-riverWidth(2028)-10,streamY(2028)-1.21,13.8,15.2,18.3,'river','steps',
   [[.23,.17],[.48,.46],[.76,.63],[1,1]])
+// At this bend the stream drops over a metre from one end of the
+// cascade to the other. Invert the curved bank coordinates once, then
+// reuse the same waterline for the lip, boiling foam and airborne spray.
+const poolLine=Float32Array.from({length:33},(_,i)=>{
+  const f=terraces,d=i-16
+  const x=f.x+f.nx*f.reach+f.nz*d,z=f.z+f.nz*f.reach-f.nx*d
+  let s=f.s+d
+  for(let j=0;j<5;j++){
+    const r=line(s)
+    s+=bankXZ(r,x-r.x)[1]-z
+  }
+  return streamY(s)
+})
+export function terracePool(across){
+  const q=clamp(across+16,0,poolLine.length-1.0001),i=q|0
+  return mix(poolLine[i],poolLine[i+1],q-i)
+}
 export const millrace=fall(2082,10.72,line(2082).h+.13,6.67,3.89,1.22,'ford','wheel',[[1,1]])
+// The wheel, timber trough, shallow road crossing and final drop share
+// one centreline. Positive x is the mill side, negative x the river.
+export const raceStation=x=>millrace.s-.71*smooth(0,3.64,x)*(1-smooth(3.64,6.84,x))
+  +1.71*smooth(-.32,5.5,-x)+.065*sin(x*2.19)*(1-smooth(3,6.15,abs(x)))
+export const raceWidth=x=>.51+.105*cos(x*1.26)+.052*sin(x*2.54)+.28*smooth(3.6,6.8,x)
+const sill=line(millrace.s).h
+export function raceLevel(x,ds=0){
+  const ledge=max(0,-x-3.27)
+  // The wheel sits on a stone sill. Below the spillway the film follows
+  // the existing camber of the road before falling over the opposite lip.
+  return sill+.044+.041*x+.0022*max(0,x)**2-.0185*min(0,x)**2
+    +.044*max(0,x-3)-.31*ledge*ledge-.089*ds
+}
+export function racePoint(x,side=0){
+  const z=side*raceWidth(x)
+  const [a,b]=bankXZ(line(raceStation(x)+z),x)
+  return [a,raceLevel(x,z),b]
+}
 export const brook=fall(2254,15.45,line(2254).h-.26,3.36,9.1,4.6,'ford','brook',
   [[.34,.32],[.71,.69],[1,1]])
 export const falls=[plunge,horsetail,terraces,millrace,brook]
@@ -174,6 +209,13 @@ export function riverTerrain(r,u,x,z,h){
         h=mix(h,channel,smooth(r.w+.13,r.w+1.08,d)*(1-smooth(9.6,13,d))*(1-smooth(3.2,9,dist)))
       }
     }
+  }
+  if(s>2077&&s<2088&&d>r.w&&d<8.24){
+    const ds=s-raceStation(u)
+    const bed=raceLevel(u,ds)
+    const slot=(1-smooth(.61,1.94,abs(ds)/raceWidth(u)))*smooth(0,.39,d-r.w)
+    // Incise the stony verge only. The riding surface keeps its grade.
+    h=mix(h,min(h,bed-.16),slot*(1-smooth(7.7,8.24,d)))
   }
   return h
 }

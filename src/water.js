@@ -1,12 +1,14 @@
 import {line,roadHeight,LENGTH,random,onSpan,GALLERY,smooth} from './course.js'
 import {clamp01,ramp,mix} from './alps.js'
 import {sprayRunoff,wetZone} from './basin.js'
+import {basinShape,basinWater,silt} from './sediment.js'
 const {abs,max,min,sin,cos,exp,floor}=Math
 
 // Hydrology is a read-only survey of the original 120 Hz course. Catchments
 // have finite endpoints and one downhill side. They never paint a whole rut.
 const step=.5,N=1+(LENGTH+130)/step
 const channels=[new Float32Array(N),new Float32Array(N)]
+const bowls=[new Array(N),new Array(N)]
 export const catchments=[]
 // The portal drains extend beyond the roof. Leave a dry margin for both
 // wheels, the coarser one-metre road mesh and the tail of the spray sound.
@@ -27,18 +29,20 @@ function survey(){
     }
   }
   function catchment(s,side,half,strength){
-    if(!exposure(s))return
-    const channel=channels[side>0?1:0]
+    if(!exposure(s)||onSpan(s))return
+    const slot=side>0?1:0,channel=channels[slot]
+    const basin=basinShape(s,side,half,strength,line(s))
+    for(let i=max(0,floor((s-2.25)/step));i<=min(N-1,Math.ceil((s+2.25)/step));i++)bowls[slot][i]=basin
     for(let i=Math.max(0,floor((s-2.2*half)/step));i<=Math.min(N-1,Math.ceil((s+half*2.2)/step));i++){
-      const t=(i*step-s)/half
-      const pulse=exp(-1.36*t*t)*(.95+.05*cos(6.7*t+.62))
-      const lobe=exp(-((t-.53)**2)*8.2)*.33
-      channel[i]=Math.max(channel[i],Math.min(1,strength*(pulse+lobe)+channel[i]*.32))
+      const t=(i*step-s)/half,along=t/(1+basin.taper*(t<0?-.63:.63))
+      const pulse=exp(-1.07*along*along)*(.94+.1*silt(i*.27,side+.54))
+      channel[i]=max(channel[i],min(1,strength*pulse+channel[i]*.38))
     }
-    catchments.push({s,side,half,strength})
+    catchments.push(basin)
   }
-  // Two independent small hollows in the starting chute.
-  catchment(6.8,1,1.97,1.07)
+  // The first hollow spans both axles briefly, then a smaller one
+  // wets the opposite rut. A dry stretch separates their tyre sounds.
+  catchment(6.8,1,2.45,1.07)
   catchment(14.55,-1,1.56,.98)
   for(let base=23;base<LENGTH-3;){
     const forest=line(base).f
@@ -80,13 +84,16 @@ export function drainage(r){
 }
 export const DRY_ROUGHNESS=[.85,.95],DAMP_ROUGHNESS=[.45,.65],CLAY_ROUGHNESS=[.12,.25],POOL_ROUGHNESS=[.025,.055]
 export function rutAt(lateral,moisture,grain=.5,station=0){
-  const center=.44+.026*sin(station*1.73+lateral*3)+.014*cos(station*4.7+lateral*8)
-  const offset=abs(lateral)-center
+  const x=abs(lateral),side=lateral<0?0:1
+  const basin=bowls[side][Math.round(station/step)]
+  const center=.44+.042*silt(station*.71,side*27+18.5)+.018*silt(station*2.19,side*31+2.3)
+  const offset=x-center
   const channel=exp(-offset*offset*mix(74,38,ramp(.61,1,moisture)))
-  const wet=clamp01(channel*(.13+.94*moisture)+.24*(grain-.5))
-  const damp=ramp(.21,.45,wet)*ramp(.07,.25,moisture)
-  const clay=ramp(.45,.69,wet)*ramp(.31,.53,moisture)
-  const puddle=ramp(.694,.824,moisture+.077*(grain-.5))*ramp(.565,.746,wet)
+  const pool=basin&&moisture>0&&x>.022?basinWater(basin,x,station,grain)*exposure(station):0
+  const wet=max(pool,clamp01(channel*(.13+.94*moisture)+.24*(grain-.5)))
+  const damp=max(ramp(.025,.25,pool),ramp(.21,.45,wet)*ramp(.07,.25,moisture))
+  const clay=max(ramp(.08,.51,pool),ramp(.45,.69,wet)*ramp(.31,.53,moisture))
+  const puddle=basin?ramp(.22,.91,pool):ramp(.694,.824,moisture+.077*(grain-.5))*ramp(.565,.746,wet)
   const roughness=mix(mix(mix(.85+.10*grain,.45+.2*grain,damp),.12+.13*grain,clay),.025+.03*grain,puddle)
   return {damp,clay,puddle,wetness:wet*damp,roughness}
 }
@@ -121,7 +128,7 @@ export function waterNear(s){
     if(d>=16||pool>=1)continue
     for(let i=0;i<2;i++){
       const channel=channels[i],n=mix(channel[id],channel[id+1],k-id),side=i?1:-1
-      if(onSpan(station)||(n<.694&&!wetZone(station)))continue
+      if(onSpan(station)||(n<.694&&!bowls[i][Math.round(k)]&&!wetZone(station)))continue
       const w=surfaceAt(.44*side,n,.5,station).puddle
       if(w>pool){
         const r=line(station)
