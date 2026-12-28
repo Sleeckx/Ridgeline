@@ -1,7 +1,7 @@
 import {shoulder} from './shoulders.js'
 import * as T from 'three/webgpu'
 import {clamp,smooth,mix} from './course.js'
-import {conifer} from './conifers.js'
+import {conifer,planting} from './conifers.js'
 import {larchGold} from './forest.js'
 import {granite,stoneDetail} from './granite.js'
 import {ridgeVisibility} from './visibility.js'
@@ -28,15 +28,11 @@ function instance(record,tree){
     tint.r*=1+gold*(1.71+.28*sin(z*.19));tint.g*=1+gold*.46;tint.b*=1-gold*.48
   }
   const spread=tree?w*1.03+.19:radius,tall=tree?h*1.06+.16:radius
-  return {sphere,variant:i,tree,radius,matrix,tint,spread,tall,station:r.s,distant:!!record.distant}
+  return {sphere,variant:i,tree,radius,matrix,tint,spread,tall,station:r.s,distant:!!record.distant,profile:tree?planting(record):0}
 }
 export function localInstances(items){
   return items.trees.map(t=>instance(t,true)).concat(items.stones.map(t=>instance(t,false)),
     (items.distant||[]).map(t=>instance(t,true)))
-}
-export function canopyDetail(size,visibility=1){
-  const density=visibility*(1+smooth(.045,.126,size)+smooth(.174,.348,size))
-  return {density,lod:density>2?0:density>1?1:2}
 }
 // Smooth the geometry response independently from resolution. A phone
 // can be vertex-bound even on a narrow portrait framebuffer. Raise detail
@@ -76,7 +72,7 @@ export function createStands(scene,mats,portable){
     return row.radius>.4&&nearest.distanceToSquared(row.sphere.center)<(row.radius*.77+.37)**2
   }
   function bucket(geometry,material,capacity){
-    if(geometry.attributes.branchTier||geometry.attributes.parentRock){
+    if(geometry.attributes.bend||geometry.attributes.parentRock){
       const shape=new T.BufferGeometry()
       shape.index=geometry.index
       Object.assign(shape.attributes,geometry.attributes)
@@ -85,7 +81,7 @@ export function createStands(scene,mats,portable){
         attribute.setUsage(T.DynamicDrawUsage)
         shape.setAttribute(name,attribute)
       }
-      if(shape.attributes.branchTier)create('treeRoot',4)
+      if(shape.attributes.bend)create('treeVisibility',1)
       else if(portable){create('stoneBasis',4);create('stoneScale',2);create('waterline',3)}
       else{
         // Keep the entire rock instance in one binding. Several mobile
@@ -111,7 +107,7 @@ export function createStands(scene,mats,portable){
   function place(mesh,matrix,tint,tree,detail,wet){
     const n=mesh.count,a=matrix.elements,attributes=mesh.geometry.attributes
     mesh.setMatrixAt(n,matrix)
-    if(tree)attributes.treeRoot.setXYZW(n,a[12],a[13],a[14],detail)
+    if(tree)attributes.treeVisibility.setX(n,detail)
     else{
       attributes.stoneBasis.setXYZW(n,a[0],a[2],a[8],a[10])
       attributes.stoneScale.setXY(n,a[5],detail)
@@ -130,7 +126,7 @@ export function createStands(scene,mats,portable){
       })
     }))
   }
-  const woods=types(conifer,portable?512:1024),rocks=types(granite,512)
+  const woods=types((species,profile)=>conifer(species,profile,portable),portable?512:1024),rocks=types(granite,512)
   const makeCasters=family=>portable?[]:family.map(row=>row[family===rocks?2:1].map(({geometry,material})=>{
     const mesh=bucket(geometry,material,224)
     mesh.layers.set(2)
@@ -145,12 +141,11 @@ export function createStands(scene,mats,portable){
     camera.updateMatrixWorld()
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(vp,camera.coordinateSystem)
-    // At low Auto resolutions even a distant spruce can cost more triangles
-    // than it covers pixels. Fade the outer rows using the same continuous
-    // branch weights as the full view. Keep the nearby trees and rock shapes.
+    // Keep tree visibility independent of load spikes and local forest
+    // density. Only ground detail adjusts in response to recent geometry.
     const load=adjust(triangles,station,pressure,quality)
     const level=portable?mix(.46,.31,pressure):quality==='Speed'?.64:quality==='High'?1.13:mix(.83,.62,pressure)
-    const far=(portable?mix(229,138,pressure):quality==='Speed'?275:mix(359,258,pressure))*(1-.26*forest)*(1-load*.22)
+    const far=portable?142:quality==='Speed'?194:quality==='High'?345:230
     const extent=far*1.36
     const stoneRange=(portable?mix(392,254,pressure):mix(610,452,pressure))*(1-load*.21)
     const stoneExtent=stoneRange*1.28
@@ -177,26 +172,26 @@ export function createStands(scene,mats,portable){
       const candidates=outliers&&slab.userData.outcrops?slab.userData.outcrops:slab.userData.instances
       for(const row of candidates){
         const {sphere,tree,radius,matrix,tint,variant}=row
-        const range=abs(row.station-station)
-        if(range>=(tree?extent:stoneExtent))continue
+        // A sapling becomes subpixel sooner than an old spruce. The
+        // distance is a fixed property of the tree and graphics preset.
+        const range=abs(row.station-station),reach=tree?far*min(1,.57+.031*row.tall):stoneRange
+        if(range>=(tree?reach*1.36:stoneExtent))continue
         const dist2=sphere.center.distanceToSquared(camera.position)
-        if(dist2>(tree?far*far:stoneRange*stoneRange)||(!tree&&dist2>radius*radius*stoneLimit))continue
+        if(dist2>reach*reach||(!tree&&dist2>radius*radius*stoneLimit))continue
         const dist=sqrt(dist2)
         if(!portable&&quality!=='Speed'&&dist<33+radius&&radius>.16){
           for(const caster of (tree?treeShadow:rockShadow)[variant]){
             if(caster.count>=caster.instanceMatrix.count)continue
-            place(caster,matrix,tint,tree,tree?2:1)
+            place(caster,matrix,tint,tree,1)
           }
         }
         if(!frustum.intersectsSphere(sphere)||(tree&&outside(row)))continue
         if(camera.userData.subject&&dist<11+radius&&obscures(camera,row))continue
         if(dist>32&&horizon.hidden(row))continue
         const size=level*radius/max(1,dist)*(1-load*smooth(8,51,dist)*.41)
-        if(tree&&size<.006)continue
-        // Screen-space coverage is continuous. Both adjacent models retain
-        // exactly the same core triangles when a layer crosses zero.
-        const visibility=tree?(1-smooth(far*.68,far,dist))*(1-smooth(.77*extent,extent,range))*smooth(.006,.013,size):1
-        const {density,lod}=tree?canopyDetail(size,visibility):stoneDetail(size,dist,radius)
+        // All branches share one fade at the far clip. The model stays
+        // fixed for the entire ride, even when Auto changes resolution.
+        const {density,lod}=tree?{lod:row.profile,density:1-smooth(.76,1,max(dist,range/1.36)/reach)}:stoneDetail(size)
         for(const mesh of (tree?woods:rocks)[variant][lod]){
           if(mesh.count>=mesh.instanceMatrix.count)continue
           place(mesh,matrix,tint,tree,density,row.wet)
@@ -208,7 +203,7 @@ export function createStands(scene,mats,portable){
       mesh.visible=mesh.count>0
       if(!mesh.visible)continue
       const g=mesh.geometry.attributes
-      if(!portable)for(const attr of [mesh.instanceMatrix,mesh.instanceColor,g.treeRoot,g.stoneBasis?.data]){
+      if(!portable)for(const attr of [mesh.instanceMatrix,mesh.instanceColor,g.treeVisibility,g.stoneBasis?.data]){
         if(!attr)continue
         attr.clearUpdateRanges()
         attr.addUpdateRange(0,mesh.count*(attr.stride||attr.itemSize))

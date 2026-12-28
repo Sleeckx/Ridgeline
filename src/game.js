@@ -6,7 +6,7 @@ import {openWorld} from './client-renderer.js'
 import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 import {keepScreenAwake} from './awake.js'
-import {paceControl,openingScale,frameCounter,fpsMeter} from './pace.js'
+import {paceControl,frameCounter,fpsMeter} from './pace.js'
 import {rideClock} from './ride-clock.js'
 const $=id=>document.getElementById(id)
 const awake=keepScreenAwake(window,held=>{
@@ -14,7 +14,7 @@ const awake=keepScreenAwake(window,held=>{
   if(status)status.textContent=held?' · Screen awake':''
 })
 const storage='ridgeline.1'
-let data={edgeView:true,chase:false,sound:true,quality:'Auto',sensitivity:'Balanced',reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
+let data={edgeView:true,chase:false,sound:true,quality:'Auto',sensitivity:'Balanced',steeringAssist:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
 if(data.quality==='Detail')data.quality='High'
 // Earlier saves always wrote the old debug overlay's default of false.
@@ -52,6 +52,9 @@ function time(t){
   return pad(Math.floor(ticks/6000))+':'+pad(Math.floor(ticks/100)%60)+'.'+pad(ticks%100)
 }
 function updateButtons(){
+  const assist=$('steeringAssist')
+  assist.setAttribute('aria-checked',String(data.steeringAssist))
+  assist.querySelector('b').textContent=data.steeringAssist?'On':'Off'
   $('update').hidden=!release.ready||mode!=='home'
   if($('checkVersion'))$('checkVersion').textContent=release.ready?'Update game':'Check for updates'
   for(const id of ['sound','tourSound']){
@@ -62,6 +65,12 @@ function updateButtons(){
   $('bestTime').parentNode.hidden=!data.best
 }
 handleReleases(updateButtons,notify)
+function toggleAssist(){
+  data.steeringAssist=!data.steeringAssist
+  launchTime=0
+  save();updateButtons()
+}
+$('steeringAssist').onclick=toggleAssist
 $('update').onclick=()=>release.apply()
 function change(value){
   if(mode==='tour'&&value!=='tour')tour.end()
@@ -135,7 +144,9 @@ function menuView(alreadyDrawn=false){
   brightness=1;pose=[0,0,0]
   $('bike').style.opacity='';$('bike').style.filter='none';$('bike').style.transform='none'
   const software=world.renderer.software
-  const scale=data.quality==='Auto'?openingScale(software,ratio(),rememberedScale):software?1:Math.min(1.86,ratio())
+  // The menu redraws at most 15 times a second. Avoid inheriting a
+  // low racing resolution here after a demanding stretch of the ride.
+  const scale=data.quality==='Auto'?Math.min(software?.70:1.62,ratio()):software?1:Math.min(1.86,ratio())
   world.resize(scale,data.quality)
   if(!alreadyDrawn)render()
   cancelAnimationFrame(idleFrame)
@@ -221,9 +232,10 @@ function options(paused=false){
     ['Graphics',data.quality,()=>{
       const values=['Auto','High','Speed']
       data.quality=values[(values.indexOf(data.quality)+1)%3]
-      if(world){rideQuality();render()}
+      if(world){if(paused){rideQuality();render()}else menuView()}
     }],
-    ['Steering',data.sensitivity,()=>{const v=['Balanced','Quick','Gentle'];data.sensitivity=v[(v.indexOf(data.sensitivity)+1)%3]}],
+    ['Steering assist',data.steeringAssist?'On':'Off',toggleAssist],
+    ['Steering sensitivity',data.sensitivity,()=>{const v=['Balanced','Quick','Gentle'];data.sensitivity=v[(v.indexOf(data.sensitivity)+1)%3]}],
     ['Chase on ridge launch',data.edgeView?'Auto':'Off',()=>data.edgeView=!data.edgeView],
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
     ['Show FPS',data.fps?'On':'Off',()=>data.fps=!data.fps]
@@ -231,7 +243,7 @@ function options(paused=false){
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Tap the camera for helmet or chase view. Drag to steer, pull down to brake and swipe up to jump. On the open ridge, flick left across the screen to launch off the edge.</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
+    '<p class="note">Throttle is automatic. Drag to steer, pull down to brake and swipe up to jump. '+(data.steeringAssist?'With assist on, the bike follows bends. Flick left on the open ridge to launch.':'With assist off, releasing the bars holds your heading. Steer through every bend.')+'</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
     (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
   if(!paused)$('checkVersion').onclick=()=>{if(release.ready)release.apply();else release.check(true)}
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
@@ -383,7 +395,7 @@ padEl.addEventListener('pointermove',e=>{
 // A deliberate, long left flick is an accessible alternative to holding
 // full lock. A new touch cancels it, and it releases as soon as we take off.
 padEl.addEventListener('pointerup',e=>{
-  if(mode!=='race'||touch?.id!==e.pointerId||!openRidge(line(p.s))||p.departure||p.resetTime)return
+  if(!data.steeringAssist||mode!=='race'||touch?.id!==e.pointerId||!openRidge(line(p.s))||p.departure||p.resetTime)return
   const dx=touch.initial-e.clientX,dy=e.clientY-touch.y
   if(e.timeStamp-touch.started<460&&dx>touch.width*.34&&Math.abs(dy)<dx*.72&&dy<43){
     launchTime=p.v<5?1.88:1.04
@@ -411,7 +423,7 @@ function paint(){
   if(flight)label('flight','AIR  '+p.air.toFixed(1)+' s')
   if($('recover').hidden===!!p.resetTime)$('recover').hidden=!p.resetTime
   if(p.resetTime)$('recover').style.opacity=String(clamp(Math.min((.76-p.resetTime)/.23,p.resetTime/.3)))
-  if(mode==='race'&&!p.practice&&hintEnd===4.4&&p.time>2.65&&p.time<5.28&&!p.departure){
+  if(data.steeringAssist&&mode==='race'&&!p.practice&&hintEnd===4.4&&p.time>2.65&&p.time<5.28&&!p.departure){
     label('hint','Flick left to launch off the ridge')
   }else if(elapsed>hintEnd||p.departure)label('hint','')
   const calm=data.reduce?.16:1
@@ -445,7 +457,7 @@ function loop(t){
   }else{
     const old=p.section
     acc+=dt
-    const input={steer:steer+Number(keys.has('ArrowRight')||keys.has('d'))-Number(keys.has('ArrowLeft')||keys.has('a')),brake:brake||Number(keys.has('ArrowDown')||keys.has('s')||keys.has(' '))}
+    const input={assist:data.steeringAssist ? .55 : 0,steer:steer+Number(keys.has('ArrowRight')||keys.has('d'))-Number(keys.has('ArrowLeft')||keys.has('a')),brake:brake||Number(keys.has('ArrowDown')||keys.has('s')||keys.has(' '))}
     while(acc>=STEP){
       acc-=STEP
       if(p.departure||p.resetTime||p.guard||input.steer>.5)launchTime=0

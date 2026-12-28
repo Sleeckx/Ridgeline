@@ -2,7 +2,7 @@ import {falls,streamY,riverWidth,byRiver,runnel,advance,shoals,millrace,terraces
 import {archRow,archPoint} from './arch.js'
 import {understory} from './forest.js'
 import {galleryLight} from './gallery-light.js'
-import {FALLS,LAKE_Y,glacier} from './basin.js'
+import {FALLS,LAKE_Y,glacier,lakeRim} from './basin.js'
 import {shoulder} from './shoulders.js'
 import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES,onSpan,GALLERY,RIVER} from './course.js'
 const {abs,PI,cos,sin}=Math
@@ -314,7 +314,66 @@ export function setDress(start){
       stones.push({r:line(archRow.s-z),u:x,w,h,d,yaw:sample(.31,1),tone:sample(.63,1.11),root:archPoint(x,y,z)})
     }
   }
+  if(start>=1120&&start<1440)shoreStones(start,stones)
   return {trees,stones,plants,signs,distant}
+}
+// Trace the contour of the actual bank. Gravel collects in patches along
+// the stepped shelves, with larger slabs on the exposed tips of the spurs.
+function shoreStones(start,stones){
+  const rng=random(start+8147)
+  for(let s=start+rng()*1.7;s<start+SLAB;s+=.57+1.4*rng()){
+    if(s<1160||s>1402)continue
+    const r=line(s)
+    if(sin(s*.49)+cos(s*.147)+rng()<.1)continue
+    let a=lakeRim(s),b=a+.68
+    while(b<23&&shoulder(r,-b)[1]>LAKE_Y){a=b;b+=.68}
+    if(b>=23)continue
+    for(let i=0;i<5;i++){
+      const mid=(a+b)*.5
+      if(shoulder(r,-mid)[1]>LAKE_Y)a=mid
+      else b=mid
+    }
+    const size=.21+.71*rng()**1.45
+    for(let i=0,n=2+Math.floor(rng()*4);i<n;i++){
+      const w=i?size*(.15+.54*rng()):size
+      const d=w*(.72+1.22*rng()),h=w*(.33+.53*rng())
+      const u=-b+(rng()-.46)*w*.96
+      const row=i?line(s+(rng()-.5)*2.1):r
+      if(-u<row.w+w+.42)continue
+      const y=shoulder(row,u)[1]-LAKE_Y
+      if(y<-.78*h||y>h+.14)continue
+      stones.push({r:row,u,w,h,d,yaw:row.a+1.44*rng()-.72,tone:.58+.53*rng()})
+    }
+  }
+  // Walk both sides of offshore outcrops. Root the broken slabs in the
+  // same bed sampled for contact shading, including the back of the islet.
+  for(let s=start+rng()*2;s<start+SLAB;s+=s>1364&&s<1384?.72+rng()*.73:3.2+rng()*3.8){
+    if(s<1160||s>1402)continue
+    const r=line(s)
+    let dry=shoulder(r,-38)[1]>LAKE_Y
+    for(let d=40;d<=172;d+=2){
+      const [x,y,z]=shoulder(r,-d)
+      if(dry===(y>LAKE_Y))continue
+      dry=!dry
+      if(x> -64&&z< -1225||sin(x*.58-z*.22)+rng()<-.51)continue
+      let a=d-2,b=d
+      for(let j=0;j<6;j++){
+        const mid=(a+b)*.5
+        if((shoulder(r,-mid)[1]>LAKE_Y)===dry)b=mid
+        else a=mid
+      }
+      const scale=.57+1.37*rng()**1.4
+      const angle=.76+.65*sin(x*.13-z*.18)
+      for(let i=0,n=2+Math.floor(2*rng());i<n;i++){
+        const w=i?scale*(.29+.44*rng()):scale,h=w*(.46+.47*rng())
+        const row=i?line(s+(rng()-.5)*scale*1.72):r
+        const u=-b+(rng()-.53)*w*(i?1.54:.71)
+        const gap=shoulder(row,u)[1]-LAKE_Y
+        if(gap<-.61*h||gap>h+.73)continue
+        stones.push({r:row,u,w,h,d:w*(.79+1.07*rng()),yaw:angle+.62*rng(),tone:.55+.56*rng()})
+      }
+    }
+  }
 }
 // Each 80 m strip occupies a 192x656 tile, with eight texels of end padding.
 export function shadeUV(slab,station,offset){

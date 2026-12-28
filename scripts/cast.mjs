@@ -10,7 +10,7 @@ const w=image.width,h=image.height
 const canvas=createCanvas(w,h),ctx=canvas.getContext('2d')
 ctx.drawImage(image,0,0)
 const alpha=ctx.getImageData(0,0,w,h).data
-const models=Array.from({length:4},(_,i)=>({...conifer(i,0),...granite(i,1)}))
+const models=Array.from({length:4},(_,i)=>({trees:[0,1,2].map(profile=>conifer(i,profile)),...granite(i,1)}))
 // Rasterize the same plant and mineral meshes along the sun vector at double
 // linear resolution. Drape the result into the banked track chart at export.
 export function solarMask(width,height,ppm,project){
@@ -55,11 +55,11 @@ export function solarMask(width,height,ppm,project){
   }
   function cast(trees,stones){
     const records=trees.concat(stones)
-    localInstances({trees,stones}).forEach(({variant,tree,matrix},i)=>{
+    localInstances({trees,stones}).forEach(({variant,tree,matrix,profile},i)=>{
       const {r,u,w}=records[i],mesh=models[variant]
       if(tree){
-        raster(mesh.bark,matrix,r,u,false,236)
-        raster(mesh.bough,matrix,r,u,true,230)
+        raster(mesh.trees[profile].bark,matrix,r,u,false,236)
+        raster(mesh.trees[profile].bough,matrix,r,u,true,230)
       }else if(w>.075)raster(mesh.rock,matrix,r,u,false,242)
     })
   }

@@ -1,7 +1,8 @@
 import {shoulder} from './shoulders.js'
+import {clearance} from './current.js'
 import * as T from 'three/webgpu'
 import {line,smooth,clamp,LOOKOUT_END} from './course.js'
-import {SUN,SIZE,CELLS,CENTER_X,CENTER_Z} from './alps.js'
+import {SIZE,CELLS,CENTER_X,CENTER_Z} from './alps.js'
 const {abs,sin,cos,max,min}=Math
 
 function landscape(geometry,material){
@@ -82,17 +83,18 @@ function stripTerrain(material,normal,offsets,rows,dense,portable){
         ;[x,y,z]=lo.map((q,id)=>q+(hi[id]-q)*f)
       }
       p.set([x,y,z],k*3);uv.set([x*.183,z*.183],k*2)
+      colors[k*3+2]=clearance(r,u,y)
       if(i&&j)index.push(k-cols-1,k-cols,k,k-cols-1,k,k-1)
     }
   }
   g.setAttribute('position',new T.BufferAttribute(p,3))
   g.setIndex(index);g.computeVertexNormals()
-  const n=g.attributes.normal.array
   for(let k=0;k<count;k++){
-    const i=3*k,v=n[i]*SUN[0]+n[i+1]*SUN[1]+n[i+2]*SUN[2]
+    const i=3*k
     const c=k%cols
     const curvature=c&&c<cols-1?clamp((p[i-2]+p[i+4]-2*p[i+1])*.16,-1,1):0
-    colors.set([.8+.08*sin(p[i]*.32+p[i+2]*.73),curvature,v],i)
+    colors[i]=.8+.08*sin(p[i]*.32+p[i+2]*.73)
+    colors[i+1]=curvature
   }
   g.setAttribute('color',new T.BufferAttribute(colors,3))
   g.setAttribute('uv',new T.BufferAttribute(uv,2))

@@ -15,7 +15,7 @@ static Point projected[28672];
 static float matrix[16];
 static int W,H;
 static int spanStart[4096],spanEnd[4096],lastUncovered;
-static float localCloud;
+static float localCloud,treeCoverage;
 static float focal,*Z;
 static int tileCols,tileRows;
 static float minDepth[48000];
@@ -65,6 +65,7 @@ static inline u32 sample(Mip l,float u,float v,int wrap){
 #include "ride-shadow.h"
 #include "surfaces.h"
 #include "debris.h"
+#include "antialias.h"
 // Distant geometry is submitted after the props and riding surface. Skip any
 // covered run of pixels, including rows entirely hidden by the near surface.
 static void skySpans(float bound){
@@ -147,14 +148,15 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
         float h=env[18]+ray.y*z;
         float direct=SAT(blue*z)*localCloud;
         float incline=1-ABS(water*z);
-        float cliff=ramp(.1f,.46f,incline-green*z*.076f);
+        float soaked=1-ramp(-.04f,.54f,red*z);
+        float cliff=MAX(soaked,ramp(.1f,.46f,incline-green*z*.076f));
         Vec base=rgb(sample(level,u,v,1));
         if(cliff>.005f){
           Mip rock=materials[13].level[(int)MIN(materials[13].count-1,MAX(0,lod-2))];
           Vec granite=strata(rock,u*.43169f,h*.079f,v*.43169f,lat*z,water*z);
           base=blend(base,(Vec){granite.x*.84f,granite.y*.91f,granite.z},cliff);
         }
-        color=(Vec){base.x*(.47f+direct*.93f),base.y*(.56f+direct*.7f),base.z*(.66f+direct*.48f)};
+        color=(Vec){base.x*(.47f+direct*.93f)*(1-.52f*soaked),base.y*(.56f+direct*.7f)*(1-.41f*soaked),base.z*(.66f+direct*.48f)*(1-.35f*soaked)};
       }else if(m->type==11){
         float opacity=1;
         color=lakeSurface(level,u,v,red*z,green*z,blue*z,ray,z,&opacity);
@@ -165,7 +167,7 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
           // Foam goes opaque away from the contact, with no threshold
           // at which a single bright pixel skips the entire edge blend.
           float edge=ramp(.008f,.38f,distance);
-          opacity=MIN(opacity,.24f+.76f*edge);
+          opacity=MIN(opacity,edge);
         }
         if(opacity<.999f&&Z[i]>0){
           Vec front=rgb(display(aerial(color,ray,z)));
@@ -184,6 +186,10 @@ static void triangle(const Point *a,const Point *b,const Point *c,Material *m){
           color.x*=1-.43f*wet;color.y*=1-.39f*wet;color.z*=1-.31f*wet;
         }
       }else{
+        if(treeCoverage<.999f){
+          float noise=frac(52.982f*frac(.06711056f*(i-y*W)+.00583715f*y));
+          if(noise>=treeCoverage)continue;
+        }
         u32 value=level.data?sample(level,u,v,m->repeat):0xffffffff;
         if(m->alpha&&(value>>24)<(m->type==6?96:m->type==3?74:102))continue;
         color=(Vec){(value&255)*red*z,((value>>8)&255)*green*z,((value>>16)&255)*blue*z};
@@ -232,6 +238,8 @@ static inline int covered(int x,int y,int right,int bottom,float depth){
 static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,float *model,Vec *normals,Vec tint){
   if(count>28672)return;
   Material *m=materials+material;
+  // Only planted instances carry a fade. Static wood stays opaque.
+  treeCoverage=model&&(m->type==6||m->type==9)?model[3]:1;
   // The eye stays fixed across every patch drawn in one frame.
   if(!localCloud&&cloudData)localCloud=cloudTransmission(env[17],env[18],env[19]);
   exposure=root(MAX(.01f,env[27]));
@@ -240,14 +248,10 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   // Instances are rotated around Y and scaled independently along each axis.
   // Compute the inverse-transpose factors once per instance.
   float ix=0,iy=0,iz=0;
-  float growths[3]={1,1,1};
   if(model&&m->type!=10&&m->type!=13){
     ix=1/(square(model[0])+square(model[2]));
     iy=1/model[5];
     iz=1/(square(model[8])+square(model[10]));
-    if(m->type==6||m->type==9){
-      for(int k=0;k<3;k++)growths[k]=ease(model[3]-k);
-    }
   }
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
@@ -301,11 +305,6 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
         a.x=LERP(low.x,a.x,weight);a.y=LERP(low.y,a.y,weight);a.z=LERP(low.z,a.z,weight);
         a.r=LERP(a.lat,a.r,weight);a.g=LERP(a.lat*.9915f,a.g,weight);a.b=LERP(a.lat*.987f,a.b,weight);
       }
-      if(m->type==6||m->type==9){
-        float growth=growths[(int)a.water];
-        a.x*=growth;a.z*=growth;a.lat*=growth;
-        a.y*=growths[0];
-      }
       float x=a.x*model[0]+a.z*model[8]+model[12],z=a.x*model[2]+a.z*model[10]+model[14];
       a.y=a.y*model[5]+model[13];a.x=x;a.z=z;
       n=unit((Vec){n.x*ix*model[0]+n.z*iz*model[8],n.y*iy,n.x*ix*model[2]+n.z*iz*model[10]});
@@ -313,11 +312,11 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       if(m->type==8){
         a.lat=n.x;a.water=n.y;
         a.u=a.y-(x*model[7]+z*model[11]+model[15]);
-        a.r*=.43f+sun*.86f;a.g*=.48f+sun*.71f;a.b*=.57f+sun*.53f;
+        a.r*=.39f+sun*.96f;a.g*=.445f+sun*.81f;a.b*=.53f+sun*.64f;
       }else if(m->type==9){
         a.r*=.66f+.65f*sun;a.g*=.7f+.46f*sun;a.b*=.77f+.32f*sun;
       }else{
-        a.r*=.77f+sun*.73f;a.g*=.76f+sun*.43f;a.b*=.78f+sun*.24f;
+        a.r*=.68f+sun*.86f;a.g*=.69f+sun*.54f;a.b*=.74f+sun*.31f;
       }
       a.r*=tint.x;a.g*=tint.y;a.b*=tint.z;
     }

@@ -97,6 +97,12 @@ static inline Vec nearMirror(Vec origin,Vec out,float z,Vec distant,float streng
 static inline u32 riverSample(Mip chart,float x,float z){
   return sample(chart,(x*6-.5f)/(chart.w-1),(z*6-.5f)/(chart.h-1),0);
 }
+// Same two rectangular surveys and metre scale as src/current.js.
+static inline u32 shoreSample(Mip chart,float x,float z,int gorge){
+  float u=gorge?(x+176)*2:(x+296)*3;
+  float v=gorge?(-z-448)*2+768:(-z-1040)*3;
+  return sample(chart,(u-.5f)/(chart.w-1),(v-.5f)/(chart.h-1),0);
+}
 static inline u32 wavelets(Mip chart,float u,float v){
   return sample(chart,(frac(u)*320+.5f)/(chart.w-1),(frac(v)*320+2784.5f)/(chart.h-1),0);
 }
@@ -112,7 +118,7 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
   const float near=1-ramp(9,53,z);
   const float sunlit=localCloud*(current?.43f+.57f*depth:1);
   Vec a,b;
-  float speed=0,fold=0;
+  float speed=0,fold=0,shore=0,shallows=0,ripple=0;
   if(current){
     float sx=x+100,sy=-w-1636;
     u32 field=riverSample(chart,sx,sy);
@@ -136,6 +142,11 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
   }else{
     a=noiseField(u*.38f+wind,v*1.71f-wind);
     b=noiseField(v*1.34f-1.6f*wind,u*.83f+2.2f*wind);
+    u32 field=shoreSample(chart,x,w,flow);
+    depth=(field&255)/255.f;
+    shore=((field>>16)&255)*(20.f/255.f);
+    shallows=1-ramp(.03f,2.4f,shore);
+    if(shallows>0)ripple=shallows*sinfFast(shore*12+clock*3.4f+b.y*6);
   }
   const float impact=flow?wake:0;
   const float rim=a.y+b.x*.39f;
@@ -143,6 +154,7 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
   const float swell=.0038f*sinfFast(x*.62f+w*.83f-clock*.67f);
   const float soften=1-.63f*ramp(10,104,z);
   float dx=(.035f*(a.x+b.y-1)+swell)*soften*rough,dy=((.064f*(a.y+b.x-1)+swell)*rough+impact*rim*.081f)*soften;
+  dx+=ripple*.009f*soften;dy+=ripple*.014f*soften;
   if(current){
     float wave=(.112f+.209f*rapid+.34f*wake+.181f*speed)*(.21f+.79f*near)*(1-.53f*flats);
     dx=wave*(a.x-.5f+.61f*near*(b.y-.5f));
@@ -155,7 +167,19 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
   Vec reflected=reflection(bent,-2*(view.x*dx+view.z*dy),z);
   float fresnel=.02f+.98f*fifth(1-mu);
   float f=(flow?.113f:.212f)+.72f*fresnel;
-  if(!current)reflected=nearMirror(ray,out,z,reflected,.87f*(1-impact));
+  float shade=0;
+  if(!current){
+    reflected=nearMirror(ray,out,z,reflected,.87f*(1-impact));
+    if(shore<18){
+      float t0=shore+.77f+dy*7;
+      u32 first=shoreSample(chart,x+out.x*t0,w+out.z*t0,flow);
+      float t1=t0+((first>>16)&255)*(20.f/255.f)+1.61f;
+      u32 second=shoreSample(chart,x+out.x*t1,w+out.z*t1,flow);
+      float bank=MAX(((first>>8)&255)*(15.f/255.f)-out.y*t0,((second>>8)&255)*(15.f/255.f)-out.y*t1);
+      shade=MAX(.92f*shallows,ramp(-.19f,.47f,bank)*(1-ramp(7,18,shore)));
+      reflected=blend(reflected,(Vec){40,57,62},.89f*shade);
+    }
+  }
   else if(near>.01f){
     float stride=.84f+4.5f*dx;
     u32 edge=riverSample(chart,x+100+out.x*stride,-w-1636-out.z*stride);
@@ -163,9 +187,9 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
     reflected=blend(reflected,(Vec){43,60,69},bank*.92f);
     if(env[28]>.53f&&f>.26f)reflected=nearMirror(ray,out,z,reflected,(1-impact)*near*.7f);
   }
-  float deep=ramp(.04f,.9f,depth+(b.y-.5f)*.29f);
+  float deep=ramp(.04f,.96f,depth+(b.y-.5f)*.14f);
   Vec base;
-  float light=(sunlit*.84f+.17f)*(flow?1:1-.69f*wake);
+  float light=(sunlit*.84f+.17f)*(flow?1:1-.69f*wake)*(1-.61f*shallows);
   float caustic=(1-ramp(.011f,.069f,ABS(a.x+b.y-1)))*(1-deep)*(1-f)*(.46f+a.z)*soften;
   if(current){
     deep=ramp(.025f,.87f,depth);
@@ -178,6 +202,7 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
   base.x+=caustic*14;base.y+=caustic*34;base.z+=caustic*27;
   float glow=SAT(solar(out));
   glow=eighth(eighth(eighth(glow)))*glow;glow=glow*glow*3.55f*65025.f;
+  glow*=1-shade;
   Vec sky={root(LERP(square(base.x)*light,square(reflected.x),f)+glow),
     root(LERP(square(base.y)*light,square(reflected.y),f)+glow*.73f),
     root(LERP(square(base.z)*light,square(reflected.z),f)+glow*.47f)};
@@ -187,7 +212,8 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
     float streak=wake*.879f+lace*(near*.9f+.1f)+fold*(near*.47f+.53f);
     foam=ramp(.46f,1.22f,streak)*ramp(.068f,.44f,wake);
   }
-  *alpha=LERP(current?.22f:.33f,1,MAX(ramp(.01f,current?.53f:.37f,depth),MAX(foam,fresnel)));
+  float film=current?depth:depth+.033f*ripple+.074f*(a.x-.5f);
+  *alpha=MAX(ramp(current?.008f:.026f,current?.53f:.73f,film),foam*ramp(0,current?.12f:.15f,depth));
   float tint=root((.68f*sunlit+.27f)*(.64f+b.y*.59f)*(current?.74f+.26f*ramp(.015f,.39f,depth):1));
   return blend(sky,(Vec){222*tint,243*tint,253*tint},foam*.87f+.105f*impact);
 }
@@ -292,7 +318,7 @@ static __attribute__((noinline)) Vec dirtColor(Mip level,int lod,float u,float v
     c.x+=clay*(1-pool)*grain*13.f;
   }
   value*=(1-.225f*damp)*(1-.24f*clay)*(1-.38f*pool);
-  float occlusion=(.36f+shade.y*.64f)*(.77f+shade.z*.23f);
+  float occlusion=(.29f+shade.y*.71f)*(.77f+shade.z*.23f);
   float light=shade.x;
   if(env[615]>0 && z<19.f){
     float dx=env[17]+z*ray.x-env[608],dz=env[19]+z*ray.z-env[609];
@@ -304,9 +330,9 @@ static __attribute__((noinline)) Vec dirtColor(Mip level,int lod,float u,float v
     if(light>.01f)light*=1-.96f*projectedRide(dx,env[18]+z*ray.y-env[614]-.91f,dz);
   }
   value*=occlusion;
-  c.x*=value*(.48f+light*.64f);
-  c.y*=value*(.565f+light*.46f);
-  c.z*=value*(.67f+light*.26f);
+  c.x*=value*(.415f+light*.756f);
+  c.y*=value*(.49f+light*.59f);
+  c.z*=value*(.61f+light*.363f);
   if(clay>.05f||pool>.02f){
     float fresnel=.02f+.98f*fifth(1-SAT(ABS(ray.y)/root(ray.x*ray.x+ray.y*ray.y+ray.z*ray.z)));
     float reflectionGain=SAT((.18f*clay+.82f*pool)*fresnel+extra);

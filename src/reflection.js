@@ -92,8 +92,8 @@ export function createReflections(renderer,scene,camera,atmosphere,massif){
     gain.value=reach?.89:1
     const scale=Math.min(.46,(reach?384:512)/Math.max(width,height))
     const tw=Math.ceil(width*scale),th=Math.ceil(height*scale)
-    // Reproject with the previous view between captures. No feedback loop:
-    // reflective soil and cockpit only live on the main camera's layer.
+    // Reproject with the previous view between captures. Only open water
+    // samples the reflection target and it stays off the mirror layer.
     if(++frame<(reach?4:3)&&lastPlane===key&&target.width===tw&&target.height===th&&
        lastEye.distanceToSquared(camera.position)<9&&Math.abs(lastRotation.dot(camera.quaternion))>.997)return false
     frame=0

@@ -3,6 +3,7 @@ import {SUN,SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {surface} from './canvas.js'
 import {DUST_LIMIT,STRIDE} from './dust.js'
 import {terrainTiles} from './terrain-tiles.js'
+import {smooth} from './course.js'
 // The software path consumes the same plain frame, world meshes, compressed
 // height normals and contact atlas. It has no WebGL or WebGPU dependency.
 export async function makeRaster(canvas,wasm){
@@ -85,7 +86,7 @@ export async function makeRaster(canvas,wasm){
     const a=g.attributes,n=a.position.count
     if(n>28672&&!g.userData.columns)throw new Error('Portable mesh batch too large')
     const p=a.position.array,uv=a.uv.array,l=a.color.array,norm=a.normal.array
-    const flow=a.drain?.array,bend=a.bend?.array
+    const flow=a.drain?.array,bend=a.bend?.array,bed=a.chart?.array
     const tiled=!!g.userData.columns
     const v=tiled?0:buffer(n*40),index=tiled?0:buffer(g.index.count*4)
     const interleaved=tiled?new Float32Array(n*10):new Float32Array(mem.buffer,v,n*10)
@@ -103,10 +104,16 @@ export async function makeRaster(canvas,wasm){
         interleaved[b+8]=x
         // The outer verge never has tyre ruts. Pack the rock slope here
         // instead of adding another interpolant to every terrain pixel.
-        interleaved[b+9]=Math.abs(x)>1.49?-Math.max(0,1-Math.abs(norm[j+1])):flow[i*4+(x<0?2:3)]
+        const damp=1-smooth(-.04,.58,bed[i*4+3])
+        interleaved[b+5]*=1-.46*damp
+        interleaved[b+9]=Math.abs(x)>1.49?-Math.max(damp*.39,1-Math.abs(norm[j+1])):flow[i*4+(x<0?2:3)]
       }else{
+        if(slope){
+          interleaved[b+5]=l[j+2]
+          interleaved[b+7]=norm[j]*SUN[0]+norm[j+1]*SUN[1]+norm[j+2]*SUN[2]
+        }
         interleaved[b+8]=type===8?Math.sqrt(a.parentRock.getW(i)):slope||type===15?norm[j]:bend?.[i]||0
-        interleaved[b+9]=a.branchTier?.array[i]??norm[j+1]
+        interleaved[b+9]=norm[j+1]
       }
     }
     if(tiled){
@@ -147,8 +154,8 @@ export async function makeRaster(canvas,wasm){
     else if(normals){
       const transforms=new Float32Array(mem.buffer,matrices,obj.count*16)
       transforms.set(obj.instanceMatrix.array.subarray(0,obj.count*16))
-      const roots=obj.geometry.attributes.treeRoot
-      if(roots)for(let i=0;i<obj.count;i++)transforms[i*16+3]=roots.array[i*4+3]
+      const cover=obj.geometry.attributes.treeVisibility
+      if(cover)for(let i=0;i<obj.count;i++)transforms[i*16+3]=cover.array[i]
       const rocks=obj.geometry.attributes.stoneScale
       if(rocks){
         const water=obj.geometry.attributes.waterline.array
@@ -223,7 +230,8 @@ export async function makeRaster(canvas,wasm){
       new Float32Array(mem.buffer,air,debris.count*STRIDE).set(debris.buffer.subarray(0,debris.count*STRIDE))
       engine.particles(air,debris.count)
     }
-    if(!image)image=new ImageData(new Uint8ClampedArray(mem.buffer,rgba,W*H*4),W,H)
+    engine.antialias(snapshot.quality==='High'?6:snapshot.quality==='Speed'||snapshot.pressure>.8?1:3)
+    if(!image)image=new ImageData(new Uint8ClampedArray(mem.buffer,z,W*H*4),W,H)
     // Keep the last complete frame throughout the CPU raster pass.
     if(canvas.width!==W)canvas.width=W
     if(canvas.height!==H)canvas.height=H

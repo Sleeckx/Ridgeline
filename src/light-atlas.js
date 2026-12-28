@@ -1,1 +1,1 @@
-export const lightingAsset='canopy-955b7aab52d38ac1.webp'
+export const lightingAsset='canopy-e62988f0c6f99f6b.webp'

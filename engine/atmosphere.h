@@ -20,11 +20,13 @@ static float exposure;
 // One transfer per visible sample, with a cheap dark-pixel path. Keep values
 // above reference white through reflection/fog before compressing for SDR.
 static inline u32 display(Vec c){
-  float peak=MAX(c.x,MAX(c.y,c.z))*exposure;
-  if(peak<=197.f)return pack(c.x*exposure,c.y*exposure,c.z*exposure);
-  float x=peak-197.f,white=197.f+x*58.f/(58.f+x);
-  float glow=.31f*x/(x+284.f);
-  float scale=exposure*white*(1-glow)/peak,bias=glow*white;
+  float light=(.243f*c.x+.661f*c.y+.096f*c.z)*exposure;
+  float gain=exposure*(.84f+.248f*ramp(18,166,light));
+  float peak=MAX(c.x,MAX(c.y,c.z))*gain;
+  if(peak<=203.f)return pack(c.x*gain,c.y*gain,c.z*gain);
+  float x=peak-203.f,white=203.f+x*52.f/(52.f+x);
+  float glow=.36f*x/(x+284.f);
+  float scale=gain*white*(1-glow)/peak,bias=glow*white;
   return pack(c.x*scale+bias,c.y*scale+bias,c.z*scale+bias);
 }
 static inline float solar(Vec n){return n.x*env[6]+n.y*env[7]+n.z*env[8];}

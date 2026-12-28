@@ -7,8 +7,9 @@ A portrait motocross time trial for Chrome on Android. Eagle Pass descends 320 m
 ## Controls
 
 - Drag left or right to steer. Throttle is automatic.
+- **Steering assist** starts on. Tap the switch below **Start ride** or open **Pause → Settings** to turn it off. In manual mode the bike holds its direction as the bars return to neutral, so you need to steer through each turn. The setting is saved on this device. Steering sensitivity remains independent.
 - Pull down to brake, or swipe up to jump.
-- Flick left across the open ridge to launch off the course.
+- With assist on, a left flick can launch you off the open ridge. In manual mode, steer over the lip yourself.
 - Tap the camera to switch between helmet and chase views. Settings lets you change steering sensitivity and the automatic chase camera for launches.
 - Leave **Graphics** on **Auto** to tune detail during the countdown. Restarts reuse the last measured resolution for the current session.
 - Choose **Track tour** for 14 moving views of the actual course. Tap the timeline to skip, drag to look around, pinch to zoom and tap the scenery to hide the controls. **Ride here** starts a practice run ahead of that landmark. Practice leaves your personal best intact.
@@ -21,8 +22,8 @@ Use a recent Node.js release with the built-in test runner and npm. From the rep
 
 ```sh
 npm ci
-node --test --test-isolation=none
 node scripts/build.mjs
+node --test --test-isolation=none
 ```
 
 Serve the contents of `dist/` at the site root. Use HTTPS or localhost for WebGPU, installation, service workers and screen wake lock. The public deployment runs on ChatGPT Sites.
@@ -31,10 +32,12 @@ Serve the contents of `dist/` at the site root. Use HTTPS or localhost for WebGP
 
 The browser renderer uses Three.js r188, WebGPURenderer and composable TSL nodes. Chrome can use WebGL 2 with the same materials. A custom WebAssembly rasterizer uses the same course and frame snapshot on devices without GPU rendering. Physics runs in fixed 1/120 s steps.
 
-- `src/course.js` and `src/physics.js` define the playable heightfield and bike simulation. The outer mountain terrain is visual only.
+- `src/course.js` and `src/physics.js` define the playable heightfield and bike simulation. The longitudinal grade drives takeoff while tyre ruts affect suspension travel. The outer mountain terrain is visual only.
 - `src/track.js` prepares all 33 sections during loading. If a browser blocks module workers, it finishes any remaining sections locally before the countdown.
 - `src/pace.js` adjusts Auto graphics using completed frames. The software renderer counts finished worker draws even when the display refreshes faster.
-- `src/world.js` coordinates scene preparation and rendering. `src/atmosphere.js` and `src/cloud-light.js` model daylight, cloud density and shadows.
+- `src/world.js` coordinates scene preparation and rendering. `src/atmosphere.js` and `src/cloud-light.js` model daylight, cloud density and shadows. `src/antialias.js` resolves edges with the final GPU display conversion. `engine/antialias.h` handles software coverage.
+- `src/conifers.js` assigns a permanent crown to every tree. The renderers vary whole-tree visibility at the horizon. Nearby trees keep their original branch geometry.
+- `npm run shores` rebuilds the Mirror Lake and Eagle Gorge contact fields from the actual bank and rock geometry. Regenerate these after editing those features.
 - `src/basin.js`, `src/wildwater.js`, `src/water.js` and `src/tarn.js` share a water survey across the valley, wet trail and river. The six moving water features are a gorge plunge, forked falls, glacier cascade, four-step rapids, millrace and a shallow brook. The covered gallery has drains at both portals.
 - `scripts/river.mjs` and `scripts/wavelets.mjs` generate the current map, standing waves, sunlight and spray contacts. Both renderers use the same flow data. In **Track tour**, pause at **Amber Rapids** and zoom in to see the current split around the islands. **Larch Valley** shows the calmer water.
 - `src/arch.js` generates the rock span and its crest vegetation. The shadow bake uses the same profile. `src/riverside.js` builds the jetty, boathouse and flume. The wheel shares a moving material with the helicopter and tram.

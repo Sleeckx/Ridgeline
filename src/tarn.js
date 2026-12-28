@@ -2,7 +2,7 @@ import * as T from 'three/webgpu'
 import {GORGE_Y,falls,streamY,riverWidth,bankXZ,plunge,horsetail,millrace,brook,terraces,rapids,larches} from './wildwater.js'
 import {line,random,clamp,smooth,mix,SPAN,RIVER} from './course.js'
 import {shoulder} from './shoulders.js'
-import {LAKE_Y,cascades,landing,glacier} from './basin.js'
+import {LAKE_Y,cascades,landing,glacier,lakeRim} from './basin.js'
 
 const {sin,cos,abs,min,max,sqrt,PI}=Math
 class MeshBuilder{
@@ -30,11 +30,11 @@ class MeshBuilder{
   }
 }
 
-function waterPlane(material,portable){
+export function waterPlane(material,portable){
   const lake=new MeshBuilder(),[a,,b]=landing(1,0,3)
   lake.grid(portable?42:77,portable?65:104,(i,j)=>{
     const s=1158+j*246
-    const start=4.4+smooth(1362,1378,s)*8
+    const start=lakeRim(s)
     const d=mix(start,238,i*(.34+.66*i))
     const [x,y,z]=shoulder(line(s),-d)
     const shade=(1-smooth(4.5,9,abs(x-a)))*(1-smooth(6,11,abs(z-b)))

@@ -1,1 +1,1 @@
-0.6.5 Currents part around boulders, foam trails through the rapids, and conifers shed fine needles
+0.6.6 Scene-wide anti-aliasing, richer light and shadows, soft shores, stable pines, smoother jumps and manual steering

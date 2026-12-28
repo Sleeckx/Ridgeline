@@ -15,8 +15,8 @@ export function anchor(s,u,y){
 }
 function face(b,a,c,d,e,tint,uv){
   const n=unit(cross(sub(c,a),sub(e,a)))
-  const sun=max(0,dot(n,SUN)),bounce=.54+n[1]*.22
-  b.quad(a,c,d,e,[tint[0]*(bounce+sun*1.08),tint[1]*(bounce+.07+sun*.76),tint[2]*(bounce+.18+sun*.49)],uv)
+  const sun=max(0,dot(n,SUN)),bounce=.40+n[1]*.19
+  b.quad(a,c,d,e,[tint[0]*(bounce+sun*1.41),tint[1]*(bounce+.075+sun*1.01),tint[2]*(bounce+.2+sun*.7)],uv)
 }
 // Extrude beams into the section batch. No object or draw call per post.
 export function beam(b,a,c,width,height,tint,sides=4,repeat=1,caps=true){
@@ -57,13 +57,14 @@ const deckTop=(s,u)=>pos(line(s),u,roadHeight(line(s),u)+.002)
 function deckLight(s,u){
   const side=smooth(2.56,3.8,abs(u))
   const wear=(1-smooth(.16,.62,abs(abs(u)-1.34+.084*sin(s*.42))))
-  const rail=u+3.68
-  const post=abs((s+rail*.026+2)%4-2)
-  const stripe=(1-smooth(.075,.32,abs(rail-2.94)))*.66
-  const shade=max(.08,1-stripe-.78*(1-smooth(.06,.32,post))*(1-smooth(2.6,4.24,rail))
-    -.41*(1-smooth(.47,.95,min(abs(s-526),abs(s-642)))))
-  const m=(1-side*.54-wear*.32)*(.76+.073*sin(s*9.85))
-  return [m*(.31+.82*shade),m*(.48+.56*shade),m*(.70+.29*shade)]
+  const rail=u+3.71
+  const post=abs((s-rail*.03+2)%4-2)
+  const stripe=.86*(1-smooth(.081,.32,abs(rail-3.33)))+.76*(1-smooth(.08,.31,abs(rail-1.48)))
+  const tower=min(abs(s-526-rail*.03),abs(s-642-rail*.03))
+  const shade=max(.035,1-stripe-.92*(1-smooth(.065,.34,post))*(1-smooth(3.1,3.8,rail))
+    -.93*(1-smooth(.48,.78,tower)))
+  const m=(1-side*.66-wear*.23)*(.79+.073*sin(s*9.85))
+  return [m*(.218+.94*shade),m*(.34+.78*shade),m*(.55+.51*shade)]
 }
 function crossing(o,at,end,portable){
   const [a,b]=SPAN
@@ -84,7 +85,7 @@ function crossing(o,at,end,portable){
       for(const k of [.08,.95])metal.quad(edge(u,k,.034),edge(v,k,.034),edge(v,k+.1,.036),edge(u,k+.1,.036),gold)
     }
   }
-  const lanes=[-3.85,-3.39,-2.61,-1.34,-.99,-.75,-.53,0,1.34,2.52,3.39,3.85]
+  const lanes=[-3.85,-3.39,-2.58,-2.31,-2.16,-1.89,-1.34,-.71,-.45,-.31,-.061,0,1.34,2.52,3.39,3.85]
   const step=.25
   const cols=lanes.length
   for(let s=from;s<=to;s+=step){
@@ -164,7 +165,7 @@ function gallery(o,at,end,portable){
     const end=smooth(0,11,min(s-a,b-s))
     const window=.28+.72*smooth(.031,2.3,bay*.5-t)
     const sky=(.27*glow*window+.37*(1-end)+.034+.015*cos(s*.76))*(.48+.52*smooth(0,1.2,bay*.5-t))
-    return [sky+2.36*lamp,sky*1.146+.72*lamp,sky*1.54+.104*lamp]
+    return [sky+3.64*lamp,sky*1.146+1.23*lamp,sky*1.54+.216*lamp]
   }
   const pitch=portable?1:.5
   let previous

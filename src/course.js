@@ -40,7 +40,11 @@ const keys=[
  [1406,-.18],[1455,-.51],[1530,.31],[1610,-.08],[1673,.73],[1741,-.35],[1793,.04],
  [1845,-.54],[1909,.52],[1986,-.81],[2047,.37],[2109,.031],[2144,.71],[2199,-.15],
  [2242,-.63],[2315,.04],[2340,0],[2406,0],[2460,-.175],[2520,.028],[2650,.028]]
-export const jumps=[[216,1.15,9],[474,1.5,10],[674,2.4,11],[1068,1.55,9],[1427,2.3,10],[1572,1.15,9],[1780,1.15,9],[1933,1.6,10],[2121,1.25,9],[2280,1.8,11],[2348,1.28,10]]
+// Place the short takeoffs ahead of runouts, not steep drops turning away
+// from a rider in mid-air. The broad second roller at Horsetail is a landing.
+export const jumps=[[216,1.15,9],[416,.94,8],[474,1.5,10],[1051,.52,7],[1068,1.33,15],
+  [1427,2.3,10],[1445,1.08,8],[1572,1.15,9],[1780,.38,12],[1933,.34,14],
+  [2121,1.25,9],[2280,1.8,11],[2318,.89,9]]
 function heading(s){
   const k=keys.findIndex(x=>x[0]>s)
   const [a,u]=keys[k-1], [b,v]=keys[k]
@@ -60,12 +64,12 @@ const base=shape(0),descent=(320+shape(LENGTH)-base)/LENGTH
 export function elevation(s){
   const t=s-LENGTH
   let road=shape(s)-base-s*descent
-  if(s>476&&s<668){
+  if(s>476&&s<700){
     const t=(s-SPAN[0])/(SPAN[1]-SPAN[0])
-    // Match position and grade at both anchorages. The sags of the deck
-    // and the main cables are independent. Retain the launch beyond it.
+    // Continue the deck tangent down a 52 m runout. The old short dip
+    // fed a steep lip at the apex, launching the bike across the bend.
     const deck=-73.9-12.5*t-4.9*t*(1-t)
-    road=mix(road,deck,smooth(476,520,s)*(1-smooth(648,668,s)))
+    road=mix(road,deck,smooth(476,520,s)*(1-smooth(SPAN[1],700,s)))
   }
   if(t<=0)return road
   const ledge=-320-6.49*(1-exp(-t/28))+.21*sin(t*.097)
@@ -97,6 +101,26 @@ const rows=[]
       x+=step*sin(b);z-=step*cos(b)
     }
     rows.push({s,x,z,h,a,c,n,k,gr,w,bank:clamp(-k*5,-.195,.195),f:forest(s)})
+  }
+  // Earthworks change horizontal length. Ease each graded stretch back
+  // onto its surveyed control point (entry, exit, world X and Z) so the
+  // banks, flow charts and structures downstream keep their registration.
+  const controls=[
+    [406,426,-23.087022124285053,-396.55050108664784],
+    [SPAN[1],700,-63.44708054396239,-657.5825342504528],
+    [1040,1084,-10.869932554696382,-987.408431030248],
+    [1436,1456,-54.280669089020336,-1317.3227681758863],
+    [1767,1794,-29.017336690513673,-1633.6825554211136],
+    [1918,1948,-31.57529474261637,-1775.3608223595313],
+    [2308,2360,-61.0105141832703,-2150.2052068529383]
+  ]
+  for(const [a,b,x,z] of controls){
+    const tie=rows[(b+OFFSET)/STEP]
+    const dx=x-tie.x,dz=z-tie.z
+    for(let i=(a+OFFSET)/STEP+1;i<rows.length;i++){
+      const r=rows[i],weight=smooth(a,b,r.s)
+      r.x+=dx*weight;r.z+=dz*weight
+    }
   }
 }
 export function line(s){

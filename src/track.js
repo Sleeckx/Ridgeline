@@ -8,7 +8,7 @@ import {drainage} from './water.js'
 import {clamp,smooth,mix,line,verge,pos,LENGTH,LOOKOUT_END} from './course.js'
 import {SLAB,shadeUV,setDress} from './scenery.js'
 import {localInstances} from './stands.js'
-import {wetPlane} from './current.js'
+import {wetPlane,clearance} from './current.js'
 const {cos,sin,abs,PI}=Math
 
 class Batch{
@@ -31,15 +31,10 @@ class Batch{
     g.setAttribute('color',new T.Float32BufferAttribute(this.light,3))
     if(this.drain.length){
       g.setAttribute('drain',new T.Float32BufferAttribute(this.drain,4))
-      g.setAttribute('chart',new T.Float32BufferAttribute(this.chart,3))
+      g.setAttribute('chart',new T.Float32BufferAttribute(this.chart,4))
     }
     if(['bough','bark','grass','flag'].includes(name))g.setAttribute('bend',new T.Float32BufferAttribute(this.bend,1))
-    if(name==='bark'){
-      const roots=new Float32Array(this.xyz.length/3*4)
-      for(let j=3;j<roots.length;j+=4)roots[j]=3
-      g.setAttribute('treeRoot',new T.BufferAttribute(roots,4))
-      g.setAttribute('branchTier',new T.BufferAttribute(new Float32Array(this.xyz.length/3),1))
-    }
+    if(name==='bark')g.setAttribute('treeVisibility',new T.BufferAttribute(new Float32Array(this.xyz.length/3).fill(1),1))
     g.setIndex(this.idx);g.computeVertexNormals();g.computeBoundingSphere()
     return g
   }
@@ -47,9 +42,12 @@ class Batch{
 const grid=[.28,.62,1.1,1.65,2.45,3.8,5.6,8.2,12,17,23,30]
 const shelfGrid=grid.concat([4.7,6.4,7.3,9.1,10.1,11,13,14,15,16,18.3,19.7,21.2,25,27]).sort((a,b)=>a-b)
 const riverGrid=grid.concat([4.7,6.9,9.5,10.8,13.25,14.5,15.75,18.5,20,21.5,25,27.5]).sort((a,b)=>a-b)
+// Resolve the narrow gravel shelves where the long cross-slope triangles
+// used to cut straight through headlands. Keep the original edge samples.
+const shoreGrid=grid.concat([1.98,2.9,3.35,4.25,4.71,5.14,6.03,6.48,6.92,7.35,7.78,8.65,9.1,9.6,10.1,10.6,11.1,11.55,12.65,13.4,14.2,15,16,19,21]).sort((a,b)=>a-b)
 function buildTerrain(o,s,reduced){
   const lateral=[960,1040,1280,2000,2080,2240].includes(s)?shelfGrid:grid
-  const left=s>=1760&&s<2320?riverGrid:grid
+  const left=s>=1760&&s<2320?riverGrid:s>=1120&&s<1440?shoreGrid:grid
   const b=o.road,steps=reduced?10:16,cols=steps+1+left.length+lateral.length
   const rows=reduced?SLAB:SLAB*2
   b.columns=cols
@@ -68,7 +66,7 @@ function buildTerrain(o,s,reduced){
       const [x,y]=shadeUV(s,r.s,u)
       const vertex=shoulder(r,u)
       vertex[1]-=smooth(23.5,32.5,abs(u))*6
-      const seam=n<0?left!==grid&&(r.s===1760||r.s===2320):n>steps&&lateral!==grid&&(j===0||j===rows)
+      const seam=n<0?left!==grid&&(r.s===1120||r.s===1440||r.s===1760||r.s===2320):n>steps&&lateral!==grid&&(j===0||j===rows)
       const d=seam?(n<0?left[-n-1]:lateral[n-steps-1]):0
       if(seam&&!grid.includes(d)){
         const next=grid.findIndex(a=>a>d),side=n<0?-1:1
@@ -81,7 +79,7 @@ function buildTerrain(o,s,reduced){
       const i=b.point(vertex,t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
       const turf=smooth(123,135,r.s-LENGTH+.051*u*u)
       b.drain.push((u/r.w)*(1-.83*turf)+1.23*turf,r.s,flow[0],flow[1])
-      b.chart.push(r.c,r.n,curve)
+      b.chart.push(r.c,r.n,curve,clearance(r,u,vertex[1]))
       if(j&&k)b.idx.push(i-cols-1,i-cols,i,i-cols-1,i,i-1)
     }
   }
@@ -181,7 +179,7 @@ export function buildSection(station,portable){
 
 export function sectionGroup({station,geometry,instances},materials,portable){
   const group=new T.Group()
-  if(station>=1120&&station<2320)for(const row of instances)if(!row.tree)row.wet=wetPlane(row)
+  if(station>=480&&station<=640||station>=1120&&station<2320)for(const row of instances)if(!row.tree)row.wet=wetPlane(row)
   group.userData={station,instances,outcrops:instances.filter(t=>!t.tree&&t.radius>.26)}
   for(const [name,shape] of Object.entries(geometry)){
     const mesh=new T.Mesh(shape,materials[name])
@@ -189,7 +187,9 @@ export function sectionGroup({station,geometry,instances},materials,portable){
       mesh.receiveShadow=true
       if(!['road','iron','masonry','timber','arch'].includes(name)){mesh.castShadow=true;mesh.layers.enable(2)}
     }
-    if(name!=='road'&&name!=='grass')mesh.layers.enable(1)
+    // Include the lake's actual near bank in the oblique reflection.
+    // The road uses only the sky environment, so cannot sample this pass.
+    if(name!=='grass'&&(name!=='road'||station>=1120&&station<=1360))mesh.layers.enable(1)
     group.add(mesh)
   }
   return group
@@ -251,7 +251,7 @@ export async function warmLandmarks(scene,compile){
 
 // One transferable array instead of cloning thousands of Three.js object
 // graphs. Keep double precision for the horizon and footprint tests.
-const STRIDE=29
+const STRIDE=30
 export function packSection({station,geometry,instances}){
   const props=new Float64Array(instances.length*STRIDE)
   for(let i=0;i<instances.length;i++){
@@ -261,7 +261,7 @@ export function packSection({station,geometry,instances}){
     row.tint.toArray(props,k+19)
     props[k+22]=row.radius;props[k+23]=row.spread;props[k+24]=row.tall
     props[k+25]=row.station;props[k+26]=row.variant
-    props[k+27]=+row.tree;props[k+28]=+row.distant
+    props[k+27]=+row.tree;props[k+28]=+row.distant;props[k+29]=row.profile
   }
   const transfer=[props.buffer],pieces=[]
   for(const [name,g] of Object.entries(geometry)){
@@ -285,7 +285,7 @@ export function unpackSection({station,props,pieces}){
       sphere:new T.Sphere(new T.Vector3().fromArray(props,k+16),radius),
       tint:new T.Color().fromArray(props,k+19),
       radius,spread:props[k+23],tall:props[k+24],station:props[k+25],
-      variant:props[k+26],tree:!!props[k+27],distant:!!props[k+28]})
+      variant:props[k+26],tree:!!props[k+27],distant:!!props[k+28],profile:props[k+29]})
   }
   for(const {name,attributes,index,bounds,columns} of pieces){
     const g=geometry[name]=new T.BufferGeometry()
