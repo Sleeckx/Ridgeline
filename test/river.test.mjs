@@ -6,13 +6,38 @@ import {createCanvas,loadImage} from '@napi-rs/canvas'
 import * as T from 'three/webgpu'
 import {channel,streamPlane,wetPlane} from '../src/current.js'
 import {riverAsset,splashes} from '../src/river-atlas.js'
-import {line} from '../src/course.js'
+import {line,RIVER} from '../src/course.js'
 import {streamY,bankXZ} from '../src/wildwater.js'
+import {flowSurface} from '../src/tarn.js'
 import {riverMirror,createReflections} from '../src/reflection.js'
 import {tourPose} from '../src/tour.js'
 import {buildSection} from '../src/track.js'
 import {skirt} from '../src/massif.js'
 import {waterLights} from '../src/water-light.js'
+import {survey} from '../scripts/survey.mjs'
+
+test('both banks and ends cover the full river perimeter on each terrain resolution',()=>{
+  const width=channel.width*channel.ppm
+  for(const portable of [false,true]){
+    const {raster,bed,station,level}=survey(channel)
+    for(let start=RIVER[0]-8;start<RIVER[1]+8;start+=80){
+      const end=Math.min(start+80,RIVER[1]+8)
+      raster(flowSurface({},portable,start,end,false).geometry,'surface')
+    }
+    // Test the terrain alone so that boulders cannot mask a gap.
+    for(const mesh of skirt({},portable))raster(mesh.geometry,'bed')
+    for(let s=1760;s<=2320;s+=80)raster(buildSection(s,portable).geometry.road,'bed')
+    let rim=0
+    for(let k=0;k<station.length;k++){
+      if(!station[k])continue
+      if(station[k-1]&&station[k+1]&&station[k-width]&&station[k+width])continue
+      rim++
+      // Leave headroom for the largest animated crest along the bank.
+      assert.ok(bed[k]-level[k]>.2,`river edge at ${station[k]} m, portable=${portable}`)
+    }
+    assert.ok(rim>5700)
+  }
+})
 
 test('the lake, gorge and river blend using the visible bed, even at a steep drop-off',()=>{
   const {lake,river}=waterLights({}, {}, new T.Texture(),new T.Texture())
@@ -30,6 +55,7 @@ test('looking across Millrace Bend measures the actual submerged face on either 
   const map=new T.MeshBasicMaterial({side:T.DoubleSide})
   const bed=new T.Mesh(buildSection(2000,false).geometry.road,map)
   const slopes=skirt(map,false)
+  const start=RIVER[0]-8+3*80,stream=flowSurface(map,false,start,start+80,false)
   function ray(t,yaw,pitch,x,y,meshes){
     const p=tourPose(11,t,17),cam=new T.PerspectiveCamera(p.tour.fov,180/374,.12,23000)
     cam.position.fromArray(p.tour.eye)
@@ -41,15 +67,54 @@ test('looking across Millrace Bend measures the actual submerged face on either 
     const {a,b,c}=hit.face,v=hit.barycoord
     const {chart,color}=hit.object.geometry.attributes
     const height=i=>chart?chart.getW(i):color.getZ(i)
-    return v.x*height(a)+v.y*height(b)+v.z*height(c)
+    const clearance=v.x*height(a)+v.y*height(b)+v.z*height(c)
+    // Measure against a vertical intersection with the rendered water
+    // mesh. Reshaping the bank can legitimately change the hit distance.
+    const above=hit.point.clone()
+    above.y+=8
+    probe.set(above,new T.Vector3(0,-1,0))
+    const [water]=probe.intersectObject(stream)
+    assert.ok(water)
+    assert.ok(Math.abs(clearance-(hit.point.y-water.point.y))<.055)
+    return clearance
   }
   // With the view paused just after entering stop 12, the camera sees
   // the floor 3 m down through the very shallow edge beside the stones.
   assert.ok(ray(.056,-1.34,-.584,.04,0,[bed])< -2.8)
   // Across the channel a coarse triangle used to interpolate towards
   // +4 m clearance, putting a stripe of dry ground under the water.
-  const far=ray(.55,-1.27,-.53,.43,.592,slopes)
-  assert.ok(far<-.2&&far>-.55)
+  const chain=[.61,.604,.598,.592,.586,.58,.574].map(y=>ray(.55,-1.27,-.53,.43,y,slopes))
+  assert.ok(chain[0]>0&&chain.at(-1)<-.4)
+  for(let i=1;i<chain.length;i++)assert.ok(chain[i]<chain[i-1])
+})
+
+test('the filtered elevation survey detects the nearer pool in front of a dry bank',async()=>{
+  const {west,north,width,length,ppm,tile,datum,units}=channel
+  const img=await loadImage(read(new URL('../dist/assets/'+riverAsset,import.meta.url)))
+  const ctx=createCanvas(img.width,img.height).getContext('2d')
+  ctx.drawImage(img,0,0)
+  const cols=width*ppm-tile-4
+  const pixels=ctx.getImageData(tile+4,length*ppm+1,cols,tile).data
+  const level=i=>datum+(256*pixels[i*4+1]+pixels[i*4+2])/units
+  const surface=(x,z)=>{
+    const u=(x-west)/width*cols-.5,v=(-z-north)/length*tile-.5
+    const i=Math.floor(v)*cols+Math.floor(u),a=u%1,b=v%1
+    const row=k=>level(k)*(1-a)+level(k+1)*a
+    return row(i)*(1-b)+row(i+cols)*b
+  }
+  for(const s of [1846,1927,2003,2076,2094,2188,2251]){
+    assert.ok(Math.abs(surface(...bankXZ(line(s),-11))-streamY(s))<.04)
+  }
+  // Looking downstream from stop 12 at 2.4x. The visible bank lies
+  // just above its own water level, but the sightline crosses a pool.
+  const eye=new T.Vector3(...tourPose(11,.056,17).tour.eye)
+  const bank=new T.Vector3(-76.365,-284.021,-1927.172)
+  const depth=t=>{
+    const p=eye.clone().lerp(bank,t)
+    return surface(p.x,p.z)-p.y
+  }
+  assert.ok(depth(1)<.05)
+  assert.ok(depth(.53)>.34&&depth(.75)>.34)
 })
 
 test('the flow chart splits around the boulder bar, rejoins downstream and turns back in the lee',async()=>{

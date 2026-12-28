@@ -1,5 +1,12 @@
 # Rendering Eagle Pass on a phone
 
+## Changes in 0.6.8
+
+- The river crosses the seam between the track surface and the valley terrain. Both grids now keep the bank high enough to cover the outer boundary, including the first gravel shelf and the last section of rapids. The perimeter test samples 5,826 points on each terrain setting with the boulders removed. The lowest margins above the resting water were 36 cm on the full mesh and 27 cm on the portable mesh.
+- Looking down a steep channel, the far bank can be dry and still lie behind a nearer pool. For these low sightlines, the GPU probes three positions between the eye and the bank. Two spare bytes of the existing river texture store elevation. This needs no extra camera, texture allocation or depth copy. To check the view, pause at the start of Millrace Bend and look down beside the near rocks, then turn downstream at 2.4×.
+- When a shadow map is due, project each nearby tree or rock onto both axes of the light's view. Keep off-camera objects that can cast a visible shadow. Skip the caster list when the map is reused. Isolating the shadow change gave identical images in 26 offscreen WebGPU views. Across those views tree and rock shadow triangles fell from 376,064 to 229,496. In the first eight views through 235 m they fell from 119,244 to 65,216. The complete update reduced total submitted triangles across all 26 views from 6,794,614 to 6,648,042. These counts measure geometry workload. They cannot predict phone FPS.
+- Run `node --test --test-isolation=none test/river.test.mjs test/growth.test.mjs` to check the banks, submerged surfaces, low sightlines, stable crowns and shadow selection.
+
 ## Changes in 0.6.7
 
 - At Millrace Bend the shallow part of the survey lined up with ground three metres below the river along the camera ray. This exposed direct sun and a sharp tree shadow through deep water. The contact maps still drive foam, current and bank shading. The ground, slope and rock shaders now write an estimate of immersion at the visible surface to the unused alpha channel of the existing half-float scene target. The water blend uses that value and restores alpha to one. The final display pass always outputs opaque colour. No depth copy or extra water draw is needed.
@@ -49,7 +56,7 @@ The river survey covers 502 m of track. Run `npm run river` and `npm run build` 
 
 The bake samples the water, bed and rock triangles in world space. A rock blocks the channel only where its vertical extent reaches the water. A depth-weighted potential solve directs flow into open channels. Near the downstream faces, a short reverse current approximates separated flow. The generator carries entrained air down the resulting velocity field, with a shorter persistence in still water.
 
-One 707 KiB texture holds velocity, foam, optical thickness, sunlight visibility and a repeating capillary wave tile. Two moving samples crossfade as they restart. The result remains bounded over long sessions. The game blends shallows over the submerged geometry and darkens stone near the local river slope. This approximates a steady flow around fixed obstacles. The bike does not change the large-scale river current.
+One texture holds velocity, foam, optical thickness, sunlight visibility, river elevation and a repeating capillary wave tile. Two moving samples crossfade as they restart. The result remains bounded over long sessions. The game blends shallows over the submerged geometry and darkens stone near the local river slope. This approximates a steady flow around fixed obstacles. The bike does not change the large-scale river current.
 
 For the WebGPU tour of Larch Valley, Aerial Tramway and Amber Rapids, a reflected camera follows the local water slope on High or when Auto has enough headroom. It fades into the distant sky and hillside outside that reach. The longest side of the capture is capped at 384 pixels. Timed rides and Speed skip the river camera. The portable renderer reuses opaque colour and depth for nearby reflections.
 

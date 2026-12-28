@@ -212,6 +212,25 @@ export function createAtmosphere(renderer,scene,noise,volume){
   }
   scene.add(key,key.target,ambient)
   let lastShadow=-Infinity,lastPoint=new T.Vector3(1e6,0,0)
+  const footprint={across,upright,center:key.target.position,camera:shadow.camera}
+  // Select the light's view before packing the instances. On frames that
+  // reuse the shadow map there is no need to build a caster list at all.
+  function shadowPass(position,yaw,stamp,quality,rider){
+    shadowPower.value=quality==='Speed'?0:1
+    const riderShadow=rider&&!shadowPower.value
+    receiverPower.value=shadowPower.value||Number(riderShadow)
+    shadow.intensity=shadowPower.value?.98:riderShadow?.89:0
+    if((shadowPower.value||riderShadow)&&(rider||position.distanceToSquared(lastPoint)>22||stamp-lastShadow>.35||stamp<lastShadow)){
+      const target=key.target.position.set(position.x+Math.sin(yaw)*8.5,position.y-.6,position.z-Math.cos(yaw)*8.5)
+      // Stabilize the shadow grid as the camera travels over the contact patch.
+      snapAxis(target,across,42/960)
+      snapAxis(target,upright,24/640)
+      key.position.copy(target).addScaledVector(sun.value,72)
+      shadow.needsUpdate=true
+      lastShadow=stamp;lastPoint.copy(position)
+    }
+    return shadow.needsUpdate&&shadowPower.value?footprint:null
+  }
   function update(snap,rest,pressure=0){
     clouds.samples.value=snap.quality==='High'?72:snap.quality==='Speed'?28:Math.round(44-16*pressure)
     bike.value.fromArray(snap.bikeContact)
@@ -221,25 +240,10 @@ export function createAtmosphere(renderer,scene,noise,volume){
     time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
     wind.value.fromArray(snap.wind);cloudOffset.value.fromArray(snap.cloudOffset)
     density.value=snap.valleyFogDensity;localHaze.value=snap.localHaze
-    shadowPower.value=snap.quality==='Speed'?0:1
-    const riderShadow=!!snap.riderPose&&!shadowPower.value
-    receiverPower.value=shadowPower.value||Number(riderShadow)
-    shadow.intensity=shadowPower.value?.98:riderShadow?.89:0
-    if((shadowPower.value||riderShadow)&&(snap.riderPose||eye.value.distanceToSquared(lastPoint)>22||snap.time-lastShadow>.35||snap.time<lastShadow)){
-      const yaw=snap.heading
-      const x=eye.value.x+Math.sin(yaw)*8.5,y=eye.value.y-.6,z=eye.value.z-Math.cos(yaw)*8.5
-      const target=key.target.position.set(x,y,z)
-      // Stabilize the shadow grid as the camera travels over the contact patch.
-      snapAxis(target,across,42/960)
-      snapAxis(target,upright,24/640)
-      key.position.copy(target).addScaledVector(sun.value,72)
-      shadow.needsUpdate=true
-      lastShadow=snap.time;lastPoint.copy(eye.value)
-    }
     skyWeight.value=skyBlend(snap.skyAltitudeKm)
     // Prefilter off the racing hot path. The live dome and direct wet reflections
     // animate every frame. Reuse the same cubemap and its mip storage.
     if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
   }
-  return {sun,eye,time,wind,bike,tyreTrail,contact,machineLight,nearShadow,receive,aerial,sky,skyRadiance,reflectedSky,cloudLight,scatter,weather,dome,update,tables,environment:env}
+  return {sun,eye,time,wind,bike,tyreTrail,contact,machineLight,nearShadow,receive,aerial,sky,skyRadiance,reflectedSky,cloudLight,scatter,weather,dome,shadowPass,update,tables,environment:env}
 }

@@ -163,7 +163,13 @@ for(let y=0;y<tile;y++)for(let x=0;x<cols;x++){
     visibility+=1-blocked;count++
   }
   const k=4*((H+y+1)*W+x+first)
-  data[k]=data[k+1]=data[k+2]=count?round(visibility/count*255):255
+  // The spare green and blue bytes hold the undisturbed height of
+  // the channel. Decoding the two bytes is linear under filtering.
+  const at=floor(sy)*W+floor(sx)
+  const code=station[at]?round((streamY(station[at])-channel.datum)*channel.units):0
+  if(code<0||code>65535)throw Error('River elevation outside the survey range')
+  data[k]=count?round(visibility/count*255):255
+  data[k+1]=code>>8;data[k+2]=code&255
   data[k+3]=255
 }
 ctx.putImageData(image,0,0)
