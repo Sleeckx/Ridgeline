@@ -1,5 +1,6 @@
 import {line,mix,smooth,clamp,RIVER} from './course.js'
-import {falls,impact,nearestWash,rapids,larches,plunge,millrace,brook,terraces} from './wildwater.js'
+import {falls,impact,nearestWash,rapids,larches,plunge,millrace,brook,terraces,raceStation,raceWidth} from './wildwater.js'
+import {silt} from './sediment.js'
 
 const {abs,sin,cos,max,sqrt}=Math
 export const FALLS=1305,LAKE_Y=-182.6
@@ -106,12 +107,23 @@ export function sprayRunoff(u,s,grain=.5){
   const stream=abs(t+.91*u+eddy+.28*sin(4.2*u))
   const lobe=abs(t-3.85+.48*u-eddy*1.44+.33*cos(5.43*u))
   const trickle=abs(t+8.07+.77*u+eddy+.19*cos(11*u))
-  const flow=max(1-smooth(.39,1.26,stream),branch*(1-smooth(.23,.82,lobe)),s>1171&&s<1694?.66*(1-smooth(.13,.62,trickle)):0)
+  let flow=max(1-smooth(.39,1.26,stream),branch*(1-smooth(.23,.82,lobe)),s>1171&&s<1694?.66*(1-smooth(.13,.62,trickle)):0)
+  const x=u*line(s).w
+  if(abs(s-millrace.s)<6){
+    const edge=abs(s-raceStation(x))+.106*silt(x*4.3,s*3.1)
+    flow=1-smooth(.62,1.34,edge/raceWidth(x))
+  }
   const earth=shield*(1-smooth(.93,1.42,abs(u)))
-  const low=.22*sin(1.71*t+u*5)+.19*cos(.426*t-13*u)+.13*sin(3.43*t+21*u)+.52*(grain-.5)
-  const clay=smooth(.04,.66,earth*(.63+low)*profileFor(s)[0])
-  const damp=max(clay,earth*.98)
-  return {damp,clay,pool:max(flow,smooth(.94,1.15,earth*(.57+low))*.84)}
+  // Broad wet fans bleed into gravel at the edge. Grass, loose stones
+  // and a higher crown interrupt the wash. Nothing here tiles with t.
+  const bend=silt(s*.36+x*.22,x*.86-s*.11)
+  const seep=silt(s*.187+x*.29,x*.417-s*.08+bend*.51)
+  const grit=silt(s*1.21-x*1.93,x*1.86+s*.63)
+  const hollow=1-smooth(.025,.205,abs(abs(u)-.44+.046*bend))
+  const low=.29*seep+.176*bend+.094*grit+.104*hollow+.16*(grain-.5)
+  const clay=max(smooth(.04,.74,earth*(.588+low)*profileFor(s)[0]),smooth(.03,.49,flow))
+  const damp=max(clay,earth*(.94+.06*seep))
+  return {damp,clay,pool:flow}
 }
 // Smooth equal-power transitions between sources. Follow the listener's
 // head in the scenic camera. A river bed underneath the cascades is quieter.

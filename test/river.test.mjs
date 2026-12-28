@@ -7,8 +7,9 @@ import * as T from 'three/webgpu'
 import {channel,streamPlane,wetPlane} from '../src/current.js'
 import {riverAsset,splashes} from '../src/river-atlas.js'
 import {line,RIVER} from '../src/course.js'
-import {streamY,bankXZ} from '../src/wildwater.js'
-import {flowSurface} from '../src/tarn.js'
+import {streamY,bankXZ,racePoint,raceStation,millrace,terraces,terracePool,impact} from '../src/wildwater.js'
+import {curtain,flowSurface,lipPoint} from '../src/tarn.js'
+import {tireMoisture} from '../src/dust.js'
 import {riverMirror,createReflections} from '../src/reflection.js'
 import {tourPose} from '../src/tour.js'
 import {buildSection} from '../src/track.js'
@@ -88,6 +89,73 @@ test('looking across Millrace Bend measures the actual submerged face on either 
   for(let i=1;i<chain.length;i++)assert.ok(chain[i]<chain[i-1])
 })
 
+test('the line of spray below the stepped falls follows the sloping river surface',()=>{
+  const material=new T.MeshBasicMaterial({side:T.DoubleSide})
+  const down=new T.Vector3(0,-1,0)
+  assert.ok(terracePool(-9)-terracePool(9)>1.2)
+  for(const portable of [false,true]){
+    const stream=[]
+    for(let start=RIVER[0]-8;start<RIVER[1]+8;start+=80){
+      if(Math.abs(start+40-terraces.s)<60)stream.push(flowSurface(material,portable,start,start+80,false))
+    }
+    for(let u=-9;u<=9;u+=.25){
+      const top=lipPoint(terraces,u,0,terraces.reach)
+      const ray=new T.Raycaster(new T.Vector3(...top),down)
+      const [hit]=ray.intersectObjects(stream)
+      assert.ok(hit&&Math.abs(hit.point.y-terracePool(u))<.09)
+    }
+  }
+})
+
+test('water from the wheel clears both rendered verges and crosses the road into the river',()=>{
+  const material=new T.MeshBasicMaterial({side:T.DoubleSide})
+  const down=new T.Vector3(0,-1,0)
+  for(const portable of [false,true]){
+    const road=[2000,2080].map(s=>new T.Mesh(buildSection(s,portable).geometry.road,material))
+    const race=curtain(millrace,material,portable)
+    for(const lane of [0,.45,-.45]){
+      let prev=-1,h=Infinity
+      for(let i=73;i>=-55;i--){
+        const x=i*.1,s=raceStation(x),p=racePoint(x,lane)
+        const origin=new T.Vector3(...p)
+        origin.y+=1.2
+        const ray=new T.Raycaster(origin,down)
+        const [ground]=ray.intersectObjects(road)
+        // The plunging jet intersects the trough beneath the paddles.
+        // Follow the channel's time coordinate through that overlap.
+        const run=ray.intersectObject(race).find(hit=>race.geometry.attributes.color.getZ(hit.face.a)>2)
+        assert.ok(run&&ground&&run.point.y>ground.point.y,`flow blocked at ${x} m, portable=${portable}`)
+        assert.ok(run.uv.y>prev,'the current must run towards the river')
+        prev=run.uv.y
+        if(!lane){
+          assert.ok(p[1]<h)
+          h=p[1]
+          if(Math.abs(x)<2.9){
+            assert.ok(run.point.y-ground.point.y<.13)
+            assert.ok(tireMoisture(s,x).puddle>.9)
+          }
+          if(i===-55)assert.ok(h<streamY(s)-.4)
+        }
+      }
+    }
+  }
+})
+
+test('the Millrace Bend approach opens onto the whole channel above the portrait tour controls',()=>{
+  const wheel=[millrace.x,millrace.y,millrace.z]
+  for(const t of [.94,.97,1]){
+    const p=tourPose(11,t,17)
+    const cam=new T.PerspectiveCamera(p.tour.fov,9/21,.12,23000)
+    cam.position.fromArray(p.tour.eye)
+    cam.rotation.set(p.pitch,-p.heading,0,'YXZ')
+    cam.updateMatrixWorld()
+    for(const point of [wheel,racePoint(6.6),racePoint(0),racePoint(-5.1)]){
+      const {x,y,z}=new T.Vector3(...point).project(cam)
+      assert.ok(Math.abs(x)<.89&&y>-.32&&y<.8&&Math.abs(z)<1)
+    }
+  }
+})
+
 test('the filtered elevation survey detects the nearer pool in front of a dry bank',async()=>{
   const {west,north,width,length,ppm,tile,datum,units}=channel
   const img=await loadImage(read(new URL('../dist/assets/'+riverAsset,import.meta.url)))
@@ -134,6 +202,9 @@ test('the flow chart splits around the boulder bar, rejoins downstream and turns
       foam:data[i+2]/255,depth:(data[i+3]-64)/191}
   }
   const sample=(s,u)=>at(...bankXZ(line(s),u))
+  const [mx,,mz]=racePoint(-5.1),[tx,,tz]=impact(terraces)
+  assert.ok(at(mx,mz).foam>.65,'mill outflow must disturb the receiving water')
+  assert.ok(at(tx,tz).foam>.5,'the last drop should churn the pool at its foot')
   const left=sample(2193,-18),right=sample(2193,-8),rock=sample(2193,-12)
   assert.ok(left.vx<-.45&&right.vx>.25)
   assert.ok(left.down>2&&right.down>2)

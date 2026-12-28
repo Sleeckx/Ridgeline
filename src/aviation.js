@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {Fn,attribute,uv,positionWorld,output,vec4} from 'three/tsl'
+import {Fn,If,attribute,uv,positionWorld,positionGeometry,output,vec2,vec4,texture,smoothstep,length,atan} from 'three/tsl'
 import {Fabrication,part,posePart} from './machine.js'
 import {smooth} from './course.js'
 import {gondola,stationRow} from './ropeway.js'
@@ -153,40 +153,63 @@ function cabinShell(color){
 // Reuse the moving prop material and transform buffer for the overshot
 // wheel. One transform turns the rims, spokes and buckets together.
 export function waterwheel(portable){
-  const m=new Fabrication(),oak=0x9b5b2b,tar=0x37221c,band=0x465059,edge=0xc69055
+  const m=new Fabrication(),oak=0x694e37,tar=0x392d25,band=0x414951,edge=0x8c7151
   const n=24,r=2.86,step=tau/n
   for(const z of [-.857,.857]){
     const p=(a,r)=>[r*cos(a),r*sin(a),z]
     for(let i=0;i<n;i++){
       const a=i*step
-      m.box(p(a,r-.27),[.39,.714,.235],i%2?oak:0x8c4c26,[0,0,a],.83)
+      m.box(p(a,r-.27),[.39,.705,.235],i%2?oak:0x5e4936,[0,0,a],.73,2)
       m.box(p(a,r-.019),[.117,.765,.258],band,[0,0,a],.34,.66)
       if(i%3===0){
-        m.box(p(a,1.533),[2.46,.21,.24],edge,[0,0,a],.81)
+        m.box(p(a,1.533),[2.46,.21,.24],edge,[0,0,a],.81,2)
+        if(!portable)m.box(p(a,1.99),[.134,.256,.265],band,[0,0,a],.34,.73)
         if(!portable)m.rod(p(a,2.56),[2.56*cos(a),2.56*sin(a),z*1.25],.087,band,.081,.53,.52,6)
       }
+      if(!portable&&i%3!==0)m.box([2.62*cos(a),2.62*sin(a),z*1.144],[.104,.104,.049],band,[0,0,a],.37,.68)
     }
     m.rod([0,0,z*.67],[0,0,z*1.26],.61,tar,.51,.71,.23,12)
   }
   for(let i=0;i<n;i++){
     const a=step*i
-    m.box([r*cos(a),r*sin(a),0],[.57,.108,1.76],i%2?edge:oak,[0,0,a+.31],.54)
-    m.box([(r-.29)*cos(a),(r-.29)*sin(a),0],[.108,.73,1.69],tar,[0,0,a],.51)
+    m.box([r*cos(a),r*sin(a),0],[.57,.108,1.76],i%3===0?edge:oak,[0,0,a+.31],.54,2)
+    m.box([(r-.29)*cos(a),(r-.29)*sin(a),0],[.108,.73,1.69],tar,[0,0,a],.51,2)
   }
   return m.build()
 }
-function flightMaterial(a,portable){
+function flightMaterial(a,portable,timber){
   if(portable)return {name:'airframe'}
   const mat=new T.MeshStandardNodeMaterial({side:T.DoubleSide})
   mat.name='airframe'
   const color=attribute('color','vec3')
-  mat.colorNode=color;mat.roughnessNode=uv().x;mat.metalnessNode=uv().y
-  mat.emissiveNode=color.mul(.17)
+  // Mark the paddles in the spare range of the metalness attribute.
+  // Grain follows the rotating wood. Wet darkening stays at the wheel pit.
+  const wood=smoothstep(1.2,1.8,uv().y)
+  const soak=smoothstep(axle[1]-.59,axle[1]+1.11,positionWorld.y).oneMinus().mul(wood)
+  mat.colorNode=Fn(()=>{
+    const albedo=color.toVar()
+    If(wood.greaterThan(.5),()=>{
+      const local=positionGeometry
+      const radius=length(local.xy)
+      const grainUV=vec2(atan(local.y,local.x).mul(1.91).add(local.z.mul(.37)),
+        radius.mul(.386).add(local.z.mul(.13)))
+      const grain=texture(timber,grainUV).level(length(a.eye.sub(positionWorld)).mul(.062).add(1.63)).rgb
+      // Recesses behind the rim and the inner ends of the spokes see
+      // less sky. Keep this attenuation attached to the rotating mesh.
+      const sky=smoothstep(.71,.95,local.z.abs()).mul(.36).add(.64)
+        .mul(smoothstep(.38,1.24,radius).mul(.5).add(.5))
+      albedo.mulAssign(grain.mul(1.98).add(.18).mul(soak.mul(-.6).add(1)).mul(sky))
+    })
+    return albedo
+  })()
+  mat.roughnessNode=uv().x.sub(soak.mul(.277))
+  mat.metalnessNode=uv().y.sub(wood.mul(2))
+  mat.emissiveNode=color.mul(wood.mul(-.14).add(.17))
   mat.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld).toVarying('vFlyingLight')),positionWorld),1))()
   return mat
 }
-export function aircraft(scene,a,portable){
-  const mat=flightMaterial(a,portable)
+export function aircraft(scene,a,portable,timber){
+  const mat=flightMaterial(a,portable,timber)
   const group=new T.Group()
   group.userData.aviation=true
   const add=geometry=>{

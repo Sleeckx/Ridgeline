@@ -11,7 +11,7 @@ mkdirSync('dist/app',{recursive:true})
 // an update to game code can reuse the previous engine download offline.
 const bytes=read('dist/raster.wasm')
 const {instance}=await WebAssembly.instantiate(bytes)
-for(const name of ['instances','terrain','clouds','tileDepth','sky','particles']){
+for(const name of ['instances','terrain','clouds','tileDepth','sky','particles','trail']){
   if(typeof instance.exports[name]!=='function')throw Error('Missing raster export '+name)
 }
 const result=await build({...options,define:{...define,__RASTER__:JSON.stringify(bytes.toString('base64'))},

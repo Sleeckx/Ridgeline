@@ -81,6 +81,10 @@ export async function makeRaster(canvas,wasm){
       if(road){
         register(mat.userData.shadow,15,0,false);register(mat.userData.ground,14,0,false)
         register(mat.userData.rock,13,0,false)
+        const {data,width,height}=mat.userData.trail.image
+        const ptr=buffer(data.length)
+        new Uint8Array(mem.buffer,ptr,data.length).set(data)
+        engine.trail(ptr,width,height)
       }
     }
     const a=g.attributes,n=a.position.count
@@ -222,9 +226,11 @@ export async function makeRaster(canvas,wasm){
     }
     // Paint the water after the opaque banks so reflected rays can use
     // their real colour and depth without another scene submission.
-    for(const obj of scene.children)if(obj.visible&&obj.isMesh&&obj.material.name!=='lake')drawObject(obj)
-    if(snapshot.basinVisible||snapshot.whitewater)
+    for(const obj of scene.children)if(obj.visible&&obj.isMesh&&obj.material.name!=='lake'&&obj.material.name!=='spill')drawObject(obj)
+    if(snapshot.basinVisible||snapshot.whitewater){
       for(const obj of scene.children)if(obj.visible&&obj.material?.name==='lake')drawObject(obj)
+      for(const obj of scene.children)if(obj.visible&&obj.material?.name==='spill')drawObject(obj)
+    }
     engine.sky()
     if(debris?.count){
       new Float32Array(mem.buffer,air,debris.count*STRIDE).set(debris.buffer.subarray(0,debris.count*STRIDE))
