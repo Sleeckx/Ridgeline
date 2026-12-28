@@ -218,10 +218,11 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     }
     camera.userData.belowTrail=!!(p.tour||p.coast||p.departure)
     if(!renderer.software)rangeDetail(apron,p.s,quality)
-    stands.update(groups,camera,quality,p.s,r.f,pressure)
-    steering.pose(camera,p,bike,home,external)
     const stamp=p.tour?p.time:now()
     const showRider=external&&!p.tour
+    const light=atmosphere?.shadowPass(camera.position,p.heading,stamp,quality,showRider)
+    stands.update(groups,camera,quality,p.s,r.f,pressure,light)
+    steering.pose(camera,p,bike,home,external)
     rider.draw(p,showRider,stamp,steady)
     frame=snapshot(p,camera.position,stamp,quality)
     frame.pressure=pressure

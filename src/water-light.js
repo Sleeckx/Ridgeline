@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import {Fn,float,vec2,vec3,vec4,attribute,uv,normalize,positionWorld,positionGeometry,dot,reflect,sin,cos,max,mix,saturate,smoothstep,pow,texture,length,fract,abs} from 'three/tsl'
+import {Fn,If,float,vec2,vec3,vec4,attribute,uv,normalize,positionWorld,positionGeometry,dot,reflect,sin,cos,max,mix,saturate,smoothstep,pow,texture,length,fract,abs} from 'three/tsl'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {channel,pools,shoreSize} from './current.js'
 
@@ -7,15 +7,37 @@ import {channel,pools,shoreSize} from './current.js'
 // several metres below the surface. The colour target already has a spare
 // alpha channel. Record the optical path where the ray actually ends,
 // after depth testing, without a depth copy or another render pass.
-export const immersion=Fn(([height,view])=>{
+export function immersion(height,view,eye,field){
   const grazing=abs(view.y).oneMinus()
   // The river follows the grade. Limit the path at grazing angles and
   // leave unmarked terrain (positive clearance) at the opaque default.
   const metres=max(height.negate(),height.sub(.24)).mul(grazing.mul(grazing).mul(1.63).add(1))
   const t=saturate(float(1).sub(metres.mul(.5)))
   const pair=t.mul(t)
-  return pair.mul(pair).oneMinus()
-})
+  const coverage=pair.mul(pair).oneMinus().toVar()
+  // Looking downstream, the far bank can be above its local waterline
+  // but several metres behind a nearer pool. Only probe these skimming
+  // rays. The height strip shares the current map and has no mip chain.
+  const p=positionWorld
+  const {north,west,width,length:run,ppm,tile,datum,units}=channel
+  If(coverage.lessThan(.999).and(p.z.lessThan(-north)).and(p.z.greaterThan(-north-run))
+    .and(eye.z.sub(p.z).greaterThan(8)),()=>{
+    const w=width*ppm,h=run*ppm
+    const offset=vec2(tile+4,h+1),scale=vec2((w-tile-4)/width,tile/run)
+    const elevation=vec2(255*256/units,255/units)
+    const probe=t=>{
+      const sample=mix(eye,p,t)
+      const st=vec2(sample.x.sub(west),sample.z.negate().sub(north))
+      const local=st.mul(scale).clamp(vec2(.5),vec2(w-tile-4.5,tile-.5))
+      const texel=offset.add(local).div(vec2(w,h+tile+2))
+      const code=texture(field,texel).level(0).gb
+      return dot(code,elevation).add(datum).sub(sample.y)
+    }
+    const depth=max(probe(.31),max(probe(.53),probe(.75)))
+    coverage.assign(max(coverage,smoothstep(.03,.34,depth)))
+  })
+  return coverage
+}
 
 export function waterLights(a,mirror,flowMap,shoreMap){
   // Read the opaque surface's coverage with the fixed-function blender.

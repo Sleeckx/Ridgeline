@@ -149,7 +149,9 @@ export function flowSurface(material,portable,start,finish,gorge){
   const across=gorge?(portable?18:32):(portable?24:36)
   water.grid(across,rows,(i,j)=>{
     const s=mix(start,finish,j),r=line(s),width=riverWidth(s)
-    const d=gorge?mix(-77,48,i):mix(-r.w-.24,-width-2,i)
+    // Tuck just the final few columns under the outer bank. Preserve
+    // ripple samples in the main channel and the roadside shallows.
+    const d=gorge?mix(-77,48,i):mix(-r.w-.24,-width-2,i)-1.4*smooth(.87,1,i)
     const [x,z]=bankXZ(r,d),h=gorge?GORGE_Y:streamY(s)
     const depth=gorge?clamp((h-shoulder(r,d)[1])*.29,0,1.08):0
     const rapid=gorge?0:rapids(s)

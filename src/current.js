@@ -3,7 +3,7 @@ import {bankXZ,streamY,byRiver,riverWidth,GORGE_Y} from './wildwater.js'
 import {LAKE_Y,lakeRim,lakeSide} from './basin.js'
 // The flow survey uses world X and -Z. A texel is shared by the upstream
 // and downstream meshes even where track curvature changes abruptly.
-export const channel={west:-100,north:1636,width:80,length:464,ppm:6,speed:7,tile:320}
+export const channel={west:-100,north:1636,width:80,length:464,ppm:6,speed:7,tile:320,datum:-336,units:512}
 export const pools=[
   {west:-296,north:1040,width:320,length:256,ppm:3,offset:0},
   {west:-176,north:448,width:192,length:192,ppm:2,offset:768}

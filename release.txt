@@ -1,1 +1,1 @@
-0.6.7 Clear shallows, natural underwater light and smoother sky changes on the descent
+0.6.8 Continuous riverbanks, clearer water across bends and lighter shadow rendering

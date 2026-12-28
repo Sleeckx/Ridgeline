@@ -53,6 +53,21 @@ export function detailBudget(portable){
     return load
   }
 }
+// Project a rotated instance onto the two axes of the orthographic
+// shadow camera. Leave 32 cm at either edge for wind and filtering.
+// Test against the light, since a tree behind the rider can shade the trail.
+function overlaps(axis,limit,m,half,x,y,z){
+  const extent=abs(axis.x*m[0]+axis.z*m[2])*half.x+abs(axis.y*m[5])*half.y+
+    abs(axis.x*m[8]+axis.z*m[10])*half.z
+  return abs(axis.x*x+axis.y*y+axis.z*z)<=limit+extent+.32
+}
+export function castsInto(light,matrix,bounds){
+  const m=matrix.elements,c=bounds.center,h=bounds.half
+  const x=m[12]+m[0]*c.x+m[8]*c.z-light.center.x
+  const y=m[13]+m[5]*c.y-light.center.y
+  const z=m[14]+m[2]*c.x+m[10]*c.z-light.center.z
+  return overlaps(light.across,light.camera.right,m,h,x,y,z)&&overlaps(light.upright,light.camera.top,m,h,x,y,z)
+}
 export function createStands(scene,mats,portable){
   const all=[],group=new T.Group()
   const frustum=new T.Frustum(),vp=new T.Matrix4(),color=new T.Color()
@@ -129,6 +144,9 @@ export function createStands(scene,mats,portable){
   const woods=types((species,profile)=>conifer(species,profile,portable),portable?512:1024),rocks=types(granite,512)
   const makeCasters=family=>portable?[]:family.map(row=>row[family===rocks?2:1].map(({geometry,material})=>{
     const mesh=bucket(geometry,material,224)
+    geometry.computeBoundingBox()
+    const box=geometry.boundingBox
+    mesh.userData.bounds={center:box.getCenter(new T.Vector3()),half:box.getSize(new T.Vector3()).multiplyScalar(.5)}
     mesh.layers.set(2)
     mesh.castShadow=true
     return mesh
@@ -137,7 +155,7 @@ export function createStands(scene,mats,portable){
   if(!portable)for(const mesh of all)if(!mesh.castShadow)mesh.receiveShadow=true
   scene.add(group)
   group.userData.stands=true
-  function update(groups,camera,quality,station=0,forest=0,pressure=0){
+  function update(groups,camera,quality,station=0,forest=0,pressure=0,light=null){
     camera.updateMatrixWorld()
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(vp,camera.coordinateSystem)
@@ -179,9 +197,9 @@ export function createStands(scene,mats,portable){
         const dist2=sphere.center.distanceToSquared(camera.position)
         if(dist2>reach*reach||(!tree&&dist2>radius*radius*stoneLimit))continue
         const dist=sqrt(dist2)
-        if(!portable&&quality!=='Speed'&&dist<33+radius&&radius>.16){
+        if(light&&!portable&&dist<33+radius&&radius>.16){
           for(const caster of (tree?treeShadow:rockShadow)[variant]){
-            if(caster.count>=caster.instanceMatrix.count)continue
+            if(caster.count>=caster.instanceMatrix.count||!castsInto(light,matrix,caster.userData.bounds))continue
             place(caster,matrix,tint,tree,1)
           }
         }

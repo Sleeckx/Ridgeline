@@ -236,7 +236,7 @@ function ground(tex,a,mirror,hill){
       const foam=smoothstep(.014,.093,ripple).oneMinus().mul(strength).mul(puddle).mul(grain.mul(.58).add(.38))
       lit.assign(lit.mul(print.oneMinus()).add(vec3(.33,.51,.55).mul(foam)))
     })
-    return vec4(a.aerial(lit,p),immersion(chart.w,view))
+    return vec4(a.aerial(lit,p),immersion(chart.w,view,a.eye,tex.river))
   })()
   return m
 }
@@ -335,7 +335,7 @@ function outcrop(tex,a){
   m.normalNode=viewNormal(stone)
   const ambient=vec3(.004,.007,.014).mul(occlusion)
   m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vStoneLight')).add(ambient),p),
-    immersion(height,normalize(p.sub(a.eye)))))()
+    immersion(height,normalize(p.sub(a.eye)),a.eye,tex.river)))()
   return m
 }
 function barkMaterial(tex,a){
@@ -358,7 +358,7 @@ export function gpuMaterials(tex,a,reflections){
   slope.roughnessNode=max(smoothstep(-.04,.4,variation.b).mul(.45).add(.43),
     smoothstep(.01,.19,variation.b.negate()).mul(.86))
   slope.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld)),positionWorld),
-    immersion(variation.b,normalize(positionWorld.sub(a.eye)))))()
+    immersion(variation.b,normalize(positionWorld.sub(a.eye)),a.eye,tex.river)))()
   const m={road:ground(tex,a,reflections,hill),massif:massif(tex,a,granite),slope,
     rock:outcrop(tex,a),bark:barkMaterial(tex,a)}
   for(const name of ['bough','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)

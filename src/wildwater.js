@@ -29,6 +29,16 @@ export function streamY(s){
 export const rapids=s=>smooth(2110,2162,s)*(1-smooth(2266,2308,s))
 export const larches=s=>smooth(1802,1858,s)*(1-smooth(1920,1984,s))
 export const riverWidth=s=>26+5.4*sin(.046*s)+2.6*sin(.11*s)+1.3*cos(.18*s)+larches(s)*10-rapids(s)*8
+// The trail and the valley skirt normally sink into each other at
+// 24–38 m. Keep the actual bank elevation where this seam crosses
+// the channel. A small offset still separates the two overlapping grids.
+export function bankInset(r,u,depth,skirt=false){
+  if(!depth||u>=-13||!byRiver(r.s))return depth
+  const far=-u-riverWidth(r.s)
+  const reach=smooth(RIVER[0]-22,RIVER[0]-9,r.s)*(1-smooth(RIVER[1]+9,RIVER[1]+22,r.s))
+  const bank=smooth(-6,-.45,far)*(1-smooth(4,14,far))
+  return mix(depth,min(depth,skirt?.16:.025),reach*bank*smooth(13,20,-u))
+}
 // The same survey is used for river depth, exposed bars and bow waves.
 export const shoals=[
   // centre, distance to bank, half-length, half-width, crest above water
@@ -141,6 +151,14 @@ export function riverTerrain(r,u,x,z,h){
     const shoal=water+max(-2.95+.48*jitter+smooth(-4,1.4,far+jitter)*4.05,barHeight(s,d))
     const bank=shoal+smooth(-1,15,far)*(6.6+1.6*jitter+6*cos(s*.05)+.37*far)+smooth(14,62,far)*7
     h=mix(h,bank,t*smooth(.08,3.8,edge+jitter*.35)*(1-smooth(52,104,far)))
+    // Let the first pool emerge gradually from a gravel shelf. Close its
+    // upstream end even where a low spot aligns with the first water row.
+    const head=s-(RIVER[0]-8)
+    if(head<17){
+      const shoulder=smooth(-6,1,far)
+      const sill=smooth(-11,-1,head)*(1-smooth(1+shoulder*9,8+shoulder*9,head))*smooth(.08,1.9,edge)*(1-smooth(5,12,far))
+      h+=max(0,water+.82+.29*jitter-h)*sill
+    }
   }
   if(abs(s-millrace.s)<15&&u>r.w){
     const hollow=smooth(r.w+.26,5.5,d)*(1-smooth(12.8,19,d))*(1-smooth(5.1,15,abs(s-millrace.s)))

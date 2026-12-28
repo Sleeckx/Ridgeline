@@ -9,6 +9,7 @@ import {clamp,smooth,mix,line,verge,pos,LENGTH,LOOKOUT_END} from './course.js'
 import {SLAB,shadeUV,setDress} from './scenery.js'
 import {localInstances} from './stands.js'
 import {wetPlane,clearance} from './current.js'
+import {bankInset} from './wildwater.js'
 const {cos,sin,abs,PI}=Math
 
 class Batch{
@@ -65,7 +66,7 @@ function buildTerrain(o,s,reduced){
       }
       const [x,y]=shadeUV(s,r.s,u)
       const vertex=shoulder(r,u)
-      vertex[1]-=smooth(23.5,32.5,abs(u))*6
+      vertex[1]-=bankInset(r,u,smooth(23.5,32.5,abs(u))*6)
       const seam=n<0?left!==grid&&(r.s===1120||r.s===1440||r.s===1760||r.s===2320):n>steps&&lateral!==grid&&(j===0||j===rows)
       const d=seam?(n<0?left[-n-1]:lateral[n-steps-1]):0
       if(seam&&!grid.includes(d)){
