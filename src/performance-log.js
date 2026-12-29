@@ -1,5 +1,6 @@
 import {summarizeFrames} from './frame-summary.js'
 import {graphicsPresets} from './pc-graphics.js'
+import {track} from './tracks.js'
 import {placeName} from './course.js'
 
 // Keep the hot path numeric. Translate labels, round times, sort outliers and
@@ -238,7 +239,7 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
       rows.push(values)
     }
     return {
-      format:'ridgeline-mx-pc/1',version,practice,devices,viewports,markers,stalls,
+      format:'ridgeline-mx-pc/1',version,track:track.id,practice,devices,viewports,markers,stalls,
       cpuThreads:globalThis.navigator?.hardwareConcurrency,
       summary:summarizeFrames(columns,rows),
       notes:[

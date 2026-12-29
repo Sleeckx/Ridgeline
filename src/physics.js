@@ -206,7 +206,7 @@ function advance(p,dt,input){
   const targetMud=wash?clamp(.31*wash.damp+.56*wash.clay+.2*wet):0
   p.mud=damp(p.mud,targetMud,targetMud>p.mud?18:4,dt)
   collectSoil(p,dt)
-  const grip=(10.6+abs(r.bank)*10)*(1-edge*.37)*(1-p.brake*.28)*(1-.13*p.mud-.06*wet)
+  const grip=(wash?.grip??1)*(10.6+abs(r.bank)*10)*(1-edge*.37)*(1-p.brake*.28)*(1-.13*p.mud-.06*wet)
   const slip=clamp((demand-grip)*.08)
   // Scrub outwards as lateral demand saturates the contact patch. The
   // tyre hooks up progressively again when the rider straightens the bars.

@@ -1,3 +1,6 @@
+import {track,route} from './tracks.js'
+import {setupTracks,trackNumber} from './track-menu.js'
+import {tourPose} from './tour.js'
 import {dronePath} from './drone-path.js'
 import {raceFilm} from './race-film.js'
 import {initialGraphics,graphicsPresets} from './pc-graphics.js'
@@ -19,9 +22,13 @@ const awake=keepScreenAwake(window,held=>{
   const status=$('screenState')
   if(status)status.textContent=held?' · Screen awake':''
 })
+setupTracks()
 const storage='ridgeline.1'
 let data={adaptiveUltra:true,edgeView:true,chase:false,sound:true,quality:'Ultra',steeringAssist:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
+// Keep existing Eagle Pass records intact when switching courses.
+const records=data.records||={}
+const personalRecord=route?(records[track.id]||={}):data
 data.quality=initialGraphics(data)
 data.pcGraphics=true
 // Earlier saves always wrote the old debug overlay's default of false.
@@ -34,7 +41,7 @@ let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0
 const clock=rideClock(loop),motion=motionClock()
 let film=null,filmTime=0,log
 let pose=[0,0,0],brightness=1,idleFrame=0
-let personal,lookTime=0
+let personal,lookTime=0,menuClock=0
 const canLook=()=>mode==='count'||mode==='race'||mode==='coast'||mode==='finish'
 const look=mouseLook($('lookArea'),canLook,()=>{$('message').hidden=true})
 let manualHelmet=null
@@ -79,8 +86,8 @@ function updateButtons(){
     $(id).querySelector('use').setAttribute('href',data.sound?'#volume':'#quiet')
     $(id).setAttribute('aria-label',data.sound?'Mute sound':'Enable sound')
   }
-  $('bestTime').textContent=time(data.best)
-  $('bestTime').parentNode.hidden=!data.best
+  $('bestTime').textContent=time(personalRecord.best||0)
+  $('bestTime').parentNode.hidden=!personalRecord.best
 }
 handleReleases(updateButtons,notify)
 function toggleAssist(){
@@ -137,7 +144,9 @@ function render(){
   p.viewYaw=look.yaw;p.viewPitch=look.pitch
   p.chase=!p.tour&&data.chase
   p.edgeView=data.edgeView&&manualHelmet!==p.departure
-  const display=shooting && world.motion ? world.motion.sample(p,acc/STEP) : p
+  const display=menu&&track.homeShot!=null
+    ? tourPose(track.homeShot,.49+.41*Math.sin(menuClock*.091),menuClock)
+    : shooting&&world.motion ? world.motion.sample(p,acc/STEP) : p
   display.drone=shooting?dronePath(display):null
   if(shooting)cockpit(display)
   const external=p.chase||!!(p.departure&&p.edgeView)
@@ -145,7 +154,7 @@ function render(){
   if($('cameraBtn').dataset.view!==view){
     $('cameraBtn').dataset.view=$('game').dataset.view=view
     $('cameraBtn').setAttribute('aria-label',external?'Switch to helmet view':'Switch to chase view')
-    $('world').setAttribute('aria-label',p.tour?'Panoramic track tour of Eagle Pass':external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
+    $('world').setAttribute('aria-label',p.tour?'Panoramic track tour of '+track.name:external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
   }
   if(shooting&&log?.recording)log.draw(p,data,pose,brightness,display)
   else world.draw(display,data.reduce,menu,pose,brightness)
@@ -167,11 +176,13 @@ $('menuCamera').onclick=switchCamera
 $('cameraBtn').onclick=switchCamera
 function idle(){
   if(mode!=='home'||document.hidden||!world||data.reduce)return
+  menuClock=performance.now()*.001
   render()
   idleFrame=requestAnimationFrame(idle)
 }
 function menuView(alreadyDrawn=false){
   if(!world)return
+  menuClock=data.reduce?0:performance.now()*.001
   brightness=1;pose=[0,0,0]
   $('bike').style.opacity='';$('bike').style.filter='none';$('bike').style.transform='none'
   const software=world.renderer.software
@@ -179,7 +190,7 @@ function menuView(alreadyDrawn=false){
   // Avoid inheriting a low racing resolution after a demanding stretch.
   const scale=data.quality==='Auto'?Math.min(software?.70:1.62,ratio()):sceneryScale()
   world.resize(scale,data.quality)
-  if(!alreadyDrawn||software||data.chase)render()
+  if(!alreadyDrawn||software||data.chase||route)render()
   cancelAnimationFrame(idleFrame)
   idleFrame=requestAnimationFrame(idle)
 }
@@ -204,7 +215,7 @@ function mount(){
     else if(mode==='tour'){rideQuality();beginMeter();tour.resume()}
     else if(mode==='finish')stopAtLookout(true)
     else if(mode!=='loading'){rideQuality();render()}
-    $('bike').hidden=!w.renderer.software
+    $('bike').hidden=!w.renderer.software||!!(route&&mode==='home')
     $('preparing').hidden=true
     return w
   }).catch(err=>{
@@ -310,7 +321,7 @@ async function install(){
 }
 function pause(){
   change('pause')
-  dialog('Paused','Track 01','Eagle Pass','<div class="line">'+NAMES[p.section]+'<b>'+time(p.time)+'</b></div><div class="line">To finish<b>'+Math.ceil(LENGTH-p.s)+' m</b></div>'+(log?.length?logButton:''),
+  dialog('Paused','Track '+trackNumber,track.name,'<div class="line">'+NAMES[p.section]+'<b>'+time(p.time)+'</b></div><div class="line">To finish<b>'+Math.ceil(LENGTH-p.s)+' m</b></div>'+(log?.length?logButton:''),
     [['Resume',resume],['Restart ride',()=>start(p.start)],['Settings',()=>options(true)],['Exit ride',home]],resume)
   if(log?.length)$('dialogLog').onclick=saveLog
 }
@@ -319,8 +330,8 @@ function resume(){
   change('count');count=1.1;revive()
 }
 function finish(){
-  personal=!p.practice&&(!data.best||p.time<data.best)
-  if(personal){data.best=p.time;data.splits=[...p.splits,p.time];save()}
+  personal=!p.practice&&(!personalRecord.best||p.time<personalRecord.best)
+  if(personal){personalRecord.best=p.time;personalRecord.splits=[...p.splits,p.time];save()}
   beginCoast(p)
   keys.clear();hopQueued=false
   change('coast')
@@ -479,7 +490,7 @@ async function start(station){
   const w=await mount()
   if(!w){
     change('error')
-    dialog('Ride unavailable','MX','Eagle Pass','<p class="note">Chrome could not load the 3D course. Check your connection and graphics acceleration, then reload.</p>',[['Reload',()=>location.reload()],['Main menu',home]],home)
+    dialog('Ride unavailable','MX',track.name,'<p class="note">Chrome could not load the 3D course. Check your connection and graphics acceleration, then reload.</p>',[['Reload',()=>location.reload()],['Main menu',home]],home)
     return
   }
   log=performanceLog(release.version,!!p.practice)
@@ -504,7 +515,7 @@ function paint(){
   $('gear').nextElementSibling.firstChild.style.transform='scaleX('+clamp(p.rpm/8900)+')'
   $('progress').style.transform='scaleX('+p.s/LENGTH+')'
   $('pin').style.left=p.s/LENGTH*100+'%'
-  label('left',mode==='coast'?'Eagle Pass':LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m')
+  label('left',mode==='coast'?track.name:LENGTH-p.s>999?((LENGTH-p.s)/1000).toFixed(2)+' km':Math.ceil(LENGTH-p.s)+' m')
   label('section',mode==='coast'?(p.practice?'Practice':personal?'Personal best':'Finish'):placeName(p.s,p.section))
   $('brake').style.opacity=String(p.brake)
   const flight=p.air>.19&&!p.grounded&&!p.resetTime

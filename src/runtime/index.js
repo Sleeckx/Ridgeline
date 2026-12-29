@@ -2,4 +2,9 @@
 // authoring sources in the clone. Use the shipped modules with their
 // matching shaders, height maps and water textures for both render paths.
 export {p as lightAt,q as sendTrack,r as tireMoisture,s as makeWorld} from './renderer.js'
-export {ac as cloudVolume,K as millracePoint,da as sprayRunoff,ea as fallsSound,_ as wetZone} from './landscape.js'
+import {route} from '../tracks.js'
+import {da as runoff,ea as falls,_ as wet} from './landscape.js'
+export {ac as cloudVolume,K as millracePoint} from './landscape.js'
+export const sprayRunoff=route?(t,s)=>route.moisture(s,t):runoff
+export const wetZone=route?()=>1:wet
+export const fallsSound=route?.surf||falls

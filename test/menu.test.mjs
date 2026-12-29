@@ -4,11 +4,12 @@ import {readFileSync as read} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {resolveObjectURL} from 'node:buffer'
 import {build} from 'esbuild'
+import {tracks} from '../src/tracks.js'
 import {livePose} from '../src/live-pose.js'
 
 // Run actual menu handlers, storage, countdown and physics in a small DOM.
 // Only the screen and browser services are stand-ins.
-function launch(program,html,storage,worker=false,motion){
+function launch(program,html,storage,worker=false,motion,search=''){
   let now=0,id=0,state,draws=0
   const pending=new Map(),elements={},events=new Map()
   function dispatch(type,key,repeat=false){
@@ -19,7 +20,7 @@ function launch(program,html,storage,worker=false,motion){
   }
   function element(){
     const listeners=new Map(),parts=new Map()
-    return {attr:{},dataset:{},children:[],style:{setProperty(){}},parentNode:{},
+    return {lastChild:{},attr:{},dataset:{},children:[],style:{setProperty(){}},parentNode:{},
       clientWidth:1600,clientHeight:900,
       setPointerCapture(id){this.pointer=id},
       hasPointerCapture(id){return this.pointer===id},
@@ -40,6 +41,10 @@ function launch(program,html,storage,worker=false,motion){
   for(const [,name] of html.matchAll(/\bid="([^"]+)"/g))elements[name]=element()
   elements.gear.nextElementSibling={firstChild:{style:{}}}
   const document={getElementById:name=>elements[name],createElement:element,
+    querySelector(selector){
+      const k=selector.replace(/^#/,'')
+      return elements[k]??=element()
+    },
     addEventListener(type,fn){
       if(!events.has(type))events.set(type,[])
       events.get(type).push(fn)
@@ -50,7 +55,7 @@ function launch(program,html,storage,worker=false,motion){
       events.get(type).push(fn)
     },
     setInterval(){},clearTimeout(){},setTimeout(){},
-    matchMedia:()=>({matches:false}),location:{search:'',href:'https://local.test/'},
+    matchMedia:()=>({matches:false}),location:{search,href:'https://local.test/'+search},
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
     performance:{now:()=>now},requestAnimationFrame:fn=>{pending.set(++id,fn);return id},
     cancelAnimationFrame:n=>pending.delete(n),
@@ -472,4 +477,35 @@ test('live presentation follows high refresh, peak timing and the saved Ultra se
   ui.buttons.firstChild.click()
   down('ArrowUp')
   assert.ok(tick(80).s>previous)
+})
+
+test('the course selector, coastal menu, full ride and local scores use the selected route',async()=>{
+  const storage=new Map([['ridgeline.1',JSON.stringify({best:95,splits:[27,67,95],chase:true,sound:false})]])
+  const {tick,ui,down}=launch(program,html,storage,false,undefined,'?track=blacktide&renderer=webgl2')
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(ui.trackPicker.children.length,tracks.length)
+  assert.equal(ui.trackPicker.children[1].attr['aria-current'],'page')
+  assert.match(ui.trackPicker.children[0].href,/track=eagle&renderer=webgl2/)
+  assert.equal(ui.bestTime.parentNode.hidden,true)
+  assert.equal(ui['track h1'].textContent,'Blacktide')
+  assert.equal(tick(2).tour.index,2)
+  await ui.start.click()
+  down('ArrowUp')
+  const grid=tick(2)
+  assert.equal(grid.chase,true)
+  assert.ok(grid.y>96)
+  tick(5500)
+  assert.equal(ui.game.dataset.mode,'finish')
+  const save=JSON.parse(storage.get('ridgeline.1'))
+  assert.deepEqual(save.splits,[27,67,95])
+  assert.equal(save.best,95)
+  assert.equal(save.records.blacktide.splits.length,3)
+  assert.ok(save.records.blacktide.best>65&&save.records.blacktide.best<90)
+  ui.watchFilm.click()
+  const atHull=tick(2070)
+  assert.ok(atHull.replay&&atHull.s>920&&atHull.s<1100)
+  down('Escape')
+  const eagle=launch(program,html,storage)
+  assert.equal(eagle.ui.bestTime.textContent,'01:35.00')
+  assert.equal(eagle.ui['track h1'].textContent,'Eagle Pass')
 })

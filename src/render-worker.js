@@ -1,4 +1,5 @@
 import {makeWorld,cloudVolume,sendTrack} from './runtime/index.js'
+import {route} from './tracks.js'
 import {reset} from './physics.js'
 
 const viewport={width:1,height:1}
@@ -15,7 +16,7 @@ async function start({canvas,base,quality,width,height}){
   const font=new FontFace('Charge','url('+url('assets/charge.woff2')+')',{weight:'800',style:'italic'}).load()
     .then(face=>self.fonts.add(face)).catch(()=>{})
   const loader={async loadAsync(path){return createImageBitmap(await (await load(path)).blob())}}
-  const field=load('assets/eagle.bin').then(r=>r.arrayBuffer())
+  const field=route?null:load('assets/eagle.bin').then(r=>r.arrayBuffer())
   scene=await makeWorld(canvas,()=>{},{viewport,quality,field,loader,font,software:true,workerURL:self.location.href})
   scene.resize(quality==='Auto'?.70:1,quality)
   scene.draw(reset(),true,true)

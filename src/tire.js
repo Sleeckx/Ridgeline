@@ -1,10 +1,12 @@
+import {route} from './tracks.js'
+const sediment=route?.weather.soil||[.248,.129,.058]
 export const REAR_TEETH=44
 // Amount of soil still trapped between the knobs. Integrate with wheel travel
 // on the physics clock. This is separate from the wet-grip model.
 export function collectSoil(bike,dt){
   if(!bike.grounded || bike.departure || bike.v<=0)return
   const dirt=bike.treadSoil||0
-  const packed=bike.s>520 && bike.s<648
+  const packed=route?bike.s>=route.span[0]&&bike.s<=route.span[1]:bike.s>520 && bike.s<648
   const target=packed?0:Math.min(1,.26+.29*bike.rough+1.12*bike.mud)
   const distance=target>dirt ? (bike.mud>.1 ? 2.3 : 32) : (packed ? 70 : 102)
   bike.treadSoil=target+(dirt-target)*Math.exp(-bike.v*dt/distance)
@@ -153,9 +155,9 @@ export function soilWheel(geometry,bike){
   for(let i=0,j=0;i<clean.length;i+=3,j+=2){
     const load=Math.min(1,soil[j]*(dirt+.44*wet)/64)
     const grain=soil[j+1]*(1-wet*.0097)
-    color.array[i]=clean[i]*(1-load)+.248*grain*load
-    color.array[i+1]=clean[i+1]*(1-load)+.129*grain*load
-    color.array[i+2]=clean[i+2]*(1-load)+.058*grain*load
+    color.array[i]=clean[i]*(1-load)+sediment[0]*grain*load
+    color.array[i+1]=clean[i+1]*(1-load)+sediment[1]*grain*load
+    color.array[i+2]=clean[i+2]*(1-load)+sediment[2]*grain*load
     uv.array[j]=finish[j]-.0081*wet*(.50+.50*load)
   }
   color.needsUpdate=uv.needsUpdate=true

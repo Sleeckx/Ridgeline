@@ -1,4 +1,5 @@
 import {mix,clamp,smooth} from './course.js'
+import {track} from './tracks.js'
 import {anchor} from './structures.js'
 import {glacier,landing,LAKE_Y} from './basin.js'
 import {horsetail,millrace,brook,terraces,impact,streamY} from './wildwater.js'
@@ -14,7 +15,12 @@ const fallAt=(fall,h)=>lerp(impact(fall),[fall.x,fall.y,fall.z],h)
 const glide=(s,u,height,ahead,target,aim,fov)=>({
   s,eye:anchor(s,u,height),at:anchor(s+ahead,target,aim),fov
 })
-export const vistas=[
+export const vistas=track.vistas?.map(([name,entry,metres,duration,a,b,target,fov])=>({
+  name,entry,metres,duration,shot(t){
+    const eye=lerp(a,b,t)
+    return {s:eye[0],eye:anchor(...eye),at:anchor(...target),fov}
+  }
+}))||[
   {name:'Skyline Ridge',entry:0,metres:0,duration:7,shot:t=>
     glide(1+18*t,-1.7+t,2.1+3.8*t,54,-9.6,13.2,78)},
   {name:'Cable Crossing',entry:441,metres:520,duration:6.5,shot:t=>

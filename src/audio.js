@@ -1,3 +1,4 @@
+import {route} from './tracks.js'
 import {acoustics,createAcoustics,seamImpact,overheadSound,rollerNoise,bankSound} from './acoustics.js'
 import {clamp,smooth,damp,forest,onSpan,underRoof,SPAN} from './course.js'
 import {tireMoisture,fallsSound,wetZone} from './runtime/index.js'
@@ -24,7 +25,7 @@ export function contacts(emit){
     if(air||p.departure){wet=0;return 0}
     let water=0
     const sheltered=underRoof(p.s)
-    if(!sheltered&&p.v>1&&!onSpan(p.s)&&(Math.abs(p.u)>.4||wetZone(p.s)>.03)){
+    if(!sheltered&&p.v>1&&(route||!onSpan(p.s))&&(Math.abs(p.u)>.4||wetZone(p.s)>.03)){
       const front=tireMoisture(p.s+.72,p.u).puddle
       const rear=tireMoisture(p.s-.72,p.u).puddle
       // The driven wheel displaces more water. One continuous swish
@@ -38,7 +39,7 @@ export function contacts(emit){
     }
     // Check both tyres on the fixed clock. Coasting slowly separates the
     // front and rear knocks, jumping clears the joint without a sound.
-    if(p.v>2&&p.s>from&&p.s-from<2&&p.s>SPAN[0]-1&&p.s<SPAN[1]+1){
+    if(!route&&p.v>2&&p.s>from&&p.s-from<2&&p.s>SPAN[0]-1&&p.s<SPAN[1]+1){
       for(const wheel of [.72,-.72]){
         const a=(from+wheel-SPAN[0])/4,b=(p.s+wheel-SPAN[0])/4
         if(b<0||b>=33||Math.floor(a)===Math.floor(b))continue
@@ -154,22 +155,22 @@ export class Mix{
     set('idle',low*power*.95,clamp(rev/2240,.82,1.8))
     set('motor',(1-low)*(1-top*.88)*power,clamp(rev/4900,.6,1.69))
     set('high',top*power*.8,clamp(rev/7020,.74,1.38))
-    set('woods',(on?.07+.19*forest(p.s)+.13*(1-rush):.245)*room.woods)
+    set('woods',route?0:(on?.07+.19*forest(p.s)+.13*(1-rush):.245)*room.woods)
     const deck=onSpan(p.s),roof=underRoof(p.s),outside=ride||mode==='tour'
     // Queue distant ambiences well after the opening run. Jumping straight
     // into the tour can request either recording at any time.
-    if(outside&&p.s>775&&!this.banksQueued&&this.ctx.decodeAudioData){
+    if(!route&&outside&&p.s>775&&!this.banksQueued&&this.ctx.decodeAudioData){
       this.banksQueued=true
       for(const name of banks)this.play(name)
     }
     // Rotate the stereo field with the view, leaving the riding heading intact.
     const listener=p.viewYaw?{...p,heading:p.heading+p.viewYaw}:p
-    const bank=outside&&bankSound(listener)
+    const bank=!route&&outside&&bankSound(listener)
     for(const name of banks){
       set(name,bank?.name===name?bank.gain:0)
       if(bank?.name===name)this.fx[name]?.side.pan.setTargetAtTime(bank.pan,t,.071)
     }
-    const above=outside&&overheadSound(listener)
+    const above=!route&&outside&&overheadSound(listener)
     for(const name of ['rotor','sheave']){
       if(name===above?.name){
         set(name,above.gain,above.rate)
@@ -181,9 +182,9 @@ export class Mix{
       set('falls',roar,pitch)
       this.fx.falls?.side.pan.setTargetAtTime(pan,t,.07)
     }else set('falls',0)
-    set('wind',room.wind*(rush*rush*.39+(mode==='tour'?.12:0)),.68+.58*rush)
+    set('wind',room.wind*((route?.082:0)+rush*rush*.39+(mode==='tour'?.12:0)),.68+.58*rush)
     if(!ride||!vol)this.wet=0
-    const wet=p.grounded&&!deck&&!roof?this.wet:0
+    const wet=p.grounded&&(route||!deck)&&!roof?this.wet:0
     set('wash',wet*(.17+.42*rush),wet?.83+.31*rush:1,.019)
     if(wet)this.fx.wash?.side.pan.setTargetAtTime(clamp(.06*p.u,-.2,.2),t,.043)
     set('wheels',p.grounded?rush*(.39+p.rough*.48+p.land*.7)*(deck?1.31:roof?1.14:1)*(1-.51*wet):0,(.67+1.06*rush)*(deck?.63:1))

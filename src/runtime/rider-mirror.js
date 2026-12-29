@@ -1,8 +1,10 @@
+import {route} from '../tracks.js'
+import {line,verge,onSpan as onBridge} from '../course.js'
 import {
   Ca as RenderTarget, qa as HalfFloatType, za as ColorManagement, Ba as Vector4,
   db as Fn, jb as uniform, Nb as texture, gb as vec2, ib as vec4, vb as dot,
   Ab as smoothstep, tb as max, Hb as cameraWorldMatrix, eb as If,
-  q as line, s as verge, d as onBridge
+
 } from './landscape.js'
 import {Matrix4,Vector3,Color} from './model-lib.js'
 
@@ -31,7 +33,7 @@ export function wetMetres({data,width,height}){
 // water, dust and the first-person overlay. All moving parts keep their
 // current world transforms, lighting and HDR range in the reflection.
 export function riderMirror(renderer,scene,camera,trail){
-  const wet=wetMetres(trail.image)
+  const wet=route ? new Uint8Array(route.length+160).fill(1) : wetMetres(trail.image)
   const view=camera.clone(),normal=new Vector3(),center=new Vector3()
   const transform=uniform(new Matrix4()),plane=uniform(new Vector4()),active=uniform(0)
   const clear=new Color(),target=new RenderTarget(1,1,{
@@ -46,7 +48,7 @@ export function riderMirror(renderer,scene,camera,trail){
 
   function update(p){
     active.value=0
-    if(!p.riderPose||p.externalCamera===false||p.cameraView==='tour'||p.quality==='Speed'||onBridge(p.station))return false
+    if(!p.riderPose||p.externalCamera===false||p.cameraView==='tour'||p.quality==='Speed'||(!route&&onBridge(p.station)))return false
     const s=Math.floor(p.station)
     let nearby=false
     for(let i=s-6;i<=s+6;i++)if(wet[i]){nearby=true;break}
@@ -122,4 +124,18 @@ export function moistureAtlas(shadow,trail){
     data.set(trail.data.subarray(y*trail.width,(y+1)*trail.width),y*w+shadow.width)
   }
   return {data,width:w,height:h,left:shadow.width/w,top:shadow.height/h}
+}
+
+// The road needs just the two height bytes in the river's occlusion
+// tile. Store both bands in the vacant area under the lighting survey.
+// This frees a fragment texture slot for the dynamic tyre displacement.
+export function storeRiverHeights(atlas,tile){
+  const {width:w,height:h,data}=tile,x=1,y=Math.round(atlas.height*atlas.top)+1
+  if(x+2*w>atlas.width*atlas.left||y+h>atlas.height)throw new RangeError('River survey exceeds unused trail atlas space')
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const src=(j*w+i)*4,dst=(y+j)*atlas.width+x+i
+    atlas.data[dst]=data[src+1]
+    atlas.data[dst+w]=data[src+2]
+  }
+  return {x,y,w}
 }

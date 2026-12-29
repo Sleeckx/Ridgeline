@@ -1,6 +1,12 @@
 import {livePose} from './live-pose.js'
 import {makeWorld,lightAt} from './runtime/index.js'
-const workerModule=()=>new URL(document.querySelector('script[data-worker]').dataset.worker,document.baseURI)
+import {track,route} from './tracks.js'
+import {groundLight} from './runtime/track-environment.js'
+const workerModule=()=>{
+  const url=new URL(document.querySelector('script[data-worker]').dataset.worker,document.baseURI)
+  if(route)url.searchParams.set('track',track.id)
+  return url
+}
 
 // Generate the physical density and light field while the GPU initializes
 // and the track downloads. Transfer the volume once and release the worker.
@@ -14,7 +20,7 @@ function prepareClouds(){
       resolve(data)
     }
     try{
-      worker=new Worker(workerModule(),{type:'module',name:'Eagle Pass weather'})
+      worker=new Worker(workerModule(),{type:'module',name:track.name+' weather'})
       worker.onerror=()=>finish()
       worker.onmessage=({data})=>finish(data.volume)
       timer=setTimeout(()=>finish(),7500)
@@ -69,7 +75,7 @@ export function threadedScene(worker,target,onFailure,nextPaint=fn=>requestAnima
   }
   const scene={
     backend:'Wasm worker',renderer,draw,resize,
-    groundLight:(s,u)=>lightAt(light,s,u),
+    groundLight:route?groundLight:(s,u)=>lightAt(light,s,u),
     get snapshot(){return frame}
   }
   let started=false
@@ -121,7 +127,7 @@ async function createWorld(target,onStatus,options,onFailure){
   if(target.transferControlToOffscreen&&workerURL){
     let worker
     try{
-      worker=new Worker(workerURL,{type:'module',name:'Eagle Pass terrain'})
+      worker=new Worker(workerURL,{type:'module',name:track.name+' terrain'})
       const canvas=target.transferControlToOffscreen()
       const ready=threadedScene(worker,target,message=>{
         replace();onFailure(message)

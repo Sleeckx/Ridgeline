@@ -1,13 +1,15 @@
-export const LENGTH=2400
+import {route} from './tracks.js'
+export const LENGTH=route?.length??2400
 export const LOOKOUT_END=LENGTH+160
 // Station is in metres along the riding line. The bridge has a straight
 // tangent between two rock abutments and a gentle catenary in elevation.
-export const SPAN=[520,648],GALLERY=[1608,1752],RIVER=[1810,2296]
+export const SPAN=route?.span||[520,648],GALLERY=route?.gallery||[1608,1752],RIVER=[1810,2296]
 export const onSpan=s=>s>=SPAN[0]&&s<=SPAN[1]
 export const underRoof=s=>s>=GALLERY[0]&&s<=GALLERY[1]
-export const GATES=[0,800,1590,LENGTH]
-export const NAMES=['Skyline Ridge','The Switchbacks','Pine Hollow']
+export const GATES=route?.gates||[0,800,1590,LENGTH]
+export const NAMES=route?.sectors||['Skyline Ridge','The Switchbacks','Pine Hollow']
 export function placeName(s,section){
+  if(route)return route.place(s)
   if(s<225)return NAMES[0]
   if(s<470)return 'Upper Timber'
   if(s<662)return 'Eagle Gorge'
@@ -33,7 +35,7 @@ export function random(seed){
 }
 const {sin,cos,abs,exp}=Math
 // Distances in metres along the trail. Alternating sweeps open up different views of the cirque.
-const keys=[
+const keys=route?.turns||[
  [-50,0],[4,0],[42,.42],[99,-.35],[170,.14],[228,-.72],[298,.21],[364,.34],[424,-.73],
  [496,-.112],[516,-.112],[652,-.112],[717,.46],[770,-.18],[832,-.34],[877,.78423],
  [938,-.90752],[1002,.88],[1080,.42],[1148,-.52],[1215,.16],[1263,.78],[1340,-.8],
@@ -42,7 +44,7 @@ const keys=[
  [2242,-.63],[2315,.04],[2340,0],[2406,0],[2460,-.175],[2520,.028],[2650,.028]]
 // Place the short takeoffs ahead of runouts, not steep drops turning away
 // from a rider in mid-air. The broad second roller at Horsetail is a landing.
-export const jumps=[[216,1.15,9],[416,.94,8],[474,1.5,10],[1051,.52,7],[1068,1.33,15],
+export const jumps=route?.jumps||[[216,1.15,9],[416,.94,8],[474,1.5,10],[1051,.52,7],[1068,1.33,15],
   [1427,2.3,10],[1445,1.08,8],[1572,1.15,9],[1780,.38,12],[1933,.34,14],
   [2121,1.25,9],[2280,1.8,11],[2318,.89,9]]
 function heading(s){
@@ -51,6 +53,7 @@ function heading(s){
   return mix(u,v,(1-cos(Math.PI*(s-a)/(b-a)))/2)
 }
 export function shape(s){
+  if(route)return route.shape(s)
   let h=2.8*sin(.019*s)+1.55*sin(.043*s)-1.2*sin(.08*s)+.29*cos(.115*s)+.14*sin(.18*s)
   for(const [x,a,l] of jumps){
     const t=(s-x)/l
@@ -62,6 +65,7 @@ const base=shape(0),descent=(320+shape(LENGTH)-base)/LENGTH
 // Beyond the timing beam the access road curves out onto a high, flat bench.
 // Preserve the complete race profile, including the derivative at the line.
 export function elevation(s){
+  if(route)return route.elevation(s)
   const t=s-LENGTH
   let road=shape(s)-base-s*descent
   if(s>476&&s<700){
@@ -79,12 +83,13 @@ export function elevation(s){
 // the tree line must never change rut depths, the shoulder or lap distances.
 const profile=s=>smooth(1435,1640,s)*(1-.83*smooth(2310,2370,s))
 export function forest(s){
+  if(route)return route.forest(s)
   const spur=smooth(587,647,s)*(1-smooth(695,749,s))
   const tarn=smooth(1210,1255,s)*(1-smooth(1385,1435,s))
   const density=.949+.047*cos(s*.018)-.053*sin(s*.041)
   return smooth(169,257,s)*(1-.92*spur)*(1-.49*tarn)*mix(Math.min(density,1),1,smooth(1450,1565,s))*(1-.83*smooth(2310,2370,s))
 }
-export const openRidge=r=>!onSpan(r.s)&&r.f<.65&&(r.s<1170||r.s>1530)
+export const openRidge=r=>route?route.openEdge(r):!onSpan(r.s)&&r.f<.65&&(r.s<1170||r.s>1530)
 export const sector=s=>s<GATES[1]?0:s<GATES[2]?1:2
 const STEP=.5,OFFSET=35
 const rows=[]
@@ -95,7 +100,7 @@ const rows=[]
     const k=(heading(s+3)-heading(s-3))/6
     const gr=(elevation(s+.25)-elevation(s-.25))*2
     const width=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*profile(s)+Math.abs(k)*12+smooth(64,106,s-LENGTH)*3.1
-    const w=mix(width,3.54,smooth(500,520,s)*(1-smooth(648,662,s)))
+    const w=route?route.width(s,k):mix(width,3.54,smooth(500,520,s)*(1-smooth(648,662,s)))
     if(s>-OFFSET){
       let step=STEP*Math.sqrt(1-clamp(gr*gr,0,.7)),b=(a+rows.at(-1).a)*.5
       x+=step*sin(b);z-=step*cos(b)
@@ -114,7 +119,7 @@ const rows=[]
     [1918,1948,-31.57529474261637,-1775.3608223595313],
     [2308,2360,-61.0105141832703,-2150.2052068529383]
   ]
-  for(const [a,b,x,z] of controls){
+  for(const [a,b,x,z] of route?[]:controls){
     const tie=rows[(b+OFFSET)/STEP]
     const dx=x-tie.x,dz=z-tie.z
     for(let i=(a+OFFSET)/STEP+1;i<rows.length;i++){
@@ -130,6 +135,7 @@ export function line(s){
     c:mix(a.c,b.c,t),n:mix(a.n,b.n,t),k:mix(a.k,b.k,t),gr:mix(a.gr,b.gr,t),w:mix(a.w,b.w,t),bank:mix(a.bank,b.bank,t),f:mix(a.f,b.f,t)}
 }
 export function roadHeight(r,u){
+  if(route)return route.road(r,u)
   const t=u/r.w
   const deck=smooth(517,520,r.s)*(1-smooth(648,651,r.s))
   if(deck===1)return r.h-.033*t*t
@@ -141,6 +147,7 @@ export function verge(r,u){
   if(d<=0)return roadHeight(r,u)
   const right=u>0,s=r.s
   const edge=roadHeight(r,Math.sign(u)*r.w)
+  if(route)return route.shoulder(r,u,edge)
   const slope=mix(mix(right?.71+.37*cos(s*.034):-.79+.34*sin(s*.037),.17+.18*cos(s*.06+u*.34),profile(s)),-.25-.46*smooth(0,22,d),smooth(38,106,s-LENGTH))
   const rough=.44*sin(u*1.24+s*.36)+.24*sin(s*.73-u*.8)+.22*cos(s*.15+u*3)+.09*sin(2.17*s-u*.83)
   return edge + d*slope*smooth(0,4,d) + rough*smooth(.25,4,d) + (right?.5:.23)*smooth(0,1.15,d)

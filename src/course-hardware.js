@@ -1,3 +1,4 @@
+import {LENGTH} from './course.js'
 // Fixed coordinates across the trail, up, and towards oncoming riders.
 // Print sits on the face of each solid panel. Its edges tuck under the rim.
 const zinc=[.45,.49,.51], iron=[.107,.127,.144], black=[.035,.037,.041]
@@ -56,7 +57,7 @@ export function courseHardware(parts,sign,ground,beam){
     for(let i=-1;i<=1;i++)cross(pos+i*.16-.045,pos+i*.16+.045,2.299,.353,.054,.149,lamp)
     bar([pos,2.84,-.169],[pos-.915*sign,3.737,-.169],.157,.195,zinc)
   }
-  panel(parts[road.s===2400?'finish':'gate'],half+.33,3.68,5.23,.338,1)
+  panel(parts[road.s===LENGTH?'finish':'gate'],half+.33,3.68,5.23,.338,1)
   for(const h of [3.73,5.185])cross(-half-.31,half+.31,h,-.204,.275,.157,iron)
   const count=2*Math.ceil(half/.72)
   for(let i=0;i<count;i++){

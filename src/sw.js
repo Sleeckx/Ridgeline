@@ -50,7 +50,13 @@ self.addEventListener('fetch',event=>{
   if(req.mode==='navigate'&&u.searchParams.has('update'))return
   event.respondWith((async()=>{
     const hit=await caches.match(cacheKey(path),{cacheName:CACHE,ignoreVary:true})
-    if(hit&&!hit.redirected)return hit
+    if(hit&&!hit.redirected){
+      // A cached worker may carry its fingerprint URL as its location.
+      // Let the browser use the request URL, including the selected course.
+      if(path.startsWith('app/render-worker-')&&u.searchParams.has('track'))
+        return new Response(hit.body,{status:hit.status,headers:hit.headers})
+      return hit
+    }
     return fetch(req)
   })())
 })

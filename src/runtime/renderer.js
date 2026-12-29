@@ -1,3 +1,11 @@
+import {rockHeight} from './rock-collision.js'
+import {channels,shapeBank,plungePool} from '../eagle-runoff.js'
+import {addChannel,groundSampler} from './runoff.js'
+import {tyreWake} from './tyre-wake.js'
+import {tyreContact,tyreSpray} from '../tyre-spray.js'
+import {route,track} from '../tracks.js'
+import {line as surveyLine,pos as surveyPos,verge as surveyVerge,onSpan as surveySpan} from '../course.js'
+import {localWeather,groundLight} from './track-environment.js'
 // Published Ridgeline MX 0.7.0 renderer. Keep the matching landscape and raster together.
 // The JS viewport and buffer sizes are shared with the main thread.
 import {filmingDrone} from '../camera-drone.js'
@@ -11,7 +19,7 @@ import {galleryCraft} from '../gallery-craft.js'
 import {knobbyWheel,soilWheel,collectSoil} from '../tire.js'
 import {plankDeck} from '../plank-deck.js'
 import {DepthTexture,normalMap} from './landscape.js'
-import {riderMirror,moistureAtlas} from './rider-mirror.js'
+import {riderMirror,moistureAtlas,storeRiverHeights} from './rider-mirror.js'
 import {lightShafts} from './sunbeams.js'
 import {portableHangers} from '../portable-hangers.js'
 import {portableSun} from '../portable-sun.js'
@@ -28,7 +36,9 @@ import {mirrorInstances} from '../mirror-instances.js'
 import {focusWater} from '../mirror-window.js'
 import {mirrorSize,clipMirror} from '../pc-graphics.js'
 import {presentation as Dc} from '../presentation.js'
-import { $ as Ms, $a as $1, $b as mi, A as Ce, Aa as W1, Ab as q, B as ys, Ba as zs, Bb as qe, C as z1, Ca as Ss, Cb as Kt, D as $n, Da as Bt, Db as oi, E as S1, Ea as oo, Eb as ni, F as $e, Fa as no, Fb as Mr, G as xs, Ga as so, Gb as si, H as ne, Ha as U1, Hb as kr, I as Vo, Ia as O1, Ib as We, J as Mn, Ja as de, Jb as zr, K as Eo, Ka as re, Kb as Gt, L as Jo, La as nn, Lb as Ft, M as Be, Ma as ce, Mb as co, N as A1, Na as As, Nb as bt, Oa as _1, Ob as jo, P as ps, Pa as ro, Pb as vo, Q as ws, Qa as Rs, Qb as ri, R as R1, Ra as H1, Rb as ii, S as to, Sa as Is, Sb as Ps, T as Po, Ta as xo, Tb as ci, U as Ut, Ua as Y1, Ub as ai, V as vs, Va as X1, Vb as li, W as Ts, Wa as Z1, Wb as ui, X as $o, Xa as Ds, Xb as fi, Y as I1, Ya as K1, Yb as Co, Z as D1, Za as Q1, Zb as Ls, _ as tn, _a as J1, _b as di, a as Me, aa as kn, ab as ti, ac as hi, b as se, ba as en, bb as Vs, bc as gi, c as Zo, ca as V1, cb as ei, d as je, da as E1, db as wt, dc as bi, e as bs, eb as we, f as Ko, fa as Rt, fb as Mt, ga as P1, gb as ft, ha as Lo, hb as _, i as K, ia as L1, ib as Pt, j as mt, ja as N1, jb as io, k as P, ka as F1, kb as ae, l as kt, la as j1, lb as _t, m as Jt, ma as C1, mb as Fo, na as vr, nb as ee, o as T1, oa as ts, ob as po, p as wr, pa as No, pb as Es, q as G, qa as on, qb as Ht, r as Qo, ra as B1, rb as Ge, s as $t, sa as G1, sb as wo, t as Re, ta as Tr, tb as xt, u as Ie, ua as es, ub as zn, v as bo, va as yo, vb as zt, w as Je, wa as eo, wb as ye, x as pe, xa as yt, xb as lt, y as M1, ya as q1, yb as os, z as k1, za as ks, zb as It } from "./landscape.js";
+import { $ as eagleLook, $a as $1, $b as mi, A as Ce, Aa as W1, Ab as q, B as ys, Ba as zs, Bb as qe, C as z1, Ca as Ss, Cb as Kt, D as $n, Da as Bt, Db as oi, E as S1, Ea as oo, Eb as ni, F as $e, Fa as no, Fb as Mr, G as xs, Ga as so, Gb as si, H as ne, Ha as U1, Hb as kr, I as Vo, Ia as O1, Ib as We, J as Mn, Ja as de, Jb as zr, K as Eo, Ka as re, Kb as Gt, L as Jo, La as nn, Lb as Ft, M as Be, Ma as ce, Mb as co, N as A1, Na as As, Nb as bt, Oa as _1, Ob as jo, P as ps, Pa as ro, Pb as vo, Q as ws, Qa as Rs, Qb as ri, R as R1, Ra as H1, Rb as ii, S as to, Sa as Is, Sb as Ps, T as Po, Ta as xo, Tb as ci, U as Ut, Ua as Y1, Ub as ai, V as vs, Va as X1, Vb as li, W as Ts, Wa as Z1, Wb as ui, X as $o, Xa as Ds, Xb as fi, Y as I1, Ya as K1, Yb as Co, Z as D1, Za as Q1, Zb as Ls, _ as tn, _a as J1, _b as di, a as Me, aa as kn, ab as ti, ac as hi, b as se, ba as en, bb as Vs, bc as gi, c as Zo, ca as V1, cb as ei, d as eagleSpan, da as E1, db as wt, dc as bi, e as bs, eb as we, f as Ko, fa as Rt, fb as Mt, ga as P1, gb as ft, ha as Lo, hb as _, i as K, ia as L1, ib as Pt, j as mt, ja as N1, jb as io, k as P, ka as F1, kb as ae, l as kt, la as j1, lb as _t, m as Jt, ma as C1, mb as Fo, na as vr, nb as ee, o as T1, oa as ts, ob as po, p as wr, pa as No, pb as Es, q as eagleLine, qa as on, qb as Ht, r as Qo, ra as B1, rb as Ge, s as eagleVerge, sa as G1, sb as wo, t as Re, ta as Tr, tb as xt, u as Ie, ua as es, ub as zn, v as bo, va as yo, vb as zt, w as Je, wa as eo, wb as ye, x as pe, xa as yt, xb as lt, y as M1, ya as q1, yb as os, z as k1, za as ks, zb as It } from "./landscape.js";
+const G=route?surveyLine:eagleLine,$t=route?surveyVerge:eagleVerge,je=route?surveySpan:eagleSpan;
+const Ms=route?()=>0:eagleLook;
 var { abs: Fa, max: ja, min: El } = Math, Ns = 0.355;
 function Sr(t, e) {
   let o = K(t.turn, -1, 1), n = t.steer * (0.287 - 0.105 * K(t.v / 31)) + o * 0.101;
@@ -1239,10 +1249,10 @@ var { cos: Gn, sin: mo, abs: ls, PI: or } = Math, o1 = class {
     return this.columns && (o.userData.columns = this.columns), o.setAttribute("position", new re(this.xyz, 3)), o.setAttribute("uv", new re(this.st, 2)), o.setAttribute("color", new re(this.light, 3)), this.drain.length && (o.setAttribute("drain", new re(this.drain, 4)), o.setAttribute("chart", new re(this.chart, 4))), ["bough", "bark", "grass", "flag"].includes(e) && o.setAttribute("bend", new re(this.bend, 1)), e === "bark" && o.setAttribute("treeVisibility", new de(new Float32Array(this.xyz.length / 3).fill(1), 1)), o.setIndex(this.idx), o.computeVertexNormals(), o.computeBoundingSphere(), o;
   }
 }, He = [0.28, 0.62, 1.1, 1.65, 2.45, 3.8, 5.6, 8.2, 12, 17, 23, 30], p0 = [kn, ...Be], w0 = He.concat([22,24,26,28,29,4.7, 6.4, 7.3, 9.1, 10.1, 11, 13, 14, 15, 16, 18.3, 19.7, 21.2, 25, 27]).sort((t, e) => t - e), v0 = He.concat([4.7, 6.9, 9.5, 10.8, 13.25, 14.5, 15.75, 18.5, 20, 21.5, 25, 27.5]).sort((t, e) => t - e), T0 = He.concat([1.98, 2.9, 3.35, 4.25, 4.71, 5.14, 6.03, 6.48, 6.92, 7.35, 7.78, 8.65, 9.1, 9.6, 10.1, 10.6, 11.1, 11.55, 12.65, 13.4, 14.2, 15, 16, 19, 21]).sort((t, e) => t - e);
-function M0(t, e, o) {
+function M0(t, e, o, singleRow) {
   let n = [560,640,960,1040,1280,2e3,2080,2240].includes(e) ? w0 : He, s = e >= 1760 && e < 2320 ? v0 : e >= 1120 && e < 1440 ? T0 : He, r = t.road, a = o ? 10 : 16, f = a + 1 + s.length + n.length, u = o ? St : St * 2;
   r.columns = f;
-  for (let h = 0; h <= u; h++) {
+  for (let h = singleRow ?? 0; h <= (singleRow ?? u); h++) {
     let c = G(e + St * h / u), i = Ps(c), m = p0.find((g) => ls(g.s - c.s) < g.width + 22);
     for (let g = 0; g < f; g++) {
       let d = g - s.length, y = d < 0 ? -c.w - s[-d - 1] : d > a ? c.w + n[d - a - 1] : c.w * (2 * d / a - 1), l = ls(y) - c.w, b = 0.5 + y * 0.5 / c.w, p = 8e-3 * mo(c.s * 0.49 + y * 0.4) + 0.011 * mo(c.s * 0.16 + y * 0.71), x = (0.98 + 0.08 * Gn(c.s * 0.31 + y * 1.68) + 0.055 * mo(c.s * 0.64 + y) + 0.075 * mo(c.s * 0.098)) * (1 - 0.21 * c.f), w = i[2];
@@ -1261,13 +1271,14 @@ function M0(t, e, o) {
         B[1] -= P(23.5, 32.5, c.w + V) * 6, Q[1] -= P(23.5, 32.5, c.w + E) * 6;
         for (let j = 0; j < 3; j++) S[j] = mt(B[j], Q[j], (k - V) / (E - V));
       }
+      if(y < -c.w) S[1]=shapeBank(c.s,l,S[1]);
       let R = r.point(S, b + p, c.s / 7 + 0.032 * mo(y * 1.32 + c.s * 0.11), [x, T, v]), N = P(123, 135, c.s - 2400 + 0.051 * y * y);
-      r.drain.push(y / c.w * (1 - 0.83 * N) + 1.23 * N, c.s, i[0], i[1]), r.chart.push(c.c, c.n, w, $s(c, y, S[1])), h && g && r.idx.push(R - f - 1, R - f, R, R - f - 1, R, R - 1);
+      r.drain.push(y / c.w * (1 - 0.83 * N) + 1.23 * N, c.s, i[0], i[1]), r.chart.push(c.c, c.n, w, $s(c, y, S[1])), singleRow===undefined && h && g && r.idx.push(R - f - 1, R - f, R, R - f - 1, R, R - 1);
     }
   }
 }
 function Cn(t, e, o, n, s, r, a) {
-  let [f, u, h] = Re(e, o), c = 6;
+  let [f, u, h] = (route?surveyPos:Re)(e, o), c = 6;
   for (let i = 0; i < c; i++) {
     let m = 2 * or * i / c, g = 2 * or * (i + 1) / c, d = [f + n * Gn(m), u + s, h + n * mo(m)], y = [f + n * Gn(g), u + s, h + n * mo(g)];
     t.quad(y, d, [d[0], u + r, d[2]], [y[0], u + r, y[2]], a);
@@ -1362,6 +1373,16 @@ async function lc(t, e) {
     n.has(r) || n.set(r, [r.visible, r.frustumCulled]), r.visible = true, r.frustumCulled = false;
   }
   try {
+    // A track may hide entire districts before the first frame. Compile
+    // one mesh per material and vertex layout, including nested groups.
+    if (track.load) t.traverse(mesh=>{
+      if(!mesh.isMesh||!mesh.userData.coursePack)return;
+      const key=[mesh.material.id,!!mesh.isInstancedMesh,!!mesh.instanceColor,
+        ...Object.entries(mesh.geometry.attributes).map(([name,a])=>name+a.itemSize)].join('/');
+      if(o.has(key))return;
+      o.add(key);
+      for(let node=mesh;node&&node!==t;node=node.parent)s(node);
+    });
     for (let r of t.children) if (r.userData.stands) {
       s(r);
       for (let a of r.children) a.castShadow || s(a);
@@ -1607,11 +1628,14 @@ function wc(t, e, o, n) {
   }
   return { group: r, update: T };
 }
-function cr(t, e, o, n) {
+function cr(t, e, o, n, packed) {
   let s = Ht(e.y).oneMinus(), r = xt(t.negate(), t.sub(0.24)).mul(s.mul(s).mul(1.63).add(1)), a = It(Mt(1).sub(r.mul(0.5))), f = a.mul(a), u = f.mul(f).oneMinus().toVar(), h = Gt, { north: c, west: i, width: m, length: g, ppm: d, tile: y, datum: l, units: b } = jn;
   return we(u.lessThan(0.999).and(h.z.lessThan(-c)).and(h.z.greaterThan(-c - g)).and(o.z.sub(h.z).greaterThan(8)), () => {
     let p = m * d, x = g * d, w = ft(y + 4, x + 1), T = ft((p - y - 4) / m, y / g), v = ft(255 * 256 / b, 255 / b), S = (k) => {
-      let R = lt(o, h, k), A = ft(R.x.sub(i), R.z.negate().sub(c)).mul(T).clamp(ft(0.5), ft(p - y - 4.5, y - 0.5)), I = w.add(A).div(ft(p, x + y + 2)), V = bt(n, I).level(0).gb;
+      let R = lt(o, h, k), A = ft(R.x.sub(i), R.z.negate().sub(c)).mul(T).clamp(ft(0.5), ft(p - y - 4.5, y - 0.5)), I = w.add(A).div(ft(p, x + y + 2)), V = packed
+        ? ft(bt(n,A.add(packed.start).mul(packed.scale)).level(0).r,
+             bt(n,A.add(packed.other).mul(packed.scale)).level(0).r)
+        : bt(n, I).level(0).gb;
       return zt(V, v).add(l).sub(R.y);
     }, M = xt(S(0.31), xt(S(0.53), S(0.75)));
     u.assign(xt(u, q(0.03, 0.34, M)));
@@ -1661,7 +1685,9 @@ export function waterMaterials(t, e, o, n, s, ripples) {
   u.fragmentNode = wt(() => {
     let v = Ft().x, S = Ft().y.sub(i), M = bt(s, ft(v.mul(0.117), S.mul(0.328))).bias(0.08).rgb, k = bt(s, ft(v.mul(0.31).add(M.g.mul(0.056)), Ft().y.mul(0.687).sub(i.mul(0.604)).add(M.r.mul(0.071)))).rgb, R = bt(s, ft(v.mul(0.44).add(k.g.mul(0.061)), S.mul(1.13).add(M.r.mul(0.18)))).rgb, N = q(1.4, 1.9, c.b), A = It(c.b), I = q(2.6, 3.2, c.b), V = M.r.mul(0.61).add(k.r.mul(0.39)), E = M.g.mul(0.71).add(k.g.mul(0.29)), B = R.b.mul(0.56).add(k.b.mul(0.44)), Q = V.sub(0.5).mul(1.04).add(E.sub(0.5).mul(0.73)).add(B.sub(0.5).mul(0.64)), j = It(c.r.mul(1.09).add(Q.mul(0.54)).mul(q(0, 0.27, c.r))), H = q(0.04, 0.77, j.add(A.mul(0.15)).sub(0.062)), L = c.g.mul(0.36).add(A.mul(0.115)), J = q(0.45, 0.765, B.add(V.sub(0.48).mul(0.57))), ut = q(0.428, 1.033, V.mul(0.88).add(E.mul(0.49)).add(L).add(J.mul(0.127)).sub(0.127)).mul(0.66).add(J.mul(0.24)).add(R.r.mul(0.17)).clamp(), X = V.mul(0.45).add(B.mul(0.55)).add(c.g.mul(0.208)), $ = q(0.479, 0.757, X.add(I.mul(0.064))), Z = q(0.61, 0.822, k.b.add(M.r.sub(0.51).mul(0.29))), it = _(0.023, 0.107, 0.116).add(_(0.082, 0.143, 0.186).mul(M.g)), D = lt(it, _(0.79, 0.896, 0.954), $.mul(0.87).add(Z.mul(0.57)).clamp()), F = lt(_(0.013, 0.072, 0.089), _(0.86, 0.981, 1.048), ut), W = E.mul(0.74).add(0.53).mul(V.mul(0.42).add(0.74)), tt = ye(It(zt(_t(h.sub(t.eye)), t.sun)), 5).toVarying("vMistPhase"), et = _(0.97, 0.82, 0.59).mul(tt.mul(0.5)).mul(j.oneMinus()), ct = t.cloudLight(h).toVarying("vSprayLight").mul(directShade(t,1)).mul(0.63).add(0.37), Y = lt(F.mul(W).add(et), D, N).mul(ct), C = It(A.mul(0.39).add(0.18).add(ut.mul(0.5)).add(Q.mul(0.26))), ot = H.mul(C), st = j.mul(0.088).add($.mul(0.65)).add(Z.mul(0.65)).add(c.g.mul(0.47)).mul(q(0.02, 0.72, j)).clamp(), z = lt(ot, st, N);
     const foam=wave(ft(v.mul(.77).add(k.r.mul(.09)),S.mul(.93)));
-    const air=q(.38,.75,foam.b).mul(j).mul(.23);
+    const wake=e.wake?.sample(h)
+    const disturbed=wake?wake.z.mul(N).mul(I.oneMinus()).mul(.87):Mt(0)
+    const air=q(.38,.75,foam.b).mul(.23).add(disturbed).mul(j).clamp();
     const spray=lt(Y,_(.93,.995,1.04).mul(ct),air);
     return z.lessThan(.018).discard(), Pt(t.aerial(spray,h),z.add(air.mul(.46)).clamp());
   })();
@@ -1702,11 +1728,37 @@ function B0(t, e) {
 function Tc(t, e, o, n) {
   return [t.x + n * t.nx + e * t.nz, t.y - o, t.z + n * t.nz - e * t.nx];
 }
+export function fordRocks(station){
+  const instances=[]
+  for(let block=St*Math.floor((station-14)/St);block<=station+14;block+=St){
+    for(const stone of Bi(block).stones){
+      if(Math.abs(stone.r.s-station)<=11&&stone.u>=-18&&stone.u<=13&&stone.w>.064)
+        instances.push(t1(stone,false))
+    }
+  }
+  return {instances,prototype:variant=>Yi(variant,0).geometry}
+}
+function fordGround(portable){
+  const step=portable?1:.5
+  return groundSampler(s=>{
+    const station=Math.floor(s/St)*St,road=new o1()
+    M0({road},station,portable,(s-station)/step)
+    road.w=G(s).w
+    return road
+  },step)
+}
 function kc(t, e, o) {
+  const paths=channels.filter(path=>path.source===t.s),streams=[],impacts=[]
+  let rock
+  if(paths.length){
+    const {instances,prototype}=fordRocks(t.s)
+    rock=rockHeight(instances,prototype)
+  }
   let n = new ds(), s = Jt(128 + t.s), r = t === $n, a = t === Jo || t === ne, f = t === $e, u = t === S1, h = 0, c = 0, i = 0, m = (l, b) => to(b * 0.47 + t.s * 0.12, l * 12.7) * 0.8 + to(b * 1.61, l * 21.53 + 6.17) * 0.28, g = (l, b) => l === 1 || t === ne ? 0 : m(l, b) * (f ? 0.593 : a ? 0.146 : 0.428), d = (l, b) => l === 1 || t === ne ? 0 : m(l + 0.48, b) * (f ? 0.817 : a ? 0.263 : 0.387);
   for (let [l, b] of t.steps) {
     let v = function(M, k, R, N, A = true) {
       let I = s(), V = s() * 6.28, E = A ? 0.036 : s() * 0.33, B = A ? 1 : 0.84 + s() * 0.24, Q = r ? o ? 46 : 104 : a ? o ? 11 : 22 : f ? o ? 14 : 26 : o ? 25 : 52, j = A ? Un(3, Math.ceil(R * (o ? 3.2 : 6.4))) : 2;
+      const stopped=[]
       n.grid(j, Q, (H, L) => {
         let J = 0.39 * P(0.28, 0.92, L) + 0.45 * P(0.82, 1, L) + 0.26 * (1 - P(0, 0.25, L)), rt = r ? 1.7 * L * L + 0.92 * he(7 * L) * L : 0, ut = to(6.7 * I + L * 3.1, M + 14.57), X = mt(M, k, L) + rt + (0.086 + 0.11 * L) * ut, $ = mt(R, N, L * L) * (1 + 0.114 * he(V + 14 * L) + 0.06 * I * Uo(L * 27 + I * 3)), Z = A ? $ : $ * (0.68 + 0.46 * ut), it = X + (H - 0.5) * Z + fs(R, 0.39) * he(11 * L + V) * L * L * 0.61, D = 0.31 * he(it * 4.9 + V + L * 7) + 0.123 * Uo(it * 12.7 + L * 16) + 0.09 * L * Uo(31 * L + V), F = mt(g(c, it), g(l, it), L * L), W = mt(d(c, it), d(l, it), L), tt = t.h * h - 0.045 + (p + fs(0.14 * p, 0.46)) * L * L + F, et = t.reach * c - 0.14 + w * B * L + D * (r ? 1.73 : a ? 0.37 : 0.87) + W;
         if (t === ne) {
@@ -1721,6 +1773,19 @@ function kc(t, e, o) {
           tt=mt(tt,-.56*scale+.12*scale*ut+.91*scale*(1-P(0,.045,L)),upstream);
         }
         let ct = Tc(t, it, tt, et), Y = he(H * ar), C = to(it * 2.7 + I, L * 4.74 + M), st = K((A ? r ? 0.78 : f ? 0.89 : a ? 0.71 : 0.91 : 0.29) + 0.14 * ut + C * (A ? 0.18 : 0.24)), z = M + (H - 0.5) * mt(R, N, 0.4), U = A ? 1 : 1 - P(0.53 + I * 0.3, 1, L) * 0.72, O = (h === 0 ? 1 : P(-0.04, 0.17, L)) * (b === 1 ? 1 : 1 - P(0.88, 1.065, L));
+        if(rock && b===1 && L>.55){
+          const strand=Math.round(H*j)
+          // Stop each strand on its first collision. Its momentum becomes
+          // discharge on the exposed surface, including high boulder tops.
+          if(!stopped[strand]){
+            const top=rock(ct[0],ct[2])
+            if(ct[1]<=top){
+              ct[1]=top-.085
+              stopped[strand]=ct
+            }
+          }else ct=stopped[strand]
+          if(A&&L===1)impacts.push(ct)
+        }
         return n.write(ct, z * (a ? 1.68 : 1.04) + I * 4.35, i + x * L + E + C * 0.031, K(Y * (A ? 1.62 : 0.69 + 0.36 * ut)) * U * O, J, st);
       });
     }, S = function(M, k, R, N, A) {
@@ -1729,7 +1794,8 @@ function kc(t, e, o) {
         let j = (s() - 0.5) * (f ? 0.84 : 1), H = (0.023 + s() * 0.066) * fs(6, R);
         v(M + j * R * 1.41, k + j * N * 1.65, H, H * (1.07 + s() * 1.46), false);
       }
-      if (t === ne || b === 1 && t.group === "gorge") return;
+      // Fords already form their own foam at the actual point of impact.
+      if (t === ne || b === 1 && (t.group === "gorge" || paths.length)) return;
       let I = b === 1 ? f ? 0.72 : 0.76 : f ? 0.448 : a ? 0.13 : 0.54, V = N * (f ? 1.12 : 1.25), E = o ? 3 : 5, B = Un(5, Math.ceil(V * (o ? 1.35 : 2.55)));
       n.grid(B, E, (Q, j) => {
         let H = k + (Q - 0.5) * V * (0.83 + j * 0.3), L = to(H * 2 + t.s, j * 2 + h * 17), J = he(ar * j), rt = J * I * (0.64 + 0.39 * L), ut = t.h * b + g(l, H), X = t.reach * l + d(l, H) + I * (j * 3.47 - 1.1 + 1.12 * L), $ = Tc(t, H, ut - rt + I * j * j * 0.37, X);
@@ -1758,7 +1824,12 @@ function kc(t, e, o) {
       return n.write(M, v * Mn(T) * 2.4, p(T), V * k, I, 2.4);
     });
   }
+  if(paths.length){
+    const ground=fordGround(o)
+    for(const path of paths)streams.push(addChannel(n,path,ground,o,rock,impacts))
+  }
   let y = n.mesh(e);
+  y.userData.streams=streams
   return y.renderOrder = 94, y.layers.enable(1), y;
 }
 function zc(t, e, o) {
@@ -1799,6 +1870,13 @@ function Sc(t, e, o) {
     f.visible = false, f.userData.watercourse = true, n.push({ mesh: f, start: u, stop: h }), t.add(f);
   }
   s(Mc(e.lake, o, ...Me, true), 330, 728);
+  const hollow=new ds()
+  plungePool(hollow,fordGround(o),o)
+  const pool=hollow.mesh(e.lake)
+  pool.renderOrder=90
+  pool.name='Horsetail plunge pool'
+  pool.userData.closedBasin=true
+  s(pool,810,1102)
   for (let f = Zo[0] - 8; f < Zo[1] + 8; f += 80) {
     let u = fs(f + 80, Zo[1] + 8);
     s(Mc(e.river || e.lake, o, f, u, false), f - 186, u + 32);
@@ -1900,18 +1978,24 @@ var { sin: ge, cos: Xe, min: bn, max: Io, abs: Se, atan2: jc, floor: Ro, hypot: 
   return {s:o,light:Mi(o)};
 }), U0 = 212, O0 = (t, e) => e.depth - t.depth;
 function ms(t, e) {
+  if(route)return route.moisture(t,e/G(t).w);
   let o = G(t);
   return fi(e / o.w, Ps(o)[e < 0 ? 0 : 1], 0.5, t);
 }
 function _0(t, e) {
-  let o = t.v, n = (t.rearRate || 0) * 0.334, s = K((n - o) / Io(3, o), -0.42, 0.32), r = K(0.19 * t.throttle + 2.35 * Io(0, s) + 0.38 * t.brake + 0.31 * t.rough + 0.27 * Se(t.steer) + 0.39 * Se(t.velocity) / Io(4, o) + 0.65 * t.land), f = t.grounded && !t.departure && !t.resetTime && !je(t.s) && !t.tour ? P(0.8, 8.5, o) * K((o + 0.8 * n) / 65, 0.16, 1.19) : 0, u = e.puddle, h = K(Io(e.clay, e.damp * 0.42, t.mud * 0.86)) * (1 - u * 0.73), c = f * (4.15 + 6.46 * r + 2.96 * u);
-  return { pace: f, force: r, clay: h, water: u, lift: c, count: f * (50 + 79 * r + h * 492 + u * 518), spread: f * (3.46 + 3.66 * u + 3.43 * r + 1.8 * t.brake) };
+  let o = t.v, n = (t.rearRate || 0) * 0.334, s = K((n - o) / Io(3, o), -0.42, 0.32), r = K(0.19 * t.throttle + 2.35 * Io(0, s) + 0.38 * t.brake + 0.31 * t.rough + 0.27 * Se(t.steer) + 0.39 * Se(t.velocity) / Io(4, o) + 0.65 * t.land), f = t.grounded && !t.departure && !t.resetTime && (route || !je(t.s)) && !t.tour ? P(0.8, 8.5, o) * K((o + 0.8 * n) / 65, 0.16, 1.19) : 0, u = e.puddle, h = K(Io(e.clay, e.damp * 0.42, t.mud * 0.86)) * (1 - u * 0.73), c = f * (4.15 + 6.46 * r + 2.96 * u);
+  return { pace: f, force: r, clay: h, water: u, lift: c, count: f * (50 + 79 * r + h * 492), spread: f * (3.46 + 3.66 * u + 3.43 * r + 1.8 * t.brake) };
 }
 function Wc(t, e, o) {
   let n = K(t.velocity / Io(3, t.v), -0.82, 0.82), s = e.a + Math.asin(n) - e.k * 1.72, r = o && t.grounded && !t.departure && !t.resetTime && !je(t.s);
   return [ge(s), Xe(s), r ? P(1, 5, t.v) : 0, t.mud];
 }
+export {Uc as raceParticles}
 function Uc(t, e = []) {
+  const spray=tyreSpray(ms,t)
+  function waterDrop(px,py,pz,width,length,angle,alpha,mist,tint,seed){
+    R(px,py,pz,width,length,angle,alpha,mist?Oo:_o,.57*tint,.76*tint,.93*tint,seed)
+  }
   let o = Array.from({ length: U0 }, () => ({ end: -1 })), n = Ni(e), s = /* @__PURE__ */ new Map(), r = Jt(220403249), a = new Float32Array(yn * Do), f = Array.from({ length: yn }, () => ({})), u = [], h = 0, c = -1, i = 0, m = 0, g = 0, d = 0, y = 0, l, b, p, x, w, T, v = { buffer: a, count: 0, update: it }, S = () => r() * 2 - 1, M = { dust: 0, drift: 0, dirt: 0, spray: 0, shafts: 0, needles: 0, mud: 0, visor: 0 }, k = Object.keys(M);
   function R(D, F, W, tt, et, ct, Y, C, ot, st, z, U, O = 51) {
     if (Y < 1e-3 || u.length >= yn) return;
@@ -2010,7 +2094,7 @@ function Uc(t, e = []) {
         let { cycle: ot, across: st, spin: z, seed: U, radius: O } = E[C], nt = F.steps.length > 1 && (F === $e ? C % 4 !== 0 : C % 5 === 1), at = tt ? C > 14 : C > 61, [dt, ht] = F.steps[nt ? C % (F.steps.length - 1) : F.steps.length - 1], gt = ot + w * (0.35 + 0.49 * U) * (at ? 1.64 : 1);
         gt -= Ro(gt);
         let pt = nt ? 2.54 : 3.47, Nt = at ? gt * (1 - gt) * 7.5 : gt * (2.2 + O * 2.7), vt = F === $e && !nt, Tt = F.reach * dt + (gt * (at ? 3.14 : 3.85 + 1.9 * U) + 0.48 * Xe(z + gt * 5)) * (tt ? 0.39 : nt ? 0.46 : vt ? 0.78 : 1), Wt = F.form === "fork" && !nt, qt = F === $e ? 8.89 : Wt ? 1.58 : et * pt, At = st * (qt + 2.06 * gt * et) + 0.73 * et * ge(5 * gt + z) + (Wt ? Math.sign(st) * 3.94 : 0), Vt = F.x + F.nx * Tt + F.nz * At, Te = F.z + F.nz * Tt - F.nx * At, gs = (vt ? xs(At) : F === $n ? Ie : F.y - F.h * ht) + Nt * et + 0.04, Tn = at ? 0.016 + 0.035 * O : (nt ? 0.73 : 0.91) * (0.83 + 1.86 * gt + 0.82 * O) * bn(1.62, et), La = P(0, 0.14, gt) * (1 - P(0.34, 1, gt)) * ct * (Y === 1 ? 1 : Y === 2 ? 1.43 : 2.17), Na = at ? 0.66 : nt ? 0.138 : W ? 0.117 : F === $n ? 0.197 : 0.149;
-        R(Vt, gs, Te, Tn * 1.21, Tn * (at ? 2.11 : 1), z + 0.72 * gt, La * Na, at ? _o : Oo, 0.71, 0.88, 1.02, U, 246);
+        R(Vt, gs, Te, Tn * 1.21, Tn * (at ? 2.11 : 1), z + 0.72 * gt, La * Na * (W && !at ? .38 : 1), at ? _o : Oo, 0.71, 0.88, 1.02, U, 246);
       }
       if (F === ne) for (let C = 0; C < 39; C += Y) {
         let { cycle: ot, spin: st, seed: z, radius: U } = E[C + 51], { life: O, x: nt, y: at, z: dt, k: ht } = B[C], gt = (ot + w / O) % 1, pt = gt * O, Nt = 4.905 * pt * (O - pt), vt = (0.011 + 0.028 * U) * (C % 3 === 0 ? 1.26 : 1), Tt = P(0, 0.15, gt) * (1 - P(0.61, 1, gt)) * ct;
@@ -2021,24 +2105,25 @@ function Uc(t, e = []) {
   function H(D, F, W, tt, et, ct, Y, C, ot) {
     let st = G(F), z = o[h];
     h = (h + 1) % o.length;
-    let U = r() < 0.5 ? -1 : 1, O = et === Oo, nt = et === _o, at = et === a1, dt = U * (0.025 + r() * (ot ? 0.055 : 0.093)), ht = D.heading + (tt ? D.fork : 0), gt = st.x + st.c * W, pt = $t(st, W), Nt = st.z + st.n * W, vt = D.v, Tt = ot ? vt * (0.46 - r() * (0.39 + 0.32 * Y)) : tt ? vt * (0.92 + r() * 0.45) + 1.4 : O ? vt * 0.28 : -r() * (1.24 + 0.19 * vt), Wt = ot ? U * (0.38 + r() * ot.spread) - 0.27 * D.velocity - 0.57 * D.steer : U * (0.44 + r() * (nt ? 5.8 : O ? 1.66 : 3.64)) - 0.98 * D.steer;
-    z.s = F, z.u = W + dt, z.x = gt + dt * st.c, z.y = pt + (tt ? 0.17 : 0.064), z.z = Nt + dt * st.n, z.vx = ge(ht) * Tt + Xe(ht) * Wt, z.vz = -Xe(ht) * Tt + ge(ht) * Wt, z.vy = ot ? 0.89 + ot.lift * (0.6 + 1.11 * r()) + st.gr * Tt : O ? 0.69 + 1.26 * r() : (tt ? 3.29 : 1.23) + r() * (1.4 + 3.62 * Y) + st.gr * Tt, z.kind = et, z.start = T - C, z.seed = r(), z.duration = ot ? 0.28 + 0.26 * r() : O ? 0.68 + 0.52 * r() : 0.37 + 0.52 * r(), z.end = z.start + z.duration, z.size = at ? 6e-3 + 0.036 * r() ** 2.21 : O ? 0.19 + 0.218 * r() : nt ? 5e-3 + (ot ? 0.017 : 0.014) * r() : 8e-3 + 0.026 * r() ** 1.77, at && (z.vy *= 1.43 - 15.5 * z.size), z.spin = S() * 18, z.angle = r() * 6.28, z.alpha = O ? (0.33 + 0.4 * Y) * (1 - ct.wetness) * (0.68 + 0.32 * r()) : nt ? 0.72 : 0.98;
+    let U = r() < 0.5 ? -1 : 1, O = et === Oo, at = et === a1, dt = U * (0.025 + r() * (ot ? 0.055 : 0.093)), ht = D.heading + (tt ? D.fork : 0), gt = st.x + st.c * W, pt = $t(st, W), Nt = st.z + st.n * W, vt = D.v, Tt = ot ? vt * (0.46 - r() * (0.39 + 0.32 * Y)) : tt ? vt * (0.92 + r() * 0.45) + 1.4 : O ? vt * 0.28 : -r() * (1.24 + 0.19 * vt), Wt = ot ? U * (0.38 + r() * ot.spread) - 0.27 * D.velocity - 0.57 * D.steer : U * (0.44 + r() * (O ? 1.66 : 3.64)) - 0.98 * D.steer;
+    z.s = F, z.u = W + dt, z.x = gt + dt * st.c, z.y = pt + (tt ? 0.17 : 0.064), z.z = Nt + dt * st.n, z.vx = ge(ht) * Tt + Xe(ht) * Wt, z.vz = -Xe(ht) * Tt + ge(ht) * Wt, z.vy = ot ? 0.89 + ot.lift * (0.6 + 1.11 * r()) + st.gr * Tt : O ? 0.69 + 1.26 * r() : (tt ? 3.29 : 1.23) + r() * (1.4 + 3.62 * Y) + st.gr * Tt, z.kind = et, z.start = T - C, z.seed = r(), z.duration = ot ? 0.28 + 0.26 * r() : O ? 0.68 + 0.52 * r() : 0.37 + 0.52 * r(), z.end = z.start + z.duration, z.size = at ? 6e-3 + 0.036 * r() ** 2.21 : O ? 0.19 + 0.218 * r() : 8e-3 + 0.026 * r() ** 1.77, at && (z.vy *= 1.43 - 15.5 * z.size), z.spin = S() * 18, z.angle = r() * 6.28, z.alpha = O ? (0.33 + 0.4 * Y) * (1 - ct.wetness) * (0.68 + 0.32 * r()) : 0.98;
     let qt = t(F, W), At = (0.4 + 0.6 * qt) * (0.77 + 0.47 * r());
-    if (at) {
+    if(route){
+      const tint=route.weather.soil,lift=At*(O?4:at?.93:1.55);
+      z.r=tint[0]*lift;z.g=tint[1]*lift;z.b=tint[2]*lift;
+    }else if (at) {
       let Vt = (0.46 + r() * 0.82) * At * (1 - ct.wetness * 0.48);
       z.r = 0.235 * Vt, z.g = 0.083 * Vt, z.b = 0.028 * Vt;
-    } else if (nt) z.r = 0.43 * At, z.g = 0.57 * At, z.b = 0.72 * At;
-    else if (O) z.r = 0.52 * At, z.g = 0.262 * At, z.b = 0.113 * At;
+    } else if (O) z.r = 0.52 * At, z.g = 0.262 * At, z.b = 0.113 * At;
     else {
       let Vt = (1 - 0.63 * ct.wetness) * At * (0.31 + r());
       z.r = 0.123 * Vt, z.g = 0.056 * Vt, z.b = 0.024 * Vt;
     }
   }
   let L = Jt(157621), J = Array.from({ length: 14 }, () => ({ end: -1 })), rt = -1, ut = 0;
-  function X(D, F, W) {
+  function X(D, tt) {
     if (D.v < 12 || T - rt < 0.19) return;
-    let tt = F.puddle;
-    if (tt < 0.32 && W > 0.66 && tn(D.s) && (tt = ms(D.s + 0.72 - W * 0.5, D.u).puddle), tt < 0.32) return;
+    if (tt < 0.32) return;
     rt = T;
     let et = P(12, 34, D.v) * tt;
     for (let ct = 0; ct < Math.round(et * 10 * x); ct++) {
@@ -2055,32 +2140,36 @@ function Uc(t, e = []) {
     }
   }
   function Z(D, F, W, tt) {
-    if (!D.grounded || D.departure || D.resetTime || D.v < 1.6 || je(D.s) || D.tour) return;
-    let et = D.s - i, ct = K(0.15 * D.throttle + 0.32 * Se(D.roll) + 0.45 * Se(D.steer) + 0.38 * D.brake + 0.35 * D.rough + D.land * 0.86), Y = D.land > m + 0.088, C = P(1.6, 14, D.v), ot = (W ? 0.38 : 1) * x * C, st = ms(D.s + 0.72, D.u), z = ms(D.s - 0.72, D.u), U = Io(st.puddle, z.puddle);
-    if (!W && tt && X(D, st, et), D.chase) {
+    const peak=spray.advance(D,F,T,(W?.44:1)*x)
+    if (!W && tt) X(D,peak)
+    if (!D.grounded || D.flight || D.departure || D.resetTime || D.v < 1.6 || !route && je(D.s) || D.tour) return;
+    const rear=tyreContact(D,false),front=tyreContact(D,true)
+    let et = D.s - i, ct = K(0.15 * D.throttle + 0.32 * Se(D.roll) + 0.45 * Se(D.steer) + 0.38 * D.brake + 0.35 * D.rough + D.land * 0.86), Y = D.land > m + 0.088, C = P(1.6, 14, D.v), ot = (W ? 0.38 : 1) * x * C, z = ms(rear.s,rear.u);
+    if (D.chase) {
       let at = _0(D, z);
       y += (W ? 0.36 : 1) * x * (F * at.count + (Y ? 21 * D.land : 0));
       let dt = bn(72, Ro(y));
       y -= Ro(y);
-      let ht = D.heading - G(D.s).a;
       for (let gt = 0; gt < dt; gt++) {
-        let pt = (gt + r()) / dt, Nt = D.s - et * pt - 0.78 * Xe(ht), vt = D.u - D.velocity * F * pt - 0.78 * ge(ht);
-        if (je(Nt)) continue;
-        let Tt = ms(Nt, vt), Wt = r(), qt = Io(Tt.clay, 0.42 * Tt.damp, D.mud * 0.86), At = Wt < 0.82 * Tt.puddle ? _o : Wt < 0.82 * Tt.puddle + qt ? a1 : Bc;
-        if (H(D, Nt, vt, false, At, Tt, at.force, F * pt, at), gt % 4 === 0 && Tt.wetness > 0.38) {
+        let pt = (gt + r()) / dt, Nt = rear.s - et * pt, vt = rear.u - D.velocity * F * pt;
+        if (!route && je(Nt)) continue;
+        let Tt = ms(Nt, vt), qt = Io(Tt.clay, 0.42 * Tt.damp, D.mud * 0.86), At = r() < qt ? a1 : Bc;
+        if (Tt.puddle>0 && r()<Tt.puddle*.91) continue;
+        if (H(D, Nt, vt, false, At, Tt, at.force, F * pt, at), gt % 4 === 0 && Tt.wetness > 0.38 && Tt.puddle <= 0.01) {
           let Vt = o[h];
           H(D, Nt, vt, false, Oo, Tt, at.force, F * pt, at), Vt.size = 0.12 + 0.21 * r(), Vt.duration = 0.21, Vt.end = Vt.start + Vt.duration, Vt.vy *= 0.57, Vt.alpha = 0.56 * Tt.wetness, Vt.r = 0.17 + 0.27 * Tt.puddle, Vt.g = 0.08 + 0.46 * Tt.puddle, Vt.b = 0.041 + 0.66 * Tt.puddle;
         }
       }
     }
-    g += ot * ((45 + ct * 97 + U * 131) * F + (Y ? 19 * D.land : 0)), d += ot * (1 - z.wetness) * ((27 + ct * 24) * F + (Y ? 4 * D.land : 0));
+    g += ot * ((45 + ct * 97) * F + (Y ? 19 * D.land : 0)), d += ot * (1 - z.wetness) * ((27 + ct * 24) * F + (Y ? 4 * D.land : 0));
     let O = bn(58, Ro(g)), nt = bn(14, Ro(d));
     g -= Ro(g), d -= Ro(d);
     for (let at = 0; at < O + nt; at++) {
-      let dt = r(), ht = at < O && r() < (st.puddle > 0.3 ? 0.69 : 0.29), gt = D.s - et * dt + (ht ? 0.72 : -0.72), pt = D.u - D.velocity * F * dt;
-      if (je(gt) || D.chase && !ht && at < O) continue;
-      let Nt = ms(gt, pt), vt = tn(gt) * Nt.wetness, Tt = at >= O ? vt > 0.25 ? _o : Oo : r() < Nt.puddle * 0.95 + vt * 0.22 ? _o : Bc;
-      H(D, gt, pt, ht, Tt, Nt, ct, F * dt);
+      let dt = r(), ht = at < O && r() < 0.29, tyre = ht ? front : rear, gt = tyre.s - et * dt, pt = tyre.u - D.velocity * F * dt;
+      if (!route && je(gt) || D.chase && !ht && at < O) continue;
+      let Nt = ms(gt, pt);
+      if (Nt.puddle>0 && r()<Nt.puddle) continue;
+      H(D, gt, pt, ht, at >= O ? Oo : Bc, Nt, ct, F * dt);
     }
   }
   function it(D, F, W, tt = false, et = false) {
@@ -2089,15 +2178,19 @@ function Uc(t, e = []) {
     l = F.matrixWorldInverse.elements, b = 1 / F.projectionMatrix.elements[5], p = F.aspect, x = W.quality === "Speed" ? 0.48 : W.quality === "Ultra" ? 1.23 : W.quality === "High" ? 1 : 0.86 - 0.37 * (W.pressure || 0), w = tt ? 0 : W.time, T = D.time + (D.coast?.age || 0);
     let ct = T - c;
     if (et || D.tour || c < 0 || ct < 0 || ct > 0.51 || i - D.s > 1 || D.resetTime) {
+      spray.reset(D)
       for (let Y of o) Y.end = -1;
       for (let Y of J) Y.end = -1;
       rt = -1, ct = 0, i = D.s, g = d = y = 0, m = D.land;
     }
     if (!et) {
       let Y = W.cameraView === "helmet" && !D.chase && !D.tour && !D.coast;
-      if (ct > 0 && Z(D, ct, tt, Y), Y && !tt && $(F, D), !D.departure && !D.resetTime) {
+      if (ct > 0) Z(D, ct, tt, Y)
+      if (Y && !tt) $(F,D)
+      spray.draw(T,l,waterDrop)
+      if (!D.departure && !D.resetTime) {
         let C = tn(D.s), ot = P(Me[0] - 22, Me[0], D.s) * (1 - P(Me[1] - 9, Me[1], D.s));
-        A(D, W.forest * (1 - C) * (1 - ot), W.wind, tt), I(D.s), j(D), tt || Q(D);
+        if(!route){A(D, W.forest * (1 - C) * (1 - ot), W.wind, tt), I(D.s), j(D), tt || Q(D);}
       }
       for (let C of o) {
         if (C.end <= T) continue;
@@ -2458,6 +2551,7 @@ export function waterMirrors(t, e, o, n, s) {
   let a = new Uint8Array(768), f = new Rs(a, 192, 1, B1);
   f.wrapS = ts, f.magFilter = f.minFilter = No;
   let webGPU = t.backend.isWebGPUBackend === true, u = webGPU || t.backend.isWebGLBackend === true, h = u ? new Ss(1, 1, { type: on, depthBuffer: true, colorSpace: ks.workingColorSpace }) : null, c = u ? o.clone() : null, i = io(new Bt()), m = io(0), g = io(new yt(...di)), d = new yt(), y = new yt(), l = new _1(), b = new zs(), p = new zs(), x = -100, w = 0, T, v = io(new zs(0, 1, 0, 0)), S = io(0.42), M = new eo(), k = new yt(), R = wt(([A, I, V, E]) => {
+    if(route)return n.reflectedSky(I);
     let B = Es(I.x, I.z.negate()).div(2 * Math.PI).add(0.0026041666666666665), Q = bt(f, ft(B, 0.5)).level(0), j = Q.r.mul(1.5).sub(0.2), H = I.y.div(xt(1e-3, I.xz.length())), L = q(j.sub(0.021), j.add(6e-3), H), J = It(H.div(xt(0.08, j))), rt = Q.b.mul(255 / 0.026).mul(J.mul(0.34).add(0.66)), ut = A.add(I.mul(rt.div(xt(0.18, I.xz.length())))), X = ut.xz.sub(ft(-18, -1090)).div(16e3).add(0.5), $ = bt(s, X).level(0.46), Z = $.rg.mul(2).sub(1), it = xt(1e-4, Mt(1).sub(zt(Z, Z))).sqrt(), D = It(zt(_(Z.x, it, Z.y), n.sun)), F = q(0.33, 0.56, it.add($.b.sub(0.5).mul(0.5))), W = q(770, 1320, ut.y).mul(F), tt = lt(_(0.021, 0.042, 0.093), _(0.19, 0.39, 0.69), W).add(_(0.48, 0.31, 0.16).mul(D).mul(W.mul(1.46).add(0.53))), et = n.aerial(tt, ut), ct = lt(et, n.reflectedSky(I), L);
     if (!u || !E) return ct.mul(g);
     let Y = i.mul(Pt(A, 1)), C = Y.xy.div(xt(0.01, Y.w)).mul(ft(0.5, -0.5)).add(0.5).add(V.mul(0.61)), ot = bt(h.texture, C).level(0).rgb, st = It(ft(0.5).sub(C.sub(0.5).abs()).mul(18)), z = q(0.085, S, zt(Pt(A, 1), v).abs()).oneMinus();
@@ -2469,7 +2563,7 @@ export function waterMirrors(t, e, o, n, s) {
       for (let Z = 0; Z < 192; Z++) a[Z * 4] = Math.max(0, Math.min(255, ($[Z] + 0.2) * 170)), a[Z * 4 + 1] = Math.min(255, Math.max(0, (A.silhouetteRidgeHeights[Z] - 620) * 0.144)), a[Z * 4 + 2] = Math.min(255, A.ridgeDistances[Z] * 0.026), a[Z * 4 + 3] = 255;
       f.needsUpdate = true, x = A.station;
     }
-    let E = u ? ll(A) : void 0, B = u ? ul(A) : void 0;
+    let E = u ? (route ? A.reflectSea ? route.weather.sea : undefined : ll(A)) : void 0, B = u && !route ? ul(A) : void 0;
     if (E === void 0 && !B || (B ? l.setComponents(-B[0], 1, -B[1], -B[2]).normalize() : l.setComponents(0, 1, 0, -E), l.distanceToPoint(o.position) < 0.2)) return m.value = 0, T = void 0, false;
     let Q = B ? "stream" : E;
     m.value = B ? 0.89 : 1;
@@ -2529,7 +2623,14 @@ export function waterMirrors(t, e, o, n, s) {
       t.setRenderTarget(previous,face,level);
     }
   }
-  return { reflected: R, update: N, surfaces, pass, warm, get target() {
+  // Captures belong to this shared renderer. A course can sample a
+  // displaced water surface without binding the mirror to its own pass.
+  function planar(point,ripple,fallback){
+    const clip=i.mul(Pt(point,1)),uv=clip.xy.div(xt(.01,clip.w)).mul(ft(.5,-.5)).add(.5).add(ripple);
+    const edge=It(ft(.5).sub(uv.sub(.5).abs()).mul(21));
+    return lt(fallback,bt(h.texture,uv).level(0).rgb,m.mul(edge.x).mul(edge.y).mul(q(.01,.3,clip.w)));
+  }
+  return { reflected: R, planar, update: N, surfaces, pass, warm, get target() {
     return m.value ? h : null;
   } };
 }
@@ -2567,7 +2668,8 @@ function gl(t, e, o, n) {
   s.colorNode = L.mul(xe.r).mul(Mt(1).sub(E.mul(0.41)).sub(N.mul(0.33)));
   let J = lt(lt(lt(xr(ci, l), xr(ai, l), p), xr(li, l), x), xr(ui, l), w), rt = q(5, 31, Ge(r.sub(e.eye))).toVarying("vWaterDistance"), ut = xt(q(-0.03, 0.38, u.w.add(l.mul(0.17))).mul(0.51).add(0.43), q(0.01, 0.19, u.w.negate()).mul(0.86));
   s.roughnessNode = lt(J.add(w.mul(rt).mul(0.086)).add(R.mul(0.146)), ut, V), s.iorNode = lt(Mt(1.48), Mt(Ls), w);
-  let X = ee(r.x.mul(11).add(r.z.mul(14)).sub(e.time.mul(1.6))).mul(0.63), $ = ft(ee(r.x.mul(31).add(r.z.mul(18)).add(e.time.mul(3))).add(X), po(r.z.mul(24).sub(r.x.mul(6)).add(e.time.mul(2.7))).sub(X)).mul(32e-4).mul(e.wind.x.add(0.44)).mul(rt.mul(-0.69).add(1)), Z = d.rg.mul(2).sub(1), it = _(u.x.mul(Z.x).sub(u.y.mul(Z.y)), 0, u.y.mul(Z.x).add(u.x.mul(Z.y))), D = _(u.y, 0, u.x.negate()).mul(M.mul(k).mul(0.15)), F = _t(a.add(it.mul(Mt(0.41).sub(x.mul(0.21)))).add(D)), W = _t(_($.x, 1, $.y)), tt = _t(lt(lt(F, W, w), fl(r, a), V));
+  const impact=o.wake.sample(r);
+  let X = ee(r.x.mul(11).add(r.z.mul(14)).sub(e.time.mul(1.6))).mul(0.63), $ = ft(ee(r.x.mul(31).add(r.z.mul(18)).add(e.time.mul(3))).add(X), po(r.z.mul(24).sub(r.x.mul(6)).add(e.time.mul(2.7))).sub(X)).mul(32e-4).mul(e.wind.x.add(0.44)).mul(rt.mul(-0.69).add(1)).add(impact.xy), Z = d.rg.mul(2).sub(1), it = _(u.x.mul(Z.x).sub(u.y.mul(Z.y)), 0, u.y.mul(Z.x).add(u.x.mul(Z.y))), D = _(u.y, 0, u.x.negate()).mul(M.mul(k).mul(0.15)), F = _t(a.add(it.mul(Mt(0.41).sub(x.mul(0.21)))).add(D)), W = _t(_($.x, 1, $.y)), tt = _t(lt(lt(F, W, w), fl(r, a), V));
   return s.normalNode = pr(tt), s.outputNode = wt(() => {
     let et = _(1), ct = q(0.15, 0.55, l).mul(0.22).add(0.78), Y = lt(Mt(1), ct, T.mul(w.oneMinus()).mul(V.oneMinus())), C = e.cloudLight(r).toVarying("vTrailCloud"), ot = ae.rgb.mul(et).mul(Y).mul(C), st = _t(r.sub(e.eye)), z = zn(st, tt), U = ye(It(zt(st.negate(), tt)).oneMinus(), 5).mul(1 - Co).add(Co), O = It(x.mul(0.18).add(w.mul(0.82))).mul(U).add(x.mul(0.028)).add(w.mul(0.073)).mul(V.oneMinus()).clamp(), nt = It(zt(tt, e.sun)), at = q(0.19, 0.71, l).mul(x).mul(w.oneMinus()).mul(nt).mul(T), dt = _(0.019, 7e-3, 2e-3).mul(w).mul(U.oneMinus()).mul(C), ht = ot.add(_(0.073, 0.027, 9e-3).mul(at).add(dt).mul(et).mul(Y)).toVar();
     return we(O.greaterThan(8e-4), () => {
@@ -2576,7 +2678,7 @@ function gl(t, e, o, n) {
     }), we(e.tyreTrail.z.greaterThan(1e-3), () => {
       let gt = r.xz.sub(e.bike.xy).add(ft(e.bike.z, e.bike.w.negate()).mul(0.718)), pt = zt(gt, ft(e.tyreTrail.x.negate(), e.tyreTrail.y)), Nt = Ht(zt(gt, e.tyreTrail.yx)), vt = q(-0.075, 0.064, pt).mul(q(1.37, 3.8, pt).oneMinus()).mul(e.tyreTrail.z), Tt = Nt.add(l.sub(0.5).mul(0.046)), Wt = ee(f.y.mul(61.5).add(Nt.mul(36)).add(l.mul(2.4))), qt = q(0.047, 0.095, Tt).oneMinus().mul(vt).mul(Wt.mul(0.215).add(0.53)).mul(p.mul(0.57).add(0.4)), At = Ht(Tt.sub(0.08).sub(pt.mul(0.203))), Vt = q(0.014, 0.093, At).oneMinus().mul(vt).mul(w).mul(l.mul(0.58).add(0.38));
       ht.assign(ht.mul(qt.oneMinus()).add(_(0.33, 0.51, 0.55).mul(Vt)));
-    }), Pt(e.aerial(ht, r), cr(u.w, st, e.eye, t.river));
+    }), Pt(e.aerial(lt(ht,_(.59,.77,.84).mul(C),impact.z.mul(w).mul(V.oneMinus()).mul(.57)), r), cr(u.w, st, e.eye, t.wetAtlas, t.riverRegion));
   })(), s;
 }
 function Sa() {
@@ -2905,15 +3007,15 @@ async function Dl(t, e) {
   return s.colorSpace = r || ["massif", "blocks", "shadows", "bark-xy", "gneiss-xy", "bridge-grain"].includes(e) ? Tr : es, (e === "massif" || r) && (s.flipY = false), r && (s.generateMipmaps = false, s.minFilter = No), ["cascade","ripples"].includes(e) && (s.colorSpace = Tr, s.flipY = false, s.wrapS = s.wrapT = ts), ["dirt", "blocks", "rock", "floor", "timber", "iron", "bark", "gneiss", "bark-xy", "gneiss-xy"].includes(e) && (s.wrapT = s.wrapS = ts, s.anisotropy = 16), ["bough","cascade","massif","ripples"].includes(e) && (s.anisotropy = 8), s;
 }
 async function _4(t, e, o = {}) {
-  let n = Il(t, o), s = n.then((z) => uc(!!z.software, o.workerURL, o.sync)), r = {}, a = o.loader || new J1(), f = ["bough", "bark", "gneiss", "rock", "dirt", "floor", "shadows", "massif", "timber", "iron", "river", "shore", "trail", "cascade", "bridge-wood"], u = async (z) => {
+  let n = Il(t, o), s = track.load ? track.load() : n.then((z) => uc(!!z.software, o.workerURL, o.sync)), r = {}, a = o.loader || new J1(), f = route ? track.textures : ["bough", "bark", "gneiss", "rock", "dirt", "floor", "shadows", "massif", "timber", "iron", "river", "shore", "trail", "cascade", "bridge-wood"], u = async (z) => {
     r[z] = await Dl(a, z);
-  }, h = o.field || fetch("./assets/eagle.bin").then((z) => z.arrayBuffer()), c = gi(), [i, m, g] = await Promise.all([n, h, s, o.font || document.fonts.load("italic 800 32px Charge"), n.then((z) => z.software ? z.weather(c) : Promise.all(["blocks", "cockpit", "bark-xy", "gneiss-xy","ripples","bridge-grain"].map(u))), ...f.map(u)]), d = P1(m), y = i.software ? "WebAssembly" : i.backend.isWebGPUBackend ? "WebGPU" : "WebGL 2";
+  }, h = route ? null : o.field || fetch("./assets/eagle.bin").then((z) => z.arrayBuffer()), c = gi(), [i, m, g] = await Promise.all([n, h, s, o.font || document.fonts.load("italic 800 32px Charge"), n.then((z) => z.software ? z.weather(c) : Promise.all((route?["blocks","cockpit",...track.gpuTextures]:["blocks", "cockpit", "bark-xy", "gneiss-xy","ripples","bridge-grain"]).map(u))), ...f.map(u)]), d = route ? null : P1(m), y = i.software ? "WebAssembly" : i.backend.isWebGPUBackend ? "WebGPU" : "WebGL 2";
   e(y + (i.hdr ? " \xB7 HDR" : ""));
   let b = Jn(Pn, as).getContext("2d");
-  b.drawImage(r.shadows.image, 0, 0, Pn, as);
-  let p = b.getImageData(0, 0, Pn, as).data, x = (z, U) => Gi(p, z, U), w = Ic(x), T = new U1(), v = new $1(88, 0.48, 0.12, 23e3);
+  if(!route)b.drawImage(r.shadows.image, 0, 0, Pn, as);
+  let p = b.getImageData(0, 0, Pn, as).data, x = route ? groundLight : (z, U) => Gi(p, z, U), w = Ic(x), T = new U1(), v = new $1(88, 0.48, 0.12, 23e3);
   v.rotation.order = "YXZ";
-  let S = mi(d);
+  let S = route ? localWeather() : mi(d);
   Object.assign(r, Al());
   let M, k, R, N, A, mirrorUpdated;
   if (i.software) N = Rl(r);
@@ -2925,19 +3027,38 @@ async function _4(t, e, o = {}) {
     for (let z of T.children) z.layers.enable(1);
     k = waterMirrors(i, T, v, M, r.massif);
     k.rider = riderMirror(i,T,v,r.trail);
+    k.wake = tyreWake(ms);
+    if(!route){
     const image=r.shadows.image, map=Jn(image.width,image.height).getContext("2d");
     map.drawImage(image,0,0);
     const mask=moistureAtlas(map.getImageData(0,0,image.width,image.height),r.trail.image);
+    const tile=jn.tile,side=tile+4,cols=jn.width*jn.ppm-side
+    map.drawImage(r.river.image,side,jn.length*jn.ppm+1,cols,tile,0,0,cols,tile)
+    const region=storeRiverHeights(mask,map.getImageData(0,0,cols,tile))
+    r.riverRegion={start:ft(region.x,region.y),other:ft(region.x+cols,region.y),scale:ft(1/mask.width,1/mask.height)}
     map.canvas.width=map.canvas.height=1;
     r.wetAtlas=new Rs(mask.data,mask.width,mask.height,G1);
     r.wetAtlas.minFilter=r.wetAtlas.magFilter=No;
     r.wetAtlas.needsUpdate=true;
     r.wetScale=ft(mask.left,mask.top);
-    N = Aa(r, M, k), R = Ra(T, v, r.cockpit, M);
+    N = Aa(r, M, k);
+    }else{
+      N={};
+      for(const name of ["flag","post","board","gate","finish"])N[name]=bl(name,r[name],M);
+    }
+    R = Ra(T, v, r.cockpit, M);
   }
-  let I = Da(d, N.massif), V = Va(N.slope, i.software), E = i.software ? { lake: { name: "lake", map: r.shore }, river: { name: "lake", map: r.river }, spill: { name: "spill", map: r.cascade } } : waterMaterials(M, k, r.river, r.shore, r.cascade, r.ripples), B = zc(T, E, i.software), Q = Sc(T, E, i.software);
+  let V=[],j=[],H,J,environment,B=()=>false,Q=()=>false;
+  if(track.load){
+    // Track packs are lazy. No alpine section workers, survey downloads,
+    // instance buffers or model allocations are needed for another route.
+    environment=await g.assemble({Batch:o1,pole:Cn,beam:oe,scene:T,assets:r,materials:N,light:M,mirrors:k,portable:!!i.software,quality:o.quality});
+    H={visible:0,triangles:0,update(){}};
+    J={update(){}};
+  }else{
+  let I = Da(d, N.massif); V = Va(N.slope, i.software); let E = i.software ? { lake: { name: "lake", map: r.shore }, river: { name: "lake", map: r.river }, spill: { name: "spill", map: r.cascade } } : waterMaterials(M, k, r.river, r.shore, r.cascade, r.ripples); B = zc(T, E, i.software); Q = Sc(T, E, i.software);
   i.software && i.prepare({ children: T.children.filter((z) => z.isMesh && z.userData.watercourse) });
-  let j = g.map((z) => cc(z, N, i.software));
+  j = g.map((z) => cc(z, N, i.software));
   for (let z of j) {
     z.visible = false;
     z.userData.alpine = alpineDetail(z,o1,ro,N.verge || N.post,G,Bi);
@@ -2946,13 +3067,16 @@ async function _4(t, e, o = {}) {
     T.add(z);
   }
   T.add(...V, I);
-  let H = oc(T, N, i.software), L = dc(M, i.software, k, r), J = wc(T, M, i.software, r.timber), rt = ma(T, L, i.software), ut = va(T, L, null, i.software);
-  const reflected=i.software ? null : mirrorInstances(H.group);
+  H = oc(T, N, i.software);
+  J = wc(T, M, i.software, r.timber);
+  }
+  let L = dc(M, i.software, k, r), rt = ma(T, L, i.software), ut = va(T, L, null, i.software);
+  const reflected=i.software || route ? null : mirrorInstances(H.group);
   const budget=ultraBudget();
   rt.group.userData.cockpitWheel=true;
-  const drone=filmingDrone(T,i.software ? J.group.children[0].material : L,i.software);
-  i.software && (i.prepare(drone.group), i.prepare(J.group), i.prepare(H.group), i.prepare(rt.group), i.prepare(ut.group));
-  let X = Uc(x, g), $ = i.software ? null : Oc(T, M, X), Z = 206, it = 1.5, D = -1, F = o.quality || "Auto", W = 0, tt = Dc(i), et = i.software ? null : Vc(i, T, v, tt, M,F);
+  const drone=filmingDrone(T,i.software && !route ? J.group.children[0].material : L,i.software);
+  i.software && (i.prepare(drone.group), J.group && i.prepare(J.group), H.group && i.prepare(H.group), i.prepare(rt.group), i.prepare(ut.group));
+  let X = Uc(x, route ? [] : g), $ = i.software ? null : Oc(T, M, X), Z = 206, it = 1.5, D = -1, F = o.quality || "Auto", W = 0, tt = Dc(i), et = i.software ? null : Vc(i, T, v, tt, M,F);
   function ct(z = it, U = F) {
     let O = o.viewport?.width || t.clientWidth, nt = o.viewport?.height || t.clientHeight, at = tt.request(O, nt, z, U);
     if(at && et && et.samples!==(U==="Ultra"?4:0)){
@@ -3003,16 +3127,18 @@ async function _4(t, e, o = {}) {
       if(plants)plants.visible = Qe < reach && Qe+St > -(panoramic ? reach : 67);
       Te.visible = Qe > -(panoramic ? Z : F === "Ultra" ? 113 : 42) - St && Qe < Z + St * 0.3;
     }
-    v.userData.belowTrail = !!(panoramic || z.departure), i.software || Ea(V, z.s, F);
+    v.userData.belowTrail = !!(panoramic || z.departure), i.software || route || Ea(V, z.s, F);
     const viewHeading=lens ? Math.atan2(lens.target[0]-lens.eye[0],lens.eye[2]-lens.target[2]) : z.heading+yaw;
     const qt = z.tour ? z.time : z.filmTime ?? C(), At = Wt && !z.tour;
     const helmetCaster=!Wt && !O, cast=At || helmetCaster;
     const Vt = M?.shadowPass(v.position, viewHeading, qt, F, cast, lens && v.userData.subject);
     if(!i.software){
-      const cover=P(1605,1617,z.s)*(1-P(1744,1755,z.s));
+      const cover=route?route.cover(z.s):P(1605,1617,z.s)*(1-P(1744,1755,z.s));
       L.userData.horizon.value.set(dt.h+dt.bank*z.u,Number(je(z.s)),cover);
     }
     H.update(j, v, F, z.s, dt.f, W, Vt), rt.pose(v, z, nt, O, Wt), ut.draw(z, cast, qt, U, helmetCaster), A = S(z, v.position, qt, F), A.helmetCaster=helmetCaster, A.pressure = W, A.basinVisible = B(z.s, v), A.whitewater = Q(z.s, v, !!panoramic), A.exposure = w(z.s, qt, dt.f), A.displayHDR = i.hdr === true, A.cockpit = O ? [0, 0, 0] : nt, A.externalCamera = Wt, A.cameraView = lens ? "drone" : z.tour ? "tour" : z.chase ? "chase" : Wt ? "ridge" : "helmet", z.tour && (A.vista = z.tour.index), At && (A.riderPose = { ...z.body, ...ut.motion }), A.bikeContact = [flight?.x ?? dt.x + dt.c * z.u, flight?.z ?? dt.z + dt.n * z.u, w1(z.heading), zl(z.heading)], A.bikeHeight = z.y, A.tyreTrail = Wc(z, dt, At), A.bootContact = cast ? [ut.motion.bootX, ut.motion.bootZ, P(0.58, 1, ut.motion.support)] : [0, 0, 0], A.contactWeight = 0, A.machineLight = At ? mt(x(z.s, z.u), 1, P(0.05, 3, z.jump)) : at, A.visibleProps = H.visible, A.propTriangles = H.triangles, J.update(v, A), X.update(z, v, A, U, O), i.software || (i.toneMappingExposure = A.exposure, M.update(A, O || z.coast?.progress === 1, W), $(), R.pose(nt, O, at), Wt && (R.panel.visible = false));
+    if(!i.software)k.wake.update(z,U);
+    environment?.update(qt,z,v,F,A);
     A.station = z.s; A.forest = dt.f;
     A.viewYaw = yaw;
     A.viewPitch = pitch;
@@ -3036,6 +3162,7 @@ async function _4(t, e, o = {}) {
   }
   if (ct(!i.software && F === "Ultra" ? o.initialScale : undefined), !i.software) {
     let z = Pa(T, k.surfaces), U = Vr();
+    if(route)Object.assign(U,{y:G(0).h,heading:G(0).a,pitch:Math.atan(G(0).gr)});
     ot(U, false, false, Ar(U), 1), ut.draw(U, true, 0, true), $(true);
     try {
       await ac(j, Z, () => lc(T, async () => {
@@ -3067,6 +3194,8 @@ async function _4(t, e, o = {}) {
   } };
 }
 export {
+  Sc as directWaterMeshes, zc as lakeMeshes,
+  o1 as Batch, Cn as pole, oe as beam,
   Ar as a,
   ql as b,
   Vr as c,

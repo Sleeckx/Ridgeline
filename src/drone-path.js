@@ -1,4 +1,5 @@
-import {line,mix,smooth,clamp,LENGTH} from './course.js'
+import {line,mix,smooth,clamp,LENGTH,verge} from './course.js'
+import {track,route} from './tracks.js'
 import {shoulder} from './shoulders.js'
 
 const {abs,max,hypot,tanh,atan,PI}=Math
@@ -9,7 +10,7 @@ const stop=LENGTH+121
 // Rider station, lead along the trail, lateral offset, lift and vertical
 // field of view. A negative lead trails the rider. Timing the moves to
 // landmarks preserves composition under braking and during replay.
-const moves=[
+const moves=track.moves||[
   // Grid portrait, climb out over Skyline Ridge, then let the bike pass.
   [0,5.6,2.1,3.8,43],[45,9.3,.5,5,44],[72,7.3,-1.7,10,46],
   [99,1,-10,12.7,44],[130,-9,-6.8,9.5,47],[169,-10,-1.2,4.2,41],
@@ -66,7 +67,8 @@ function cue(s){
 
 // Ramp smoothly into a longer lens for selected close-ups. The middle
 // third of each interval holds the same apparent size as the bike moves.
-const portraits=[[0,37],[214,49],[691,52],[1113,56],[1429,43],[1702,49],[2013,49],[2282,42],[2400,39]]
+const [wideIn,wideStart,wideEnd,wideOut]=track.revealWindow||[1210,1255,1328,1402]
+const portraits=track.portraits||[[0,37],[214,49],[691,52],[1113,56],[1429,43],[1702,49],[2013,49],[2282,42],[2400,39]]
 
 // Smooth the road profile in space. Never feed suspension shake, fork yaw
 // or sudden steering corrections back into the camera's flight path.
@@ -82,12 +84,12 @@ export function dronePath(p){
   let cross=side+.94*tanh(.54*u)*narrow
   // The bike may be right against the cable on the outside of the orbit.
   // Tighten that arc to preserve a clear line of sight over the main span.
-  if(s>540&&s<624)cross*=1-.54*smooth(.3,3.2,-u)*smooth(1,5,-side)
+  if(!route&&s>540&&s<624)cross*=1-.54*smooth(.3,3.2,-u)*smooth(1,5,-side)
   const ex=q.x+q.c*cross,ez=q.z+q.n*cross
   const planar=hypot(ex-x,ez-z)
   const base=grade(s)
   const air=clamp(y-base-road.bank*u,0,4)
-  const ground=shoulder(q,cross)[1]
+  const ground=route?verge(q,cross):shoulder(q,cross)[1]
   const ey=max(ground+1.23,mix(base,grade(s+lead),.61)+lift+.28*air)
   const range=hypot(planar,ey-y-1)
   if(!(range>=3&&planar>1.3))return null
@@ -96,7 +98,7 @@ export function dronePath(p){
   const wide=smooth(6,17,range)
   const drift=(.1+.96*wide)*smooth(1,8,abs(side))
   const aim=mix(y,base+road.bank*u,.43*(1-smooth(.2,1.1,air)))
-  const reveal=smooth(1210,1255,s)*(1-smooth(1328,1402,s))
+  const reveal=smooth(wideIn,wideStart,s)*(1-smooth(wideEnd,wideOut,s))
   let close=0
   for(const [at,radius] of portraits)close=max(close,1-smooth(.26,1,abs(s-at)/radius))
   // A low front wheel projects larger than the helmet on a short lens.

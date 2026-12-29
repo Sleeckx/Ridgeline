@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a1119">
-<meta name="description" content="Race down Eagle Pass on a motocross bike, skim through spray and cross the gorge. Explore the waterfalls, suspension bridge and alpine lake on a live track tour.">
+<meta name="description" content="Ride Eagle Pass and Blacktide. Race across an alpine suspension bridge or tear through a shipwreck on the Icelandic coast.">
 <title>Ridgeline MX PC</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./assets/icon192.png">
@@ -34,7 +34,7 @@
  <div id="effects"></div>
  <section id="home" class="screen" aria-label="Eagle Pass">
    <div class="vignette"></div>
-   <div id="preparing" role="status"><div class="spinner"></div>Preparing Eagle Pass</div>
+   <div id="preparing" role="status"><div class="spinner"></div>Preparing course</div>
    <div id="mast">
      <header>
        <div class="brand"><svg viewBox="0 0 48 30" class="symbol"><path d="M1 28 16 2h8L9 28zm12 0L28 2h8L21 28zm12 0L40 2h8L33 28z"/></svg>RIDGELINE<span>MX</span><em>PC</em></div>
@@ -47,6 +47,7 @@
        <div class="spec"><span><svg><use href="#route"/></svg>2.4 km</span><i></i><span><svg><use href="#alt"/></svg>320 m drop</span></div>
      </div>
    </div>
+   <nav id="trackPicker" aria-label="Select track"></nav>
    <div id="actions">
      <div class="best" hidden><svg><use href="#clock"/></svg>Best time <b id="bestTime"></b></div>
      <div class="rideOptions">
@@ -120,7 +121,7 @@
    </div>
    <button id="showStats" hidden>Show results</button>
  </section>
- <div id="load" class="screen" hidden><div class="spinner"></div><strong>Preparing Eagle Pass</strong></div>
+ <div id="load" class="screen" hidden><div class="spinner"></div><strong>Preparing course</strong></div>
  <div class="screen overlay" id="modal" hidden>
    <section class="panel" role="dialog" aria-modal="true" aria-labelledby="modalName">
      <button id="dismiss" class="round" aria-label="Close dialog"><svg><use href="#close"/></svg></button>

@@ -1,3 +1,4 @@
+import {GALLERY as gallery} from '../course.js'
 // Use the runtime's own Three/TSL instance so all texture bindings, nodes
 // and the main scene's shadow atlas belong to the same renderer.
 import {
@@ -5,7 +6,7 @@ import {
   qa as HalfFloatType, pa as LinearFilter, za as ColorManagement,
   db as Fn, jb as uniform, Nb as texture, Fb as screenUV, Db as screenSize,
   fb as float, gb as vec2, hb as vec3, ib as vec4, vb as dot, rb as length,
-  Ab as smoothstep, tb as max, sb as min, mb as fract, b as gallery,
+  Ab as smoothstep, tb as max, sb as min, mb as fract,
   k as smooth, xa as Vector3, Ga as Color
 } from './landscape.js'
 
@@ -113,7 +114,7 @@ export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0,ext
       sunView.value.copy(atmosphere.sun.value).transformDirection(camera.matrixWorldInverse)
       bias.value=mask.shadow.bias*(renderer.reversedDepthBuffer?-1:1)
       reach.value=ultra?42-18*tunnel:20
-      density.value=.00023+.0049*(snapshot.forest||0)+.0088*tunnel
+      density.value=(snapshot.track?.0011:.00023)+.0049*(snapshot.forest||0)+.0088*tunnel
       renderer.setRenderTarget(target)
       quad.render(renderer)
     }finally{

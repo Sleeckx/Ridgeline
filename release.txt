@@ -1,1 +1,1 @@
-0.10.7 Every flag now flies with the same valley wind, including through turns and past the finish. Tree branches, grass, dust and moving shadows follow the breeze.
+0.11.1 Blacktide gains fractured basalt and softer trail edges. Eagle Pass streams flow over rocks into pools, river and lake. Both tyres throw spray, with expanding wakes on GPU.

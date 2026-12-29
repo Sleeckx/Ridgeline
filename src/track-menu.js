@@ -1,0 +1,35 @@
+import {tracks,track} from './tracks.js'
+export const trackNumber=String(tracks.indexOf(track)+1).padStart(2,'0')
+export function setupTracks(){
+  const $=s=>document.querySelector(s)
+  const name=track.name
+  document.title=name+' · Ridgeline MX PC'
+  $('#home').setAttribute('aria-label',name)
+  $('#track h1').textContent=name
+  $('#track strong').textContent='Track '+trackNumber
+  $('#track .overline span').textContent=track.region+'  /  Time trial'
+  $('#track .spec span:last-child').lastChild.textContent=track.descent+' m drop'
+  $('#track .spec span:first-child').lastChild.textContent=((track.survey?.length||2400)/1000).toFixed(1)+' km'
+  $('#load strong').textContent=$('#preparing').lastChild.textContent='Preparing '+name
+  $('#tour').setAttribute('aria-label',name+' track tour')
+  $('#tour .brand').textContent=name.toUpperCase()
+  $('#personal + span').textContent=name
+  $('#world').setAttribute('aria-label','View from the grid at '+name)
+  const rail=$('#trackPicker')
+  for(const [i,t] of tracks.entries()){
+    const link=document.createElement('a'),index=document.createElement('span'),title=document.createElement('b')
+    const url=new URL(location.href)
+    url.searchParams.delete('update')
+    url.searchParams.set('track',t.id)
+    link.href=url.href
+    link.style.backgroundImage='url("./assets/course-'+t.id+'.webp")'
+    if(t===track){
+      link.setAttribute('aria-current','page')
+      link.onclick=e=>{e.preventDefault();$('#start').focus()}
+    }
+    index.textContent=String(i+1).padStart(2,'0')
+    title.textContent=t.name
+    link.append(index,title)
+    rail.append(link)
+  }
+}

@@ -305,3 +305,46 @@ kbd.spaceKey{font:800 .95em/1 Barlow,sans-serif;height:1.88em;padding:0 .55em}
  .rideTools{width:100%;justify-content:space-between}
  #viewSplits{min-height:36px}
 }
+
+/* Live course selector. The crop is taken from each playable world. */
+#trackPicker{position:absolute;display:flex;gap:10px;right:var(--pad);bottom:calc(var(--btm) + 1.3cqh);max-width:49%;overflow:auto;scrollbar-width:thin;padding:5px}
+#trackPicker a{position:relative;isolation:isolate;flex:0 0 auto;display:flex;align-items:end;justify-content:start;padding:.55em .66em;box-sizing:border-box;width:clamp(142px,13.2cqw,248px);aspect-ratio:1.75;color:white;background-size:cover;background-position:center;border-radius:6px;border:1px solid #fff7;text-decoration:none;box-shadow:0 4px 16px #07101945;transition:filter .15s}
+#trackPicker a:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#020812f2,transparent 71%);border-radius:inherit}
+#trackPicker a[aria-current]{outline:3px solid var(--hot);outline-offset:0;border-color:transparent}
+#trackPicker a:hover,#trackPicker a:focus-visible{filter:brightness(1.34);border-color:#fff}
+#trackPicker b{font:var(--display);font-size:clamp(18px,1.52cqw,29px);text-transform:uppercase;white-space:nowrap;letter-spacing:-.01em}
+#trackPicker span{position:absolute;top:7px;left:8px;font-weight:800;font-size:clamp(12px,.84cqw,17px);padding:1px 6px;background:#071321da;transform:skewX(-9deg)}
+#trackPicker [aria-current] span{background:var(--hot);color:#110f0b}
+#home .vignette{background:linear-gradient(108deg,#02121d96,transparent 50%),linear-gradient(0deg,#05090def,transparent 35%,transparent 77%,#04142085)}
+@container (height > 570px) and (aspect-ratio > 1){#track{margin-top:5cqh}}
+@container (height >= 570px){
+ #update{bottom:auto;top:calc(var(--top) + var(--round) + 10px)}
+}
+@container (height >= 570px) and ((width < 800px) or (aspect-ratio <= 1)){
+ #home{display:flex;flex-direction:column;align-items:flex-start;padding:var(--top) var(--pad) 0}
+ #mast{position:static;width:100%}
+ #trackPicker{position:relative;inset:auto;margin:2.5cqh 0 0 -4px;max-width:100%;gap:9px}
+ #trackPicker a{width:min(36cqw,154px);aspect-ratio:2}
+}
+@container (height < 570px){
+ #trackPicker{inset:var(--top) auto auto 50%;transform:translateX(-50%);max-width:40%;gap:8px}
+}
+@container (height < 570px) or (width < 720px){
+ #trackPicker a{padding:.42em .6em;width:auto;aspect-ratio:auto;background-image:none!important;background:#08121fe0}
+ #trackPicker b{font-size:16px}
+ #trackPicker span{display:none}
+}
+@container (width < 720px){
+ #track .overline{font-size:11px}
+ #update{top:auto;bottom:calc(var(--btm) + 35cqh)}
+}
+@container (width < 720px) and (height < 570px){
+ #trackPicker{inset:calc(var(--top) + var(--round) + 5px) auto auto calc(var(--pad) - 4px);transform:none;max-width:90%}
+ #track{margin-top:62px}
+}
+@container (width < 720px) and (height < 470px){
+ #trackPicker{inset:auto 2.5cqw 6px auto;flex-direction:column;max-width:26%}
+ #track{margin-top:6px}
+ #actions{width:63%;left:var(--pad);transform:none}
+ #actions .guide,.spec{display:none}
+}
