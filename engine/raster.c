@@ -231,6 +231,27 @@ static inline int covered(int x,int y,int right,int bottom,float depth){
   }
   return 1;
 }
+// One SIMD result carries the world-space vertex back to drawBatch. The
+// portable shadow pass uses the same bend weight, independent of printed UVs.
+typedef float WindPosition __attribute__((vector_size(16)));
+WindPosition windPosition(float x,float y,float z,float m,int type,float t,float strength){
+  const float slope=.37f;
+  float phase=.28f*(x+slope*z)-1.87f*t;
+  float gust=sinfFast(phase)+.48f*sinfFast(.57f*phase-1.3f*t);
+  float amount=m*strength;
+  if(type==7){
+    float wave=(sinfFast(8.7f*m-5.4f*t+1.83f*y)+.36f*sinfFast(17.1f*m-8.2f*t-2.4f*y))*m;
+    float along=.035f*gust,cross=.078f*wave+.018f*gust;
+    x+=(along-slope*cross)*amount;
+    y+=.025f*wave*amount;
+    z+=(slope*along+cross)*amount;
+  }else{
+    float sway=.81f*(type==6?.143f:.062f)*amount*gust;
+    x+=sway;
+    z+=slope*sway;
+  }
+  return (WindPosition){x,y,z,0};
+}
 static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,float *model,Vec *normals,Vec tint){
   if(count>28672)return;
   Material *m=materials+material;
@@ -320,11 +341,8 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
       a.r*=tint.x;a.g*=tint.y;a.b*=tint.z;
     }
     if((m->type==3||m->type==6||m->type==7)&&a.lat>.001f){
-      float phase=a.x*.28f+a.z*.207f+env[20]*1.87f;
-      float gust=sinfFast(phase)+sinfFast(phase*.57f+env[20]*1.3f)*.48f;
-      float amt=a.lat*(m->type==6?.143f:m->type==7?.092f:.062f)*(env[25]+.36f);
-      float wave=m->type==7?sinfFast(a.u*8.7f+env[20]*5.4f+a.y*1.83f)*a.u:0;
-      a.x+=gust*.81f*amt;a.y+=wave*.28f*amt;a.z+=(wave+gust*.31f)*amt;
+      WindPosition p=windPosition(a.x,a.y,a.z,a.lat,m->type,env[20],env[25]+.36f);
+      a.x=p[0];a.y=p[1];a.z=p[2];
     }
     float x=(a.x*matrix[0]+a.y*matrix[4]+a.z*matrix[8]+matrix[12])*focal;
     float y=-(a.x*matrix[1]+a.y*matrix[5]+a.z*matrix[9]+matrix[13])*focal;

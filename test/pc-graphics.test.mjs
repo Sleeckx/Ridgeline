@@ -4,7 +4,10 @@ import {initialGraphics, mirrorSize, ultraPixels} from '../src/pc-graphics.js'
 import {presentation} from '../src/presentation.js'
 import {waterMirrors,waterMaterials} from '../src/runtime/renderer.js'
 import {$a as PerspectiveCamera, U as lake, Aa as Texture, Ha as Scene, jb as uniform} from '../src/runtime/landscape.js'
-import {raceFlag} from '../src/course-flags.js'
+import {placeFlag} from '../src/course-flags.js'
+import {windX,windZ,valleyWind} from '../src/wind.js'
+import {windVertex} from '../src/portable-sun.js'
+import {line,pos} from '../src/course.js'
 
 test('Ultra becomes the default and later preset changes persist',()=>{
   for(const quality of [undefined,'Auto','High','Detail'])assert.equal(initialGraphics({quality}),'Ultra')
@@ -71,17 +74,35 @@ for(const webGPU of [true,false]){
   })
 }
 
-test('flags have curved seams, fixed mast edges and mirrored right and left fabrics',()=>{
-  for(const side of [-1,1]){
-    const points=[]
-    const batch={point(p,u,v){return points.push([...p,u,v])-1},idx:[],bend:[]}
-    raceFlag(batch,[0,0,0],{c:1,n:0},side,3.8)
-    assert.ok(points.length>300)
-    assert.ok(points.some(p=>Math.abs(p[2])>.045))
-    assert.ok(batch.idx.every(k=>k>=0&&k<points.length))
-    points.forEach(([x,y,z,u],i)=>{
-      if(x===0)assert.equal(batch.bend[i],0)
-      if(batch.bend[i]===1)assert.equal(u,side>0?1:0)
-    })
+test('paired flags share the valley wind through turns and stay attached above the bank',()=>{
+  const moving=[]
+  for(const s of [13,86,199,481,904,1186,1891,2032,2173,2436,2489]){
+    const row=line(s)
+    for(const side of [-1,1]){
+      const points=[],poles=[]
+      const flag={point(p,u,v){return points.push([...p,u,v])-1},idx:[],bend:[]}
+      const pole=(_,r,u,radius,start,end)=>poles.push({base:pos(r,u),start,end})
+      const bank=(r,u)=>pos(r,u,pos(r,u)[1]-1.4)
+      placeFlag({flag},row,side*(row.w+(s>2400?.51:.64)),3.37,pole,pos,bank)
+      const [x0,y0,z0]=poles[0].base
+      assert.ok(poles[0].start < -1.4)
+      assert.ok(points.length>300&&flag.idx.every(k=>k>=0&&k<points.length))
+      assert.ok(points.some(([x,y,z])=>Math.abs((z-z0)*windX-(x-x0)*windZ)>.045))
+      let excursion=0
+      points.forEach(([x,y,z,u],i)=>{
+        assert.equal(flag.bend[i],u)
+        for(const t of [0,.5,1.3,3.8,13,57.8,74.1]){
+          const [wx,wz]=valleyWind(t)
+          windVertex(x,y,z,u,true,t,wx+.36,moving)
+          const [X,Y,Z]=moving
+          if(!u)assert.deepEqual([X,Y,Z],[x0,y,z0])
+          else assert.ok((X-x0)*wx+(Z-z0)*wz>0)
+          assert.ok(side*((X-row.x)*row.c+(Z-row.z)*row.n)>row.w)
+          assert.ok(Y>y0&&Y<y0+poles[0].end)
+          excursion=Math.max(excursion,Math.abs(Z-z))
+        }
+      })
+      assert.ok(excursion>.05)
+    }
   }
 })

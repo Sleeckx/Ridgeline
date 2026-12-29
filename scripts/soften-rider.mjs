@@ -1,5 +1,6 @@
 // Zig 0.13.0 and WABT 1.0.39 on PATH. Pass the original 0.7.0 raster and a separate output
-// file. The older C source has no trail() export. Regenerate with
+// file. The older C source has no trail() export. Inject its current
+// wind and rider lighting into the shipped renderer. Regenerate with
 // node scripts/soften-rider.mjs engine/raster-0.7.0.wasm dist/raster.wasm
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -23,22 +24,29 @@ assert.ok(execFileSync('wasm2wat',['-'],{input:assemble(wat),encoding:'utf8',max
 // No imports, stack, relocations or function numbers may cross this join.
 const zig=process.env.ZIG||'zig'
 const dir=mkdtempSync(join(tmpdir(),'ride-depth-'))
-let pass
+let pass,wind
 try{
   const object=join(dir,'light.o'),module=join(dir,'light.wasm')
-  execFileSync(zig,['cc','-x','c','-O3','-ffast-math','-msimd128','-mnontrapping-fptoint','-mbulk-memory',
-    '-msign-ext','-fno-stack-protector','-fno-builtin','-nostdlib','-target','wasm32-freestanding',
-    '-DRIDE_MODULE','-c','engine/ride-shadow.h','-o',object])
+  const flags=['cc','-x','c','-O3','-ffast-math','-msimd128','-mnontrapping-fptoint','-mbulk-memory',
+    '-msign-ext','-fno-stack-protector','-fno-builtin','-nostdlib','-target','wasm32-freestanding']
+  execFileSync(zig,[...flags,'-DRIDE_MODULE','-c','engine/ride-shadow.h','-o',object])
   execFileSync(zig,['wasm-ld','--no-entry','-z','stack-size=0','--global-base=2960864','--export=rideBegin',
     '--export=rideCast','--export=rideReceive','--export=__heap_base','--strip-all',object,'-o',module])
   pass=execFileSync('wasm2wat',[module],{encoding:'utf8'})
+  execFileSync(zig,[...flags,'-c','engine/raster.c','-o',object])
+  execFileSync(zig,['wasm-ld','--no-entry','-z','stack-size=0','--export=windPosition','--strip-all',object,'-o',module])
+  wind=execFileSync('wasm2wat',[module],{encoding:'utf8'})
 }finally{rmSync(dir,{recursive:true})}
 const functions=pass.slice(pass.indexOf('  (func (;0;)'),pass.indexOf('  (memory (;0;)'))
 assert.doesNotMatch(pass,/\(import |\(data |global\.|\bcall\b/)
 const names=['rideBegin','rideCast','rideReceive']
 for(const [i,name] of names.entries())assert.ok(pass.includes('(export "'+name+'" (func '+i+'))'))
 assert.equal(functions.match(/^  \(func /gm).length,3)
-const code=functions.replace(/\(func \(;(\d+);\) \(type \d+\)/g,(_,i)=>'(func $'+names[i])
+assert.ok(wind.includes('(export "windPosition" (func 0))'))
+assert.doesNotMatch(wind,/\(import |\(data |global\.|\bcall\b|\.(load|store)|\(func \(;1;/)
+const windCode=wind.slice(wind.indexOf('  (func (;0;)'),wind.indexOf('  (memory (;0;)'))
+  .replace('(func (;0;) (type 0)','(func $windPosition')
+const code=functions.replace(/\(func \(;(\d+);\) \(type \d+\)/g,(_,i)=>'(func $'+names[i])+windCode
 const heap=pass.match(/\(global \(;1;\) i32 \(i32.const (\d+)\)/)[1]
 let body=wat.replace('  (memory (;0;) 46)',code+'  (memory (;0;) '+Math.ceil(heap/65536)+')')
   .replace('(global (;1;) i32 (i32.const 2960864))','(global (;1;) i32 (i32.const '+heap+'))')
@@ -71,6 +79,22 @@ splice(12,'        block  ;; label = @3\n          local.get 9\n          i32.lo
   '        block  ;; label = @3\n          local.get 1\n          i32.load offset=40',
   '        (local.set 105 (i32.load offset=12 (local.get 9)))')
 
+// Keep the original material and bend tests. Retain the uniform strength
+// and time per batch, replacing only the old gust and UV-driven flag wave.
+body=body.replace(/(  \(func \(;12;\)[^\n]*\n    \(local [^\n]*\))/, '$1\n    (local $wind v128)')
+splice(12,'        f32.const 0x1.24dd3p-3 (;=0.143;)', '        local.set 21',
+  '        (f32.add (f32.load (i32.const 5668)) (f32.const 0.36))')
+splice(12,'        f32.const 0x1.b80816p-1 (;=0.859437;)', '        i32.const 0\n        f32.load offset=8064',
+  '        local.set 29')
+splice(12,'            local.get 12\n            f32.const 0x1.a7ef9ep-3 (;=0.207;)',
+  '          end\n          local.get 43\n          local.get 10',[
+  '            (local.set $wind (call $windPosition (local.get 11) (local.get 10) (local.get 12)',
+  '              (local.get 80) (local.get 16) (local.get 29) (local.get 21)))',
+  '            (local.set 11 (f32x4.extract_lane 0 (local.get $wind)))',
+  '            (local.set 10 (f32x4.extract_lane 1 (local.get $wind)))',
+  '            (local.set 12 (f32x4.extract_lane 2 (local.get $wind)))'
+].join('\n'))
+
 // In both shaders read the surface point at its actual eye depth. The
 // runtime's steel posts, kerbs, fasteners and cables all use type 0.
 function receive(ray,z){
@@ -98,4 +122,4 @@ const {instance}=await WebAssembly.instantiate(bytes)
 assert.equal(instance.exports.__heap_base.value,Number(heap))
 assert.equal(instance.exports.environment(),5568)
 writeFileSync(output,bytes)
-console.log('Verified rider depth pass, exports and WABT round-trip.',bytes.length,'bytes')
+console.log('Verified rider depth pass, wind, exports and WABT round-trip.',bytes.length,'bytes')

@@ -1,1 +1,1 @@
-0.10.6 Smoother motion through busy sections and during drone replay. Reduced CPU work for real-time reflections, shadows and the rider. Logs now separate browser timestamps, elapsed time and motion.
+0.10.7 Every flag now flies with the same valley wind, including through turns and past the finish. Tree branches, grass, dust and moving shadows follow the breeze.

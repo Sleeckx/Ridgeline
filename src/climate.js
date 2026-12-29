@@ -1,3 +1,4 @@
+import {valleyWind,windSlope} from './wind.js'
 import {SUN,ramp,mix,clamp01,createHorizon} from './alps.js'
 import {line} from './course.js'
 const {cos,sin,abs,max,min,sqrt,exp,PI}=Math
@@ -64,7 +65,7 @@ export function snapshotFactory(field){
       puddleGlintTint:WATER_TINT,...water,
       silhouetteRidgeHeights:profile.heights,ridgeSlopes:profile.elevation,ridgeDistances:profile.range,
       skyAltitudeKm:1.92+y*.001,localHaze:.00039+.00184*forest,
-      wind:[sin(time*1.31)*.35+.68,cos(time*.78)*.24],cloudOffset:[cloudTime,.37*cloudTime]
+      wind:valleyWind(time),cloudOffset:[cloudTime,windSlope*cloudTime]
     }
   }
 }

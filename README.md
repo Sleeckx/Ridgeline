@@ -45,7 +45,7 @@ npm test
 
 The build bundles the checked-in `dist/raster.wasm`. The desktop renderer lives in `src/runtime/`. The bike simulation runs at 120 Hz. The drone records the bike and camera poses for playback in `src/race-film.js`.
 
-To rebuild the portable shadow pass, put Zig 0.13.0 and WABT 1.0.39 on PATH. The PC version uses the original 0.7.0 rasterizer and the light-space depth routines in `engine/ride-shadow.h`. The older standalone C build lacks the required terrain export, so use the PC build command below in place of `npm run raster`.
+To rebuild portable wind and shadows, put Zig 0.13.0 and WABT 1.0.39 on PATH. The PC version uses the original 0.7.0 rasterizer, wind motion from `engine/raster.c` and the light-space depth routines in `engine/ride-shadow.h`. The older standalone C build lacks the required terrain export, so use the PC build command below in place of `npm run raster`.
 
 ```sh
 node scripts/soften-rider.mjs engine/raster-0.7.0.wasm dist/raster.wasm

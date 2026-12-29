@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {wheel} from '../src/wheels.js'
 import {collectSoil,soilWheel} from '../src/tire.js'
 import {sendTrack} from '../src/runtime/index.js'
+import {windX,windZ} from '../src/wind.js'
 
 test('dirt accumulates on contact and releases over dry distance',()=>{
   const bike={grounded:true,v:12,rough:0,mud:.74,s:1000,treadSoil:0}
@@ -56,13 +57,35 @@ function checkBoundary(row,other,station){
 }
 
 for(const portable of [false,true])test('streamed course joints and mesh bounds on '+(portable?'software':'GPU'),()=>{
-  let cells=0,previous
+  let cells=0,flags=0,previous
   sendTrack(portable,({station,pieces})=>{
     cells++
     for(const {name,attributes,index,columns} of pieces){
       const point=attributes.position[0],count=point.length/3
       if(!point.every(Number.isFinite)||!index.every(i=>i<count))assert.fail(name+' at '+station)
       if(!columns)assert.ok(count<=(portable?28672:65535),name+' too large at '+station)
+      if(name==='flag'){
+        // Every horizontal strip must start at the mast and end downwind
+        // in world coordinates, even on the opposite bank or after finish.
+        const u=attributes.uv[0],bend=attributes.bend[0]
+        let x,z
+        for(let i=0;i<count;i++){
+          assert.equal(u[2*i],bend[i])
+          if(bend[i]===0){
+            if(u[2*i+1]===0){
+              flags++
+              x=point[3*i];z=point[3*i+2]
+            }
+            assert.equal(point[3*i],x)
+            assert.equal(point[3*i+2],z)
+          }
+          if(bend[i]===1){
+            const dx=point[3*i]-x,dz=point[3*i+2]-z
+            assert.ok(dx*windX+dz*windZ>.88,'reversed flag at '+station)
+            assert.ok(Math.abs(dx*windZ-dz*windX)<.085)
+          }
+        }
+      }
       if(name==='hangers')assert.equal(count%(portable?12:20),0)
       if(name==='strands'){
         assert.equal(index.length%36,0)
@@ -83,4 +106,5 @@ for(const portable of [false,true])test('streamed course joints and mesh bounds 
     }
   })
   assert.equal(cells,33)
+  assert.equal(flags,65)
 })

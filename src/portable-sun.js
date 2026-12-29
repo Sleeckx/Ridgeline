@@ -1,3 +1,5 @@
+import {windSlope} from './wind.js'
+
 // Orthographic sunlight for the portable renderer. The low byte in material
 // 15 is direct visibility. The other byte belongs to contact and wetness.
 // Keep the map fixed to world texels so sub-pixel camera motion cannot move it.
@@ -63,6 +65,31 @@ function receivers(geometry,offset,start,width,height,light) {
   return {points,count,left,top,w:ceil(right)-left+3,h:ceil(bottom)-top+3,near,far}
 }
 
+// Use the same physical seam weight as the raster vertex pass even when
+// the print is mirrored. Strength includes the steady .36 breeze.
+const bendThreshold=Math.fround(.001)
+export function windVertex(x,y,z,m,flag,time,strength,out,grass=false) {
+  if(m>bendThreshold){
+    const amount=m*strength
+    const phase=.28*(x+windSlope*z)-1.87*time
+    const gust=sin(phase)+.48*sin(.57*phase-1.3*time)
+    if(flag){
+      const wave=(sin(8.7*m-5.4*time+1.83*y)+.36*sin(17.1*m-8.2*time-2.4*y))*m
+      const along=.035*gust, cross=.078*wave+.018*gust
+      x+=(along-windSlope*cross)*amount
+      y+=.025*wave*amount
+      z+=(windSlope*along+cross)*amount
+    }else{
+      const sway=.81*(grass?.062:.143)*amount*gust
+      x+=sway
+      z+=windSlope*sway
+    }
+  }
+  out[0]=x;out[1]=y;out[2]=z
+  return out
+}
+const bent=new Float64Array(3)
+
 // Depth in the sun's direction increases towards the light. Resolve opacity
 // before the depth write so daylight passes between individual branches.
 function draw(mesh,matrix,alpha,frame,patch,light,depth,scratch) {
@@ -71,6 +98,7 @@ function draw(mesh,matrix,alpha,frame,patch,light,depth,scratch) {
   const {left,top,w,h}=patch
   const time=frame.time, wind=(frame.wind[0]+.36)
   const flag=mesh.material.name==='flag', foliage=mesh.material.name==='bough'
+  const grass=mesh.material.name==='grass',moving=flag||foliage||grass
   for(let i=0;i<p.length;i+=3) {
     let x=p[i],y=p[i+1],z=p[i+2]
     if(matrix){
@@ -79,12 +107,9 @@ function draw(mesh,matrix,alpha,frame,patch,light,depth,scratch) {
       z=p[i]*matrix[2]+p[i+2]*matrix[10]+matrix[14]
     }
     // Same gust and fabric motion as the software vertex pass.
-    if((foliage||flag) && bend?.array[i/3]>0) {
-      const phase=x*.28+z*.207+time*1.87
-      const gust=sin(phase)+sin(phase*.57+time*1.3)*.48
-      const amt=bend.array[i/3]*(flag?.092:.143)*wind
-      const u=t[i/3*2], wave=flag?sin(u*8.7+time*5.4+y*1.83)*u:0
-      x+=gust*.81*amt;y+=wave*.28*amt;z+=(wave+gust*.31)*amt
+    if(moving && bend) {
+      windVertex(x,y,z,bend.array[i/3],flag,time,wind,bent,grass)
+      x=bent[0];y=bent[1];z=bent[2]
     }
     scratch[i]=light.u(x,y,z)-left
     scratch[i+1]=light.v(x,y,z)-top

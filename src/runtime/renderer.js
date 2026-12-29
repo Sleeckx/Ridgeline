@@ -18,7 +18,8 @@ import {portableSun} from '../portable-sun.js'
 import {helmetPose} from '../mouse-look.js'
 import {lightingAsset as Ec} from '../light-atlas.js'
 import {cascadeBed} from '../cascade-bed.js'
-import {racePrint,raceFlag} from '../course-flags.js'
+import {racePrint,placeFlag} from '../course-flags.js'
+import {windSlope,windPosition} from '../wind.js'
 import {alpineDetail} from '../alpine-detail.js'
 import {rescueHelicopter} from '../rescue.js'
 import {bridgeDetail} from '../bridge-detail.js'
@@ -1290,10 +1291,7 @@ function S0(t, e) {
 function A0(t, e) {
   S0(t.bark, e);
   for (let { r: o, u: n, type: s, side: r, h: a } of e.signs) if (s === "flag") {
-    Cn(t.post, o, n, .031, -.39, a+.04, [.028,.034,.046]);
-    Cn(t.post, o, n, .045, -.18, .34, [.13,.16,.17]);
-    for(const v of [.34,a*.19,a-.13,a]) Cn(t.post,o,n,.043,v,v+.045,[.61,.62,.56]);
-    raceFlag(t.flag,Re(o,n),o,r,a);
+    placeFlag(t,o,n,a,Cn,Re,Dt);
   } else courseHardware(t,{type:s,r:o,u:n,side:r},Dt,oe);
 }
 function ic(t, e) {
@@ -2590,10 +2588,7 @@ function bl(t, e, o) {
   if (f.colorNode = c, a) {
     f.colorNode = Pt(c, u.a);
     let m = Kt("bend", "float");
-    f.positionNode = wt(() => {
-      let g = n ? zr : We, d = g.x.mul(0.28).add(g.z.mul(0.207)).add(o.time.mul(1.87)), y = ee(d).add(ee(d.mul(0.57).add(o.time.mul(1.3))).mul(0.48)), l = m.mul(n ? 0.143 : r ? 0.145 : 0.062).mul(o.wind.x.add(0.36)), b = r ? ee(m.mul(8.7).sub(o.time.mul(5.4)).add(g.y.mul(1.83))).add(ee(m.mul(17.1).sub(o.time.mul(8.2)).sub(g.y.mul(2.4))).mul(.36)).mul(m) : Mt(0);
-      return g.add(_(y.mul(0.81), b.mul(0.28), b.add(y.mul(0.31))).mul(l));
-    })();
+    f.positionNode = wt(() => windPosition(n ? zr : We,m,o,t,ee,_))();
   }
   let i = s ? n ? 0.107 : 0.148 : 0.45;
   return f.emissiveNode = c.mul(i), f.outputNode = wt(() => {
@@ -2633,10 +2628,10 @@ function Aa(t, e, o) {
   // world-space vertices, and the pebbles have zero flexibility.
   const verge=a.verge=bl("verge",null,e);
   verge.positionNode=wt(() => {
-    const p=We,phase=p.x.mul(.65).add(p.z.mul(.37)).sub(e.time.mul(2.35));
+    const p=We,phase=p.x.add(p.z.mul(windSlope)).mul(.65).sub(e.time.mul(2.35));
     const gust=ee(phase).add(ee(phase.mul(2.15).sub(e.time)).mul(.34));
     const sway=gust.mul(Ft().y).mul(e.wind.x.add(.4)).mul(.135);
-    return p.add(_(sway,sway.abs().mul(-.16),sway.mul(.52)));
+    return p.add(_(sway,sway.abs().mul(-.16),sway.mul(windSlope)));
   })();
   verge.emissiveNode=xe.mul(.117);
   let f = a.timber = Xo(), u = bt(t.timber, Ft()).rgb;

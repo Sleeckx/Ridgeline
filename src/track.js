@@ -1,3 +1,4 @@
+import {placeFlag} from './course-flags.js'
 import * as T from 'three/webgpu'
 import {buildLandmarks} from './structures.js'
 import {buildBanks} from './riverside.js'
@@ -127,17 +128,7 @@ function railing(batch,items){
 function decor(o,items){
   railing(o.bark,items)
   for(const {r,u,type,side,h} of items.signs){
-    if(type==='flag'){
-      const [x,y,z]=pos(r,u),dx=.82*side*r.c,dz=.82*side*r.n
-      pole(o.post,r,u,.032,-.39,h,[.044,.045,.048])
-      // Several cloth strips keep the wind anchored to the pole.
-      for(let j=0;j<6;j++){
-        const a=j/6,b=(j+1)/6,t=o.flag
-        const at=(u,h)=>[x+dx*u,y+h,z+dz*u+.052*sin(u*8.15)]
-        t.quad(at(a,0),at(b,0),at(b,h),at(a,h),[.82,.8,.75],[a,0,b,1],[1.24,1.1,1])
-        const k=t.bend.length;t.bend[k-4]=t.bend[k-1]=a;t.bend[k-3]=t.bend[k-2]=b
-      }
-    }
+    if(type==='flag')placeFlag(o,r,u,h,pole,pos,shoulder)
     else if(type==='board'){
       pole(o.post,r,u,.057,-.27,1.05,[.083,.065,.044])
       billboard(o.board,r,u,1.2*side,1.59,.66,[1,1,1],undefined,r.a)

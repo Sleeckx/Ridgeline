@@ -1,3 +1,4 @@
+import {racePrint} from './course-flags.js'
 import {fitCamera} from './viewport.js'
 import {aircraft} from './aviation.js'
 import {prepareTrack,sectionGroup,warmOpening,warmLandmarks} from './track.js'
@@ -47,15 +48,7 @@ function art(){
     for(let i=0;i<3;i++)ctx.fillRect(i*24,0,16,56)
     ctx.restore()
   }
-  const flag=canvas(256,1024,(ctx,w,h)=>{
-    ctx.fillStyle='#171718';ctx.fillRect(0,0,8,h)
-    ctx.beginPath();ctx.moveTo(6,h*.82);ctx.lineTo(w-6,h*.75);ctx.lineTo(w-6,8);ctx.quadraticCurveTo(6,0,6,155);ctx.closePath()
-    ctx.clip();let g=ctx.createLinearGradient(0,0,w,0)
-    ;[[0,'#a1380b'],[.18,'#fd5d08'],[.46,'#ff942c'],[.62,'#ff7111'],[.9,'#d94c0a'],[1,'#ff7415']].forEach(([p,c])=>g.addColorStop(p,c))
-    ctx.fillStyle=g;ctx.fillRect(0,0,w,h)
-    ctx.fillStyle='#191b20';ctx.transform(1,-.74,0,1,0,0)
-    for(let j=0;j<3;j++)ctx.fillRect(0,474+j*85,w,48)
-  })
+  const flag=canvas(512,2048,racePrint)
   function sign(title){
     return canvas(1024,180,(ctx,w,h)=>{
       ctx.fillStyle='#12161b';ctx.fillRect(0,0,w,h)

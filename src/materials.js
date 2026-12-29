@@ -1,3 +1,4 @@
+import {windPosition} from './wind.js'
 import * as T from 'three/webgpu'
 import {Fn,If,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGeometry,positionLocal,cameraViewMatrix,normalWorldGeometry,output,normalize,pow,dot,sin,cos,abs,min,max,exp,clamp,saturate,smoothstep,mix,select,reflect,length,screenCoordinate,fract} from 'three/tsl'
 import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
@@ -252,14 +253,7 @@ function propMat(name,map,a){
   if(card){
     m.colorNode=vec4(albedo,tile.a)
     const rise=attribute('bend','float')
-    m.positionNode=Fn(()=>{
-      const pos=pine?positionLocal:positionGeometry
-      const phase=pos.x.mul(.28).add(pos.z.mul(.207)).add(a.time.mul(1.87))
-      const gust=sin(phase).add(sin(phase.mul(.57).add(a.time.mul(1.3))).mul(.48))
-      const amt=rise.mul(pine?.143:cloth?.092:.062).mul(a.wind.x.add(.36))
-      const wave=cloth?sin(uv().x.mul(8.7).add(a.time.mul(5.4)).add(pos.y.mul(1.83))).mul(uv().x):float(0)
-      return pos.add(vec3(gust.mul(.81),wave.mul(.28),wave.add(gust.mul(.31))).mul(amt))
-    })()
+    m.positionNode=Fn(()=>windPosition(pine?positionLocal:positionGeometry,rise,a,name,sin,vec3))()
   }
   const scatter=plants?(pine?.107:.148):.45
   // Translucent needles and fabric remain legible on backlit portions.

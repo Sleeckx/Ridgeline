@@ -1,3 +1,5 @@
+import {windX,windZ} from './wind.js'
+
 // Fabric artwork fills the entire UV island. The tapered crown, rippled
 // edge and swept hem are geometry so that the sun sees the same silhouette.
 export function racePrint(ctx,w,h){
@@ -47,18 +49,33 @@ export function racePrint(ctx,w,h){
   }
 }
 
-export function raceFlag(batch,base,row,side,height){
+// Set the upwind mast farther back to leave room for the free edge.
+// At the river the real bank drops below the extrapolated road shoulder.
+// Extend the foundation into it without burying the fabric in the slope.
+export function placeFlag(batches,row,offset,height,pole,position,ground){
+  const u=offset<0?offset-.58:offset
+  const base=position(row,u)
+  const sink=Math.min(0,ground(row,u)[1]-base[1])
+  pole(batches.post,row,u,.031,sink-.39,height+.04,[.028,.034,.046])
+  pole(batches.post,row,u,.045,sink-.18,sink+.34,[.13,.16,.17])
+  for(const v of [sink+.34,height*.19+.15,height-.13,height]){
+    pole(batches.post,row,u,.043,v,v+.045,[.61,.62,.56])
+  }
+  raceFlag(batches.flag,base,height)
+}
+
+export function raceFlag(batch,base,height){
   const [x,y,z]=base, cols=16, rows=20
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
     const u=i/cols,v=j/rows
-    const width=.95*u*side*(.98-.04*v)
+    const width=.95*u*(.98-.04*v)
     const top=height-.045-.16*u**5
-    const hem=height*.19+.22*u
-    const roll=(.058*Math.sin(u*8.6+1.4*v)+.023*Math.sin(u*17.9-3*v))*(.2+.8*u)
+    const hem=height*.19+.15+.22*u
+    const roll=(.058*Math.sin(u*8.6+1.4*v)+.023*Math.sin(u*17.9-3*v))*u
     const sag=height*.032*u*(.66+.34*Math.sin(5.2*u+v))
-    const p=[x+width*row.c-roll*row.n,y+hem+(top-hem)*v-sag,z+width*row.n+roll*row.c]
+    const p=[x+width*windX-roll*windZ,y+hem+(top-hem)*v-sag,z+width*windZ+roll*windX]
     const lit=.83+.21*v+.07*Math.sin(u*8.6+1.4*v)
-    const k=batch.point(p,side>0?u:1-u,v,[lit,lit*.98,lit*.95])
+    const k=batch.point(p,u,v,[lit,lit*.98,lit*.95])
     batch.bend[k]=u
     if(i&&j){
       const a=k-cols-2
