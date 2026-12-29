@@ -1,4 +1,4 @@
-import {route} from '../tracks.js'
+import {route,track} from '../tracks.js'
 import {line,verge,onSpan as onBridge} from '../course.js'
 import {
   Ca as RenderTarget, qa as HalfFloatType, za as ColorManagement, Ba as Vector4,
@@ -28,12 +28,26 @@ export function wetMetres({data,width,height}){
   return wet
 }
 
+export function poolMetres(route){
+  const wet=new Uint8Array(route.length+160)
+  const field=route.standingWater?.()
+  if(!field)return route.moisture?wet.fill(1):wet
+  const {rows,step,columns,data}=field
+  for(let j=0;j<rows;j++){
+    for(let i=0;i<columns;i++)if(data[(j*columns+i)*4]){
+      wet[Math.floor(j*step)]=1
+      break
+    }
+  }
+  return wet
+}
+
 // A tight secondary camera looking at the posed meshes, reflected across
 // the surveyed road plane. Its separate layer excludes the road itself,
 // water, dust and the first-person overlay. All moving parts keep their
 // current world transforms, lighting and HDR range in the reflection.
 export function riderMirror(renderer,scene,camera,trail){
-  const wet=route ? new Uint8Array(route.length+160).fill(1) : wetMetres(trail.image)
+  const wet=route?poolMetres(track.survey):wetMetres(trail.image)
   const view=camera.clone(),normal=new Vector3(),center=new Vector3()
   const transform=uniform(new Matrix4()),plane=uniform(new Vector4()),active=uniform(0)
   const clear=new Color(),target=new RenderTarget(1,1,{

@@ -276,6 +276,7 @@ static void drawBatch(Vertex* verts,int count,u32* index,int total,int material,
   }
   for(int i=0;i<count;i++){
     Vertex a=verts[i];
+    if(m->type==11&&a.b<0)a.y+=seaHeight(a,m->level[0]);
     if(m->type==11&&a.b>2){
       const Mip chart=m->level[0];
       float x=a.x+100,z=-a.z-1636;

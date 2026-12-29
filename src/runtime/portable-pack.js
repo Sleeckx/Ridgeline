@@ -1,6 +1,7 @@
 import * as T from './model-lib.js'
 import {line,LENGTH} from '../course.js'
 import {route} from '../tracks.js'
+import {shoreField} from './shore-field.js'
 
 // The portable rasterizer accepts one indexed material per draw. Its
 // projection scratch holds 28,672 vertices and its transform ring holds 512
@@ -62,13 +63,14 @@ function pieces(geo){
 
 // Canvas textures and generated data textures use the same mip builder in
 // p1. Preserve the source's row orientation when supplying its RGBA bytes.
-function pixels(width,height,data){
+function pixels(width,height,data,opaque=false){
   const canvas=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(width,height):
     typeof document!=='undefined'?document.createElement('canvas'):null
   if(!canvas)return null
   canvas.width=width;canvas.height=height
   const ctx=canvas.getContext('2d'),image=ctx.createImageData(width,height)
   image.data.set(data)
+  if(opaque)for(let i=3;i<image.data.length;i+=4)image.data[i]=255
   ctx.putImageData(image,0,0)
   return canvas
 }
@@ -131,30 +133,30 @@ function convert(source,part,dynamic,sun){
   return g
 }
 
-// Use the existing moving-water shader, including sky and near-bank
-// reflections. A constant deep-ocean chart replaces the inland shore atlas.
-// The waterline itself comes from the real terrain behind the water.
-function ocean(scene,height){
-  const data=new Uint8ClampedArray(4*4*4)
-  for(let i=0;i<data.length;i+=4)data.set([255,0,255,255],i)
-  const chart=pixels(4,4,data)
+// The same world-space survey as the GPU. Keep RGB intact across canvas
+// premultiplication, and map every pixel to its own contact instead of
+// averaging wakes across the large triangles on the outer shelf.
+function ocean(scene,root,height,waves){
+  const {width,height:rows,x0,z0,data,step,radius}=shoreField(root,{level:height,step:.6})
+  const chart=pixels(width,rows,data,true)
   if(!chart)return
   const material={name:'lake',map:{image:chart,flipY:false}}
-  const xs=[-8500,-2900,-1050,-410,-160,-73,-36,-23,-16,-11,-8,-6,-5,0,
-    5,6,8,11,16,23,36,73,160,410,1050,2900,8500]
+  const [kx,kz]=waves?.[0]??[.3,0]
+  const xs=[-8500,-2900,-1050,-410,-305,-265,-225,-185,-155,-130,-110,-92,-77,-64,-53,-44,
+    -37,-31,-26,-22,-18,-15,-12,-9,-7,-5,0,5,7,9,12,16,22,30,40,56,74,96,123,155,205,280,410,1050,2900,8500]
   const geometry=new T.BufferGeometry(),xyz=[],uv=[],rgb=[],normal=[],index=[]
   const stops=[-8100,-1700,-450,-180,-80]
-  for(let s=-30;s<LENGTH+165;s+=6)stops.push(s)
+  for(let s=-30;s<LENGTH+165;s+=4)stops.push(s)
   stops.push(LENGTH+220,LENGTH+400,LENGTH+1000,LENGTH+8200)
   for(let j=0;j<stops.length;j++){
     const s=stops[j],row=line(s)
     const z=row.z+Math.max(-35-s,0)-Math.max(s-LENGTH-175,0)
     for(let i=0;i<xs.length;i++){
       const x=row.x+xs[i],k=xyz.length/3
-      const swell=.061*Math.sin(.63*x+.57*z)+.039*Math.cos(1.47*x-.29*z)
-      xyz.push(x,height+swell,z);normal.push(0,1,0);uv.push(x*.082,z*.082)
-      const wave=Math.max(0,1-Math.abs(Math.abs(xs[i])-7)/9)
-      rgb.push(1,wave*(.22+.16*Math.cos(.51*z)),1.6)
+      xyz.push(x,height,z);normal.push(0,1,0)
+      uv.push((x-x0)/((width-1)*step),(z-z0)/((rows-1)*step))
+      // Negative B distinguishes an ocean from the inland lake and river.
+      rgb.push(kx,kz,-radius)
       if(i&&j)index.push(k-xs.length-1,k-xs.length,k,k-xs.length-1,k,k-1)
     }
   }
@@ -176,7 +178,7 @@ function visible(mesh){
   return true
 }
 
-export function portablePack(root,engine){
+export function portablePack(root,engine,waves){
   const batch=new T.Group(),parts=[],surface=surfaces()
   const sun=new T.Vector3().fromArray(route?.weather?.sun||[.25,.84,-.48]).normalize()
   const view=new T.Frustum(),clip=new T.Matrix4(),matrix=new T.Matrix4()
@@ -204,7 +206,7 @@ export function portablePack(root,engine){
     }
   })
   engine.scene.add(batch)
-  if(route?.weather?.sea!=null)ocean(engine.scene,route.weather.sea)
+  if(route?.weather?.sea!=null)ocean(engine.scene,root,route.weather.sea,waves)
   return function update(time,p,camera,quality,frame){
     if(route?.weather?.sea!=null)frame.basinVisible=true
     root.updateMatrixWorld()

@@ -1,1 +1,1 @@
-0.11.4 Load track selection and retry controls directly with the page. Includes Blacktide hot spring steam, 3D mud, tyre marks and offline track switching fixes.
+0.12.0 Waves break against rock faces, arches and the shipwreck. Blacktide puddles collect in low spots fed by rain and sea spray.

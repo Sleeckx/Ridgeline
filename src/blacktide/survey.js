@@ -1,3 +1,5 @@
+import {surveyDrainage} from '../drainage.js'
+
 // Survey in metres above mean sea level. The long straight through the
 // hull and the sea wall are tangent to the two landing ramps.
 const {sin,cos,abs,exp,min,max}=Math
@@ -33,8 +35,23 @@ function elevation(s){
 function road(r,u){
   const t=u/r.w
   const hard=span(r.s,1570,1580,1880,1890)
-  const rut=exp(-((abs(t)-.44)**2)*71)
-  return r.h+r.bank*u-.024*t*t+(1-hard)*(-.035*t*t-.051*rut+.014*sin(r.s*1.63+u*.88)+.011*cos(r.s*2.9+u*1.2))
+  // Shallow oblique settlement crosses the deck joints. Finer scouring
+  // varies the rim of each depression independently of the slab texture.
+  const s=r.s
+  let sink=0,dirt=0
+  if(hard){
+    const slump=earthNoise(s*.22-u*.14+29,u*.53+s*.057+17)
+    const scour=earthNoise(s*.65+u*.44,u*1.35-s*.18)
+    sink=max(0,.071*(slump-.39)+.021*(scour-.5))
+  }
+  if(hard<1){
+    const wander=.029*sin(s*.34)+.018*sin(s*.8+t)
+    const rut=exp(-((abs(t+wander)-.44)**2)*71)
+    const wear=earthNoise(s*.39-u*.22+19,u*.68+s*.12)-.5
+    const gravel=earthNoise(u*1.29-s*.25,s*.97+u*.22)-.5
+    dirt=-.035*t*t-.051*rut+.054*wear+.031*gravel
+  }
+  return r.h+r.bank*u-.024*t*t-hard*sink+(1-hard)*dirt
 }
 function shoulder(r,u,edge){
   const d=abs(u)-r.w,s=r.s
@@ -67,9 +84,8 @@ export const survey={
   forest:()=>0,openEdge:r=>r.s<665||r.s>1930&&r.s<2300
 }
 
-// Water still collects in the same swales. A separate, stationary field
-// describes the softer sediment between the pools. The tyres and the mesh
-// both sample it in metres along the trail and normalized half-widths.
+// A stationary field describes the sediment. The tyres and mesh sample
+// it in metres along the trail and normalized half-widths.
 function sediment(i,j){
   let n=Math.imul(i,0x297a2d39)^Math.imul(j,0x4973f715)
   n=Math.imul(n^(n>>>16),0x45d9f3b)
@@ -84,12 +100,24 @@ function earthNoise(x,y){
   return blend(left,right,v*v*(3-2*v))
 }
 
+// Effective rainfall after infiltration. The exposed concrete also catches
+// Atlantic spray from the seaward (-t) side. Roofs intercept the rain.
+function supply({s},t){
+  const rain=(.003+.013*span(s,675,760,1900,2010))*earthNoise(s*.014,3+.45*t)
+  const spray=span(s,1576,1584,1876,1884)*(.013-.01*t)*earthNoise(s*.081+9,t+18)
+  return (rain+spray)*(1-ease(.06,.52,survey.cover(s)))
+}
+
+let field
+export function standingWater(){
+  return field??=surveyDrainage(survey,supply)
+}
+
 export function moisture(s,t){
   const sand=span(s,655,745,1160,1300)
   const crossing=span(s,1577,1584,1876,1883)
   const wet=span(s,675,760,1900,2010)
-  const wash=sin(s*.216+t*1.72)+.53*cos(s*.518-t*4.4)+.43*sin(.72*s+6*t)
-  const puddle=ease(1.12-.72*wet,1.56-.55*wet,wash+.13*sin(21*t+.91*s))*(1-ease(.72,.93,abs(t)))
+  const puddle=standingWater().sample(s,t)
   const subsoil=.11+.43*wet+.25*sand+.16*cos(.056*s)**2
   // Leave the causeway clean even where waves flood the concrete.
   const earth=(1-span(s,1569,1580,1880,1891))*(1-ease(.69,.955,abs(t)))
@@ -113,6 +141,7 @@ survey.weather={
   soil:[.137,.076,.044],water:[.16,.41,.42],zenith:[.113,.216,.318],horizon:[.858,.575,.361]
 }
 survey.moisture=moisture
+survey.standingWater=standingWater
 survey.surf=p=>[
   (.115+.46*span(p.s,325,729,1910,2290))*(.81+.16*sin(.77*p.time)+.09*sin(1.17*p.time)),
   -.62*cos(p.heading),.66+.055*cos(p.time*.61)

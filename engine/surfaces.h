@@ -110,16 +110,62 @@ static inline Vec waveTint(u32 value){
   Vec t=rgb(value);
   return (Vec){t.x/255.f,t.y/255.f,t.z/255.f};
 }
+// Negative water kinds carry the coastal chart's range in metres.
+// Outside its survey, do not extend the last row of breakers to infinity.
+static inline Vec coast(Mip chart,float u,float v,float range){
+  if(u<0||u>1||v<0||v>1)return (Vec){range,0,0};
+  Vec q=rgb(sample(chart,u,v,0));
+  return (Vec){q.x*(range/255.f),q.y/127.5f-1,q.z/127.5f-1};
+}
+static inline float seaPhase(float x,float z,float kx,float kz){
+  return x*kx+z*kz-env[20]*root(9.81f*root(kx*kx+kz*kz));
+}
+// Propagate the returning crest from the impact point. Its phase agrees
+// with the incident crest at distance zero, so the water rises at contact.
+static inline float seaHeight(Vertex p,Mip chart){
+  Vec shore=coast(chart,p.u,p.v,-p.b);
+  float phase=seaPhase(p.x,p.z,p.r,p.g);
+  float normal=p.r*shore.y+p.g*shore.z;
+  float reflected=SAT(-normal/root(MAX(.0001f,p.r*p.r+p.g*p.g)))*(1-ramp(0,7,shore.x));
+  return .113f*sinfFast(phase)+.084f*reflected*sinfFast(phase-2*normal*shore.x);
+}
 static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,float kind,Vec ray,float z,float *alpha){
-  const int flow=kind>1.21f,current=kind>2;
+  const int ocean=kind<0,flow=ocean||kind>1.21f,current=kind>2;
   float clock=env[20],wind=clock*.009f;
   const float flats=current?1-ramp(2.5f,3.5f,kind):0,rapid=ramp(3.5f,4.5f,kind);
   const float x=env[17]+ray.x*z,w=env[19]+ray.z*z;
   const float near=1-ramp(9,53,z);
   const float sunlit=localCloud*(current?.43f+.57f*depth:1);
   Vec a,b;
-  float speed=0,fold=0,shore=0,shallows=0,ripple=0;
-  if(current){
+  float speed=0,fold=0,shore=0,shallows=0,ripple=0,turnX=0,turnZ=0;
+  if(ocean){
+    Vec edge=coast(chart,u,v,-kind);
+    shore=edge.x;
+    float kx=depth,kz=wake,k=root(MAX(.0001f,kx*kx+kz*kz));
+    float nx=edge.y,nz=edge.z,dot=(kx*nx+kz*nz)/k;
+    float local=1-ramp(0,7,shore),exposed=SAT(-dot);
+    float phase=seaPhase(x,w,kx,kz),back=phase-2*dot*k*shore;
+    // Project the incident velocity onto the tangent. Cross-fade two
+    // short advection steps to avoid indefinitely stretching the foam.
+    float vx=kx/k-local*dot*nx,vz=kz/k-local*dot*nz;
+    float t=frac(clock*.39f)-.5f,s=frac(t+1)-.5f;
+    Vec first=noiseField((x-3*t*vx)*.019f,(w-3*t*vz)*.019f);
+    Vec second=noiseField((x-3*s*vx)*.019f,(w-3*s*vz)*.019f);
+    a=blend(first,second,ABS(t)*2);
+    b=noiseField(w*.049f-wind,x*.049f-1.6f*wind);
+    float lift=.5f+.5f*sinfFast(phase);
+    float returning=.5f+.5f*sinfFast(back+2.7f*shore+b.y);
+    float spread=(1.03f+2.6f*exposed)*(.59f+.73f*lift)+MAX(0,3.2f*a.x-.88f);
+    wake=(1-ramp(.03f,spread,shore))*(.46f+.33f*exposed+.28f*lift)
+         +local*(.14f+.28f*exposed)*returning;
+    wake=SAT(wake);
+    shallows=1-ramp(.06f,2.4f,shore);
+    depth=.57f+.43f*(1-local);
+    // The reflected slope reverses only the normal component.
+    float forward=.12f*sinfFast(phase-1.571f),rebound=.092f*local*exposed*sinfFast(back-1.571f);
+    turnX=forward*kx+rebound*(kx-2*dot*k*nx);
+    turnZ=forward*kz+rebound*(kz-2*dot*k*nz);
+  }else if(current){
     float sx=x+100,sy=-w-1636;
     u32 field=riverSample(chart,sx,sy);
     float vx=((float)(field&255)-128)*(7.f/126),vy=((float)((field>>8)&255)-128)*(7.f/126);
@@ -155,6 +201,14 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
   const float soften=1-.63f*ramp(10,104,z);
   float dx=(.035f*(a.x+b.y-1)+swell)*soften*rough,dy=((.064f*(a.y+b.x-1)+swell)*rough+impact*rim*.081f)*soften;
   dx+=ripple*.009f*soften;dy+=ripple*.014f*soften;
+  if(ocean){
+    // Blend unresolved ripples into the horizon over their projected
+    // footprint to keep the near-horizontal reflections from striping.
+    float resolved=1-ramp(.23f,1.83f,z/(focal*MAX(.001f,ABS(ray.y))));
+    float chop=.28f+.72f*resolved;
+    dx=dx*chop+turnX*resolved;
+    dy=dy*chop+turnZ*resolved;
+  }
   if(current){
     float wave=(.112f+.209f*rapid+.34f*wake+.181f*speed)*(.21f+.79f*near)*(1-.53f*flats);
     dx=wave*(a.x-.5f+.61f*near*(b.y-.5f));
@@ -170,7 +224,7 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
   float shade=0;
   if(!current){
     reflected=nearMirror(ray,out,z,reflected,.87f*(1-impact));
-    if(shore<18){
+    if(!ocean&&shore<18){
       float t0=shore+.77f+dy*7;
       u32 first=shoreSample(chart,x+out.x*t0,w+out.z*t0,flow);
       float t1=t0+((first>>16)&255)*(20.f/255.f)+1.61f;
@@ -207,6 +261,7 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
     root(LERP(square(base.y)*light,square(reflected.y),f)+glow*.73f),
     root(LERP(square(base.z)*light,square(reflected.z),f)+glow*.47f)};
   float foam=impact*ramp(.63f,1.136f,rim+b.z*.51f);
+  if(ocean)foam=impact*(.22f+.78f*ramp(.66f,1.23f,rim+b.z*.45f+.37f*(b.y-.5f)));
   if(current){
     float lace=a.z*.64f+b.z*.4f-.32f;
     float streak=wake*.879f+lace*(near*.9f+.1f)+fold*(near*.47f+.53f);

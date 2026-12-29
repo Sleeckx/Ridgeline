@@ -20,9 +20,14 @@ test('soft earth occurs outside the standing pools, including on the starting hi
 
 test('mud thins at the verge and disappears on wet or dry concrete',()=>{
   for(let s=0;s<2400;s+=7)for(const t of [-1,1])assert.equal(moisture(s,t).clay,0)
-  for(let s=1580;s<=1880;s+=.5)for(const t of [-.44,0,.44])assert.equal(moisture(s,t).clay,0)
-  assert.ok(moisture(1636,0).puddle>.9)
-  assert.equal(moisture(1620,0).puddle,0)
+  let standing=false,drained=false
+  for(let s=1580;s<=1880;s+=.5)for(const t of [-.44,0,.44]){
+    const {clay,puddle}=moisture(s,t)
+    assert.equal(clay,0)
+    if(puddle>.9)standing=true
+    if(!puddle)drained=true
+  }
+  assert.ok(standing&&drained)
 })
 
 test('the soil relief and wet finish use separate surfaces on the causeway',async()=>{

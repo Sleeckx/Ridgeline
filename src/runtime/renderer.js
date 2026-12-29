@@ -2397,7 +2397,7 @@ async function p1(t, e) {
   const drawHangers=portableHangers(), hangerBatches=[];
   let lightAtlas;
   if (!e) {
-    let I = __RASTER__;
+    let I = route?.weather?.sea!=null ? __COASTAL__ : __RASTER__;
     e = Uint8Array.fromBase64 ? Uint8Array.fromBase64(I) : Uint8Array.from(atob(I), (V) => V.charCodeAt(0));
   }
   let n = (await WebAssembly.instantiate(e)).instance.exports, s = n.memory, r = t.getContext("2d", { alpha: false }), a = Jn(), f = a.getContext("2d", { willReadFrequently: true }), u = false, h = Number(n.__heap_base.value), c, i, m;

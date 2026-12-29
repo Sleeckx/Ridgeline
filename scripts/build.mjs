@@ -10,12 +10,16 @@ mkdirSync('dist/app',{recursive:true})
 // The raster ABI travels in the same immutable module as the JS renderer.
 // Split off the shared Three.js engine so both entry points stay small and
 // an update to game code can reuse the previous engine download offline.
-const bytes=read('dist/raster.wasm')
-const {instance}=await WebAssembly.instantiate(bytes)
-for(const name of ['instances','terrain','clouds','tileDepth','sky','particles']){
-  if(typeof instance.exports[name]!=='function')throw Error('Missing raster export '+name)
+async function raster(path,extra=[]){
+  const bytes=read(path)
+  const {instance}=await WebAssembly.instantiate(bytes)
+  for(const name of ['instances','terrain','clouds','tileDepth','sky','particles',...extra]){
+    if(typeof instance.exports[name]!=='function')throw Error(path+' missing raster export '+name)
+  }
+  return JSON.stringify(bytes.toString('base64'))
 }
-const result=await build({...options,define:{...define,__RASTER__:JSON.stringify(bytes.toString('base64'))},
+const result=await build({...options,define:{...define,__RASTER__:await raster('dist/raster.wasm',['trail']),
+    __COASTAL__:await raster('engine/coastal.wasm')},
   entryPoints:['src/game.js','src/render-worker.js','src/runtime/atmosphere.js'],metafile:true,
   entryNames:'[name]-[hash]',chunkNames:'module-[hash]',splitting:true,outdir:'dist/app',write:false})
 // Keep the launch screen self-contained even if a game dependency is missing.

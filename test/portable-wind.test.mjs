@@ -6,8 +6,8 @@ import {windVertex} from '../src/portable-sun.js'
 // Draw a patch at 80 pixels/metre. Compare actual rasterized eye depths
 // with the same patch posed by the portable shadow pass, without relying
 // on the compiler's internal vertex scratch layout.
-async function raster(){
-  const wasm=readFileSync(new URL('../dist/raster.wasm',import.meta.url))
+async function raster(path){
+  const wasm=readFileSync(new URL(path,import.meta.url))
   const {instance:{exports:r}}=await WebAssembly.instantiate(wasm)
   const size=128,eye=4
   r.memory.grow(3)
@@ -33,8 +33,9 @@ async function raster(){
   }
 }
 
-test('portable flags, boughs and grass match their wind-deformed shadow geometry',async()=>{
-  const draw=await raster()
+for(const path of ['../dist/raster.wasm','../engine/coastal.wasm'])
+test(path+' flags, boughs and grass match their wind-deformed shadow geometry',async()=>{
+  const draw=await raster(path)
   for(const type of [7,6,3])for(const [time,wind] of [[0,.31],[.73,1.35],[4.5,.8],[82.1,1.1]]){
     const actual=draw(type,time,wind),expected=draw(type,time,wind,true)
     if(type===7)assert.deepEqual(actual,draw(type,time,wind,false,true),'mirrored print moved the cloth')

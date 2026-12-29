@@ -1,3 +1,4 @@
+import {roadProfile} from './road-profile.js'
 import {route} from './tracks.js'
 export const LENGTH=route?.length??2400
 export const LOOKOUT_END=LENGTH+160
@@ -47,11 +48,6 @@ const keys=route?.turns||[
 export const jumps=route?.jumps||[[216,1.15,9],[416,.94,8],[474,1.5,10],[1051,.52,7],[1068,1.33,15],
   [1427,2.3,10],[1445,1.08,8],[1572,1.15,9],[1780,.38,12],[1933,.34,14],
   [2121,1.25,9],[2280,1.8,11],[2318,.89,9]]
-function heading(s){
-  const k=keys.findIndex(x=>x[0]>s)
-  const [a,u]=keys[k-1], [b,v]=keys[k]
-  return mix(u,v,(1-cos(Math.PI*(s-a)/(b-a)))/2)
-}
 export function shape(s){
   if(route)return route.shape(s)
   let h=2.8*sin(.019*s)+1.55*sin(.043*s)-1.2*sin(.08*s)+.29*cos(.115*s)+.14*sin(.18*s)
@@ -96,8 +92,7 @@ const rows=[]
 {
   let x=0,z=OFFSET
   for(let s=-OFFSET;s<=LOOKOUT_END+15;s+=STEP){
-    const a=heading(s),c=cos(a),n=sin(a),h=elevation(s)
-    const k=(heading(s+3)-heading(s-3))/6
+    const {a,k,bank}=roadProfile(keys,s),c=cos(a),n=sin(a),h=elevation(s)
     const gr=(elevation(s+.25)-elevation(s-.25))*2
     const width=3.36+.2*sin(s*.035)+.26*cos(s*.011)-.25*profile(s)+Math.abs(k)*12+smooth(64,106,s-LENGTH)*3.1
     const w=route?route.width(s,k):mix(width,3.54,smooth(500,520,s)*(1-smooth(648,662,s)))
@@ -105,7 +100,7 @@ const rows=[]
       let step=STEP*Math.sqrt(1-clamp(gr*gr,0,.7)),b=(a+rows.at(-1).a)*.5
       x+=step*sin(b);z-=step*cos(b)
     }
-    rows.push({s,x,z,h,a,c,n,k,gr,w,bank:clamp(-k*5,-.195,.195),f:forest(s)})
+    rows.push({s,x,z,h,a,c,n,k,gr,w,bank,f:forest(s)})
   }
   // Earthworks change horizontal length. Ease each graded stretch back
   // onto its surveyed control point (entry, exit, world X and Z) so the

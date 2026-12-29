@@ -14,4 +14,11 @@ export function resolveTrack(search){
   return tracks.find(x=>x.id===id)||tracks[0]
 }
 export const track=resolveTrack(globalThis.location?.search)
-export const route=track.survey
+// A dry route needs no rain sampler or surf ambience. Eagle Pass uses
+// the original inland survey and has no separate route object.
+const dry=Object.freeze({damp:0,clay:0,pool:0,puddle:0,wetness:0,grip:1})
+export function routeDefaults(survey){
+  if(!survey||survey.moisture&&survey.surf)return survey
+  return {...survey,moisture:survey.moisture??(()=>dry),surf:survey.surf??(()=>[0,0,1])}
+}
+export const route=routeDefaults(track.survey)
