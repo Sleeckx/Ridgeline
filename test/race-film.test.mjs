@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {raceFilm} from '../src/race-film.js'
 import {dronePath} from '../src/drone-path.js'
+import {line} from '../src/course.js'
 import {reset,step,STEP,beginCoast,coastStep} from '../src/physics.js'
 
 const close=(a,b,tolerance=.0003)=>assert.ok(Math.abs(a-b)<tolerance,a+' ≠ '+b)
@@ -34,6 +35,25 @@ test('a complete recorded run replays the original riding line, airborne poses, 
   }
   assert.equal(recording.opacity(0),0)
   assert.equal(recording.opacity(recording.duration),0)
+})
+test('drone footage stays at race speed over jumps, landmarks and the finish',()=>{
+  for(const s of [210,582,1293,1874,2217,2398]){
+    const p=reset(),film=raceFilm()
+    p.v=30
+    p.jump=s===210?1.5:0
+    for(let i=0;i<=120;i++){
+      p.s=s+(i-60)*STEP*p.v
+      p.y=line(p.s).h+p.jump
+      p.filmTime=10+i*STEP
+      film.record(p,STEP)
+    }
+    close(film.duration,1)
+    for(const t of [.125,.49,.5,.75,1]){
+      const shot=film.read(t)
+      close(shot.filmTime,10+t)
+      close(shot.s,s+(t-.5)*p.v)
+    }
+  }
 })
 test('interpolates through angular wrap, trims parked time and cuts across recoveries',()=>{
   const p=reset(),film=raceFilm()

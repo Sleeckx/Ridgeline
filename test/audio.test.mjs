@@ -82,6 +82,12 @@ test('wheel wash lowers dry rolling noise, pans with the rut and stops when mute
   assert.ok(wash.volume>.3&&wash.volume<.6&&wash.side.pan.target>0)
   assert.ok(gravel.volume<grit*.35&&wheels.volume<rolling*.65)
   const fast=wash.rate
+  const replay={...p,replay:{eye:[0,0,15],target:[0,0,0]}}
+  const rollingRate=wheels.rate
+  wheels.rate=1
+  mix.drive('replay',replay,true)
+  assert.equal(wheels.rate,rollingRate)
+  assert.ok(wheels.volume<rolling)
   p.v=8;mix.drive('race',p,true)
   assert.ok(wash.rate<fast&&wash.volume<.3)
   mix.drive('race',p,false)

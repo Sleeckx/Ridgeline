@@ -340,7 +340,8 @@ function drawFilm(){
 function projectFilm(now){
   if(mode!=='replay'||!showing||document.hidden||showing.paused)return
   const show=showing
-  const dt=show.last===null?0:clamp((now-show.last)*.001,0,.15)
+  // A missed display frame should skip ahead by the full elapsed time.
+  const dt=show.last===null?0:Math.max(0,(now-show.last)*.001)
   show.last=now
   show.time+=dt
   if(show.time>=film.duration){endFilm();return}

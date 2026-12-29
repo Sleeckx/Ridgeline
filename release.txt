@@ -1,1 +1,1 @@
-0.10.1 Soft real-time shadows follow the rider and bike across the trail, planks, raised curb and bridge rails in every riding view.
+0.10.2 Drone footage now plays at the original riding speed throughout the run.

@@ -284,7 +284,7 @@ export function filmingDrone(scene,material,portable=false){
     posePart(body,hull)
     for(let i=0;i<motors.length;i++){
       const {x,y,z,hand}=motors[i]
-      // Use only race-clock phase so replay, pause and slow motion agree.
+      // Use race time so the rotors stay in sync during replay and pause.
       const turn=hand*((253.7+i*2.7)*t+.73*sin(t*3.86+i)+i*1.22)
       local.makeRotationY(turn).setPosition(x,y,z)
       posePart(rotors[i],world.multiplyMatrices(hull,local))

@@ -8,8 +8,7 @@ const stop=LENGTH+121
 
 // Rider station, lead along the trail, lateral offset, lift and vertical
 // field of view. A negative lead trails the rider. Timing the moves to
-// landmarks preserves composition under braking, in slow motion and when
-// scrubbing a replay.
+// landmarks preserves composition under braking and during replay.
 const moves=[
   // Grid portrait, climb out over Skyline Ridge, then let the bike pass.
   [0,5.6,2.1,3.8,43],[45,9.3,.5,5,44],[72,7.3,-1.7,10,46],

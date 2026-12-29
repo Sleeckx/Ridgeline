@@ -134,7 +134,6 @@ export class Mix{
     const set=(name,volume,rate=1,fade=.056)=>{
       if(lens&&['motor','idle','high','gravel','wash','wheels'].includes(name)){
         volume*=proximity
-        rate*=.38+.62*p.rate
       }
       const fx=this.fx[name]
       if(!fx)return

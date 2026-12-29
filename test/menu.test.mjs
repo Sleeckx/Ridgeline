@@ -370,6 +370,9 @@ test('fullscreen follows the replay gesture and pauses in background and restore
   await Promise.resolve()
   const shot=tick(18)
   assert.equal(document.fullscreenElement,ui.game)
+  const beforeHitch=shot.filmTime
+  tick(1,4)
+  assert.ok(Math.abs(shot.filmTime-beforeHitch-.25)<.0001)
   const before=shot.s
   document.hidden=true;dispatch('visibilitychange')
   tick(1200)
