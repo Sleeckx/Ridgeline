@@ -1,7 +1,8 @@
 import {placeName,sector} from './course.js'
 
 const phaseNames=['count','race','coast','replay']
-const limits=[16.67,33.33,50,100]
+// 25 ms also catches missed 60 Hz callbacks rounded down to 33.2 or 33.3.
+const limits=[16.67,25,33.33,50,100]
 const worstLimit=12
 const round=n=>Number.isFinite(n)?Number(n.toFixed(3)):null
 

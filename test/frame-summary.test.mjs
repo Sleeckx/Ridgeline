@@ -28,7 +28,7 @@ test('phase timing uses completed intervals and strict thresholds, independent o
   assert.equal(race.p95Ms,100.075)
   assert.equal(race.p99Ms,100.095)
   assert.equal(race.maxMs,100.1)
-  assert.deepEqual(race.overMs,{'16.67':4,'33.33':3,'50':2,'100':1})
+  assert.deepEqual(race.overMs,{'16.67':4,'25':4,'33.33':3,'50':2,'100':1})
   assert.equal(coast.samples,1)
   assert.equal(coast.p50Ms,15)
   assert.equal(coast.p99Ms,15)

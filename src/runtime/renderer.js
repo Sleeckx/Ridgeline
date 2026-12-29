@@ -22,6 +22,7 @@ import {racePrint,raceFlag} from '../course-flags.js'
 import {alpineDetail} from '../alpine-detail.js'
 import {rescueHelicopter} from '../rescue.js'
 import {bridgeDetail} from '../bridge-detail.js'
+import {focusWater} from '../mirror-window.js'
 import {mirrorSize,clipMirror} from '../pc-graphics.js'
 import {presentation as Dc} from '../presentation.js'
 import { $ as Ms, $a as $1, $b as mi, A as Ce, Aa as W1, Ab as q, B as ys, Ba as zs, Bb as qe, C as z1, Ca as Ss, Cb as Kt, D as $n, Da as Bt, Db as oi, E as S1, Ea as oo, Eb as ni, F as $e, Fa as no, Fb as Mr, G as xs, Ga as so, Gb as si, H as ne, Ha as U1, Hb as kr, I as Vo, Ia as O1, Ib as We, J as Mn, Ja as de, Jb as zr, K as Eo, Ka as re, Kb as Gt, L as Jo, La as nn, Lb as Ft, M as Be, Ma as ce, Mb as co, N as A1, Na as As, Nb as bt, Oa as _1, Ob as jo, P as ps, Pa as ro, Pb as vo, Q as ws, Qa as Rs, Qb as ri, R as R1, Ra as H1, Rb as ii, S as to, Sa as Is, Sb as Ps, T as Po, Ta as xo, Tb as ci, U as Ut, Ua as Y1, Ub as ai, V as vs, Va as X1, Vb as li, W as Ts, Wa as Z1, Wb as ui, X as $o, Xa as Ds, Xb as fi, Y as I1, Ya as K1, Yb as Co, Z as D1, Za as Q1, Zb as Ls, _ as tn, _a as J1, _b as di, a as Me, aa as kn, ab as ti, ac as hi, b as se, ba as en, bb as Vs, bc as gi, c as Zo, ca as V1, cb as ei, d as je, da as E1, db as wt, dc as bi, e as bs, eb as we, f as Ko, fa as Rt, fb as Mt, ga as P1, gb as ft, ha as Lo, hb as _, i as K, ia as L1, ib as Pt, j as mt, ja as N1, jb as io, k as P, ka as F1, kb as ae, l as kt, la as j1, lb as _t, m as Jt, ma as C1, mb as Fo, na as vr, nb as ee, o as T1, oa as ts, ob as po, p as wr, pa as No, pb as Es, q as G, qa as on, qb as Ht, r as Qo, ra as B1, rb as Ge, s as $t, sa as G1, sb as wo, t as Re, ta as Tr, tb as xt, u as Ie, ua as es, ub as zn, v as bo, va as yo, vb as zt, w as Je, wa as eo, wb as ye, x as pe, xa as yt, xb as lt, y as M1, ya as q1, yb as os, z as k1, za as ks, zb as It } from "./landscape.js";
@@ -2355,6 +2356,7 @@ function ul(t) {
   }
 }
 export function waterMirrors(t, e, o, n, s) {
+  const surfaces=[], sight=new xo(), viewProjection=new Bt(), pass={};
   let a = new Uint8Array(768), f = new Rs(a, 192, 1, B1);
   f.wrapS = ts, f.magFilter = f.minFilter = No;
   let webGPU = t.backend.isWebGPUBackend === true, u = webGPU || t.backend.isWebGLBackend === true, h = u ? new Ss(1, 1, { type: on, depthBuffer: true, colorSpace: ks.workingColorSpace }) : null, c = u ? o.clone() : null, i = io(new Bt()), m = io(0), g = io(new yt(...di)), d = new yt(), y = new yt(), l = new _1(), b = new zs(), p = new zs(), x = -100, w = 0, T, v = io(new zs(0, 1, 0, 0)), S = io(0.42), M = new eo(), k = new yt(), R = wt(([A, I, V, E]) => {
@@ -2382,15 +2384,52 @@ export function waterMirrors(t, e, o, n, s) {
     if (rt <= 1e-5) return m.value = 0, T = void 0, false;
     clipMirror(c.projectionMatrix,b,rt,webGPU);
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert(), i.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    h.viewport.set(0,0,H,L);
+    h.scissorTest=false;
+    // Slower presets may reuse a capture for several camera poses.
+    if(A.quality==="Ultra" && surfaces.length){
+      viewProjection.multiplyMatrices(o.projectionMatrix,o.matrixWorldInverse);
+      sight.setFromProjectionMatrix(viewProjection,o.coordinateSystem,o.reversedDepth);
+      if(!focusWater(h,c,surfaces,sight,i.value,v.value,S.value)){
+        m.value=0;
+        T=undefined;
+        return false;
+      }
+    }
+    const counters=t.info?.render, calls=counters?.drawCalls, triangles=counters?.triangles;
+    const start=performance.now();
     let X = t.getRenderTarget();
     try {
       t.setRenderTarget(h), t.render(e, c);
     } finally {
       t.setRenderTarget(X);
     }
+    pass.drawMs=performance.now()-start;
+    pass.calls=counters?.drawCalls-calls;
+    pass.triangles=counters?.triangles-triangles;
     return k.copy(o.position), M.copy(o.quaternion), T = Q, true;
   }
-  return { reflected: R, update: N, get target() {
+  // Ultra renders the main scene with MSAA, but the water camera uses
+  // a separate single-sample pipeline. Prepare its actual target without
+  // publishing a reflection until the first real water capture.
+  async function warm(width,height,quality) {
+    if (!u || quality !== "Ultra" || width <= 1 || height <= 1) return;
+    h.setSize(...mirrorSize(width,height,quality,false));
+    c.copy(o,false);
+    c.layers.set(1);
+    c.coordinateSystem=t.coordinateSystem;
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+    const previous=t.getRenderTarget(), face=t.getActiveCubeFace?.(), level=t.getActiveMipmapLevel?.();
+    try {
+      t.initRenderTarget?.(h);
+      t.setRenderTarget(h);
+      await t.compileAsync(e,c);
+    } finally {
+      t.setRenderTarget(previous,face,level);
+    }
+  }
+  return { reflected: R, update: N, surfaces, pass, warm, get target() {
     return m.value ? h : null;
   } };
 }
@@ -2651,14 +2690,17 @@ function Ea(t, e, o) {
     s.distant = f, n.geometry.setDrawRange(f ? s.full : 0, f ? s.far : s.full);
   }
 }
-function kl(t, e) {
+function kl(t, e, surfaces) {
   let o = t.geometry, n = o.attributes.position, s = o.userData.columns - 1, r = t.userData.range, a = o.index.array, f = new a.constructor(a.length), u = new yt();
+  // Narrow water patches are much less likely to cross the reflected
+  // eye when following the nearby bank. Keep the coarser terrain grid.
+  const tile=t.userData.watercourse ? 4 : 8;
   function h(m, g, d) {
     let y = g / (d * 6), l = [], b = m;
-    for (let p = 0; p < y; p += 8) for (let x = 0; x < d; x += 8) {
+    for (let p = 0; p < y; p += tile) for (let x = 0; x < d; x += tile) {
       let w = new O1(), T = 0;
       if (e) {
-        let v = Math.min(y, p + 4) * (d + 1) + Math.min(d, x + 4);
+        let v = Math.min(y, p + tile/2) * (d + 1) + Math.min(d, x + tile/2);
         T = Math.atan2(n.getX(v), 600 - n.getZ(v));
       }
       l.push({ box: w, x, y: p, angle: T, start: 0 });
@@ -2667,7 +2709,7 @@ function kl(t, e) {
     for (let p of l) {
       let { x, y: w, box: T } = p;
       p.start = b;
-      let v = Math.min(d, x + 8), S = Math.min(y, w + 8);
+      let v = Math.min(d, x + tile), S = Math.min(y, w + tile);
       for (let M = w; M < S; M++) {
         let k = m + 6 * (M * d + x), R = k + 6 * (v - x);
         if (f.set(a.subarray(k, R), b), b += R - k, m) for (let N = k; N < R; N++) T.expandByPoint(u.fromBufferAttribute(n, a[N]));
@@ -2679,6 +2721,7 @@ function kl(t, e) {
     return { blocks: l, end: b };
   }
   let c = h(0, r?.full ?? a.length, s), i = r && h(r.full, r.far, r.farColumns - 1);
+  if(t.userData.watercourse)surfaces.push({mesh:t,blocks:c.blocks});
   return o.index.array = f, (m) => {
     let { blocks: g, end: d } = r?.distant ? i : c, y = 0, l = g.length;
     for (; y < l && !m.intersectsBox(g[y].box); ) y++;
@@ -2687,10 +2730,10 @@ function kl(t, e) {
     o.setDrawRange(b, (g[l]?.start ?? d) - b), t.visible = y < l;
   };
 }
-function Pa(t) {
+function Pa(t, surfaces) {
   let e = new xo(), o = new Bt(), n = [];
   return t.traverse((s) => {
-    s.isMesh && !s.castShadow && s.geometry.userData.columns && n.push({ mesh: s, trim: kl(s, s.material.name === "massif") });
+    s.isMesh && !s.castShadow && s.geometry.userData.columns && n.push({ mesh: s, trim: kl(s, s.material.name === "massif", surfaces) });
   }), (s, r, a) => {
     o.multiplyMatrices(a.projectionMatrix, a.matrixWorldInverse), e.setFromProjectionMatrix(o, a.coordinateSystem, a.reversedDepth);
     for (let { mesh: f, trim: u } of n) f.userData.watercourse && !f.visible || f.parent.visible && f.layers.test(a.layers) && u(e);
@@ -2880,11 +2923,14 @@ async function _4(t, e, o = {}) {
     if (!i.software) i.updateFrame();
     ot(z, U, O, nt, at), tt.commit(), i.software ? i.render(T, v, A, X) : et.draw(F, W, A);
   }
-  if (ct(), !i.software) {
-    let z = Pa(T), U = Vr();
+  if (ct(!i.software && F === "Ultra" ? o.initialScale : undefined), !i.software) {
+    let z = Pa(T, k.surfaces), U = Vr();
     ot(U, false, false, Ar(U), 1), ut.draw(U, true, 0, true), $(true);
     try {
-      await ac(j, Z, () => lc(T, et.compile));
+      await ac(j, Z, () => lc(T, async () => {
+        await et.compile();
+        await k.warm(tt.width,tt.height,F);
+      }));
     } catch (O) {
       console.warn("Shader warmup unavailable", O.message);
     } finally {
@@ -2900,6 +2946,7 @@ async function _4(t, e, o = {}) {
   get nearShadowWidth(){return M?.sunMask.shadow.intensity ? M.sunMask.shadow.mapSize.x : 0},
   get farShadowWidth(){return M?.distantMask.shadow.intensity ? M.distantMask.shadow.mapSize.x : 0},
   get mirrorUpdated(){return mirrorUpdated},
+  get mirrorPass(){return mirrorUpdated ? k.pass : null},
   get mirror() {
     return k?.target;
   } };

@@ -11,7 +11,8 @@ function setup(worker=false,backend){
     renderer:{software:worker,completedFrames:worker?0:undefined,backend,
       info:{render:{drawCalls:257,triangles:1048225,frameCalls:7},memory:{total:9*1048576}}},
     draw(...args){calls.push(args[5]);time+=3},
-    mirrorUpdated:true,mirror:{width:1600,height:900},nearShadowWidth:4096,farShadowWidth:2048,samples:4,
+    mirrorUpdated:true,mirror:{width:1600,height:900,scissorTest:true,scissor:{width:800,height:450}},
+    mirrorPass:{drawMs:1.75,calls:47,triangles:260450},nearShadowWidth:4096,farShadowWidth:2048,samples:4,
     snapshot:{cameraView:'chase',visibleProps:304,propTriangles:50211,whitewater:true}
   }
   const log=performanceLog('test',true,()=>time)
@@ -72,6 +73,10 @@ test('station, movement, actual draw costs and player markers survive page break
   assert.equal(peak.props,304)
   assert.equal(peak.resourceMiB,9)
   assert.equal(peak.mirrorUpdated,1)
+  assert.equal(peak.mirrorAreaPct,25)
+  assert.equal(peak.mirrorDrawMs,1.75)
+  assert.equal(peak.mirrorDrawCalls,47)
+  assert.equal(peak.mirrorTriangles,260450)
   assert.equal(peak.physicsSteps,1)
   assert.equal(peak.gpuMs,null)
   assert.equal(rows[513].intervalMs,null)

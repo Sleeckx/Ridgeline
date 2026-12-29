@@ -13,7 +13,7 @@ const columns=[
   'yawRad','pitchRad','quality','device','renderWidth','renderHeight','scale','drawCalls','triangles',
   'renderPasses','props','propTriangles','mirrorWidth','mirrorHeight','mirrorUpdated','nearShadowWidth',
   'farShadowWidth','msaaSamples','waterVisible','hdr','resourceMiB','textures','geometries','programs',
-  'heapMiB','sound','assist','reducedMotion'
+  'heapMiB','sound','assist','reducedMotion','mirrorAreaPct','mirrorDrawMs','mirrorDrawCalls','mirrorTriangles'
 ]
 const c=Object.fromEntries(columns.map((name,i)=>[name,i]))
 const names={phase:phases,camera:cameras,quality:graphicsPresets}
@@ -194,6 +194,13 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
       row[c.textures]=memory?.textures;row[c.geometries]=memory?.geometries;row[c.programs]=memory?.programs
       row[c.mirrorWidth]=mirror?.width??0;row[c.mirrorHeight]=mirror?.height??0
       row[c.mirrorUpdated]=Number(world.mirrorUpdated)
+      if(world.mirrorUpdated&&mirror){
+        const pass=world.mirrorPass
+        row[c.mirrorAreaPct]=mirror.scissorTest?100*mirror.scissor.width*mirror.scissor.height/(mirror.width*mirror.height):100
+        row[c.mirrorDrawMs]=pass?.drawMs
+        row[c.mirrorDrawCalls]=pass?.calls
+        row[c.mirrorTriangles]=pass?.triangles
+      }
       row[c.nearShadowWidth]=world.nearShadowWidth;row[c.farShadowWidth]=world.farShadowWidth
       row[c.msaaSamples]=world.samples
     }
@@ -221,6 +228,7 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
         'intervalMs measures consecutive animation callbacks or completed worker frames. It does not measure physical display refreshes. First frames after breaks and unconfirmed worker draws have null intervals.',
         'cpuMs is main-thread work, updateMs precedes the draw, drawMs measures the synchronous draw or worker submission. workerDelayMs includes queueing, rasterization and message delivery.',
         'gpuMs samples asynchronous GPU timestamps where supported. Null means not sampled or unavailable. resourceMiB counts renderer-tracked resources, not total VRAM.',
+        'mirrorAreaPct is the percent of the full water target inside the capture rectangle. mirrorDrawMs, mirrorDrawCalls and mirrorTriangles are the synchronous render and submissions during that capture, including any nested shadow work. They are part of the frame totals.',
         'Render counts include extra passes. Mirror dimensions can reflect a reused target. Markers refer to the most recent frame when M was pressed.'
       ],columns,frames:rows
     }

@@ -185,7 +185,7 @@ function recoverRenderer(message){
   mount()
 }
 function mount(){
-  if(!worldTask)worldTask=openWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality},recoverRenderer).then(w=>{
+  if(!worldTask)worldTask=openWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality,initialScale:ratio()},recoverRenderer).then(w=>{
     world=w;pace=null;rememberedScale=undefined
     if(log)log.attach(w,$('world'))
     if(w.renderer.completedFrames!=null)w.renderer.onPerformanceFrame=sample=>log?.workerFrame(sample)
