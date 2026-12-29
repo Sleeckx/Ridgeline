@@ -174,10 +174,10 @@ function meadows(group){
   }
 }
 
-export function wildlife(scene,assets){
+export function wildlife(scene,assets,engine){
   const group=new T.Group()
   group.name='Blacktide · Living coast'
-  const turf=meadows(group), birds=gulls(group), steam=springs(group)
+  const turf=meadows(group), birds=gulls(group), steam=springs(group,engine?.light,assets?.rock)
   scene.add(group)
   return function update(timeSeconds,p,camera,quality){
     turf(timeSeconds,p,camera,quality)

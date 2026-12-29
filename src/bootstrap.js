@@ -1,18 +1,33 @@
-// Keep startup independent of the renderer. If a browser loses a cached
-// module halfway through an update, leave a working recovery action.
+import {setupTracks} from './track-menu.js'
+
 const script=document.querySelector('script[data-game]')
-const recovering=()=>{
-  const url=new URL(location.href)
-  url.searchParams.set('update',Date.now())
-  location.replace(url)
+const page=new URL(location.href),tracks=__TRACK_MENU__
+const track=tracks.find(t=>t.id===page.searchParams.get('track'))||tracks[0]
+setupTracks(tracks,track)
+
+const preparing=document.getElementById('preparing')
+let repairing=false
+async function retry(){
+  if(repairing)return
+  if(navigator.onLine===false){preparing.textContent='Reconnect to retry the download';return}
+  repairing=true
+  preparing.textContent='Retrying download…'
+  // Reload the exact import URLs. A new document is needed to discard the
+  // failed module map. A stale shell may also reference files now gone.
+  await Promise.allSettled(script.dataset.repair.split(' ').map(async path=>{
+    const response=await fetch(new URL(path,document.baseURI),{cache:'reload',signal:AbortSignal.timeout(12000)})
+    await response.arrayBuffer()
+  }))
+  page.searchParams.set('update','retry-'+Date.now())
+  location.replace(page)
 }
 import(new URL(script.dataset.game,document.baseURI).href).catch(error=>{
-  console.error('Eagle Pass startup',error)
-  const preparing=document.getElementById('preparing')
-  preparing.textContent='Game download interrupted'
+  console.error(track.name+' startup',error)
+  const network=error.name==='NetworkError'||error.name==='TypeError'&&
+    /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module/i.test(error.message)
+  preparing.textContent=network?'Game download interrupted':'Game could not start'
   const button=document.getElementById('start')
-  button.textContent='Retry download'
-  button.onclick=recovering
-  document.getElementById('tourBtn').onclick=recovering
-  document.getElementById('settings').onclick=recovering
+  button.textContent=network?'Retry download':'Reload game'
+  button.onclick=document.getElementById('tourBtn').onclick=document.getElementById('settings').onclick=retry
+  if(network&&!page.searchParams.get('update')?.startsWith('retry-'))retry()
 })

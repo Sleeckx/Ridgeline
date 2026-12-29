@@ -67,17 +67,42 @@ export const survey={
   forest:()=>0,openEdge:r=>r.s<665||r.s>1930&&r.s<2300
 }
 
-// A continuous, sampleable contact patch. The road material and the tyre
-// read the same swales in the sand, seep lines and flooded concrete bays.
+// Water still collects in the same swales. A separate, stationary field
+// describes the softer sediment between the pools. The tyres and the mesh
+// both sample it in metres along the trail and normalized half-widths.
+function sediment(i,j){
+  let n=Math.imul(i,0x297a2d39)^Math.imul(j,0x4973f715)
+  n=Math.imul(n^(n>>>16),0x45d9f3b)
+  return ((n^(n>>>16))>>>0)/4294967296
+}
+
+function earthNoise(x,y){
+  const i=Math.floor(x),j=Math.floor(y)
+  const u=x-i,v=y-j
+  const left=blend(sediment(i,j),sediment(i+1,j),u*u*(3-2*u))
+  const right=blend(sediment(i,j+1),sediment(i+1,j+1),u*u*(3-2*u))
+  return blend(left,right,v*v*(3-2*v))
+}
+
 export function moisture(s,t){
   const sand=span(s,655,745,1160,1300)
   const crossing=span(s,1577,1584,1876,1883)
   const wet=span(s,675,760,1900,2010)
   const wash=sin(s*.216+t*1.72)+.53*cos(s*.518-t*4.4)+.43*sin(.72*s+6*t)
   const puddle=ease(1.12-.72*wet,1.56-.55*wet,wash+.13*sin(21*t+.91*s))*(1-ease(.72,.93,abs(t)))
-  const damp=.11+.43*wet+.25*sand+.16*cos(.056*s)**2
-  const clay=sand*(.24+.32*puddle)+.065*damp
-  return {damp,clay,pool:puddle,puddle,wetness:min(1,damp+.54*puddle),grip:1-.087*sand-.105*crossing-.035*puddle}
+  const subsoil=.11+.43*wet+.25*sand+.16*cos(.056*s)**2
+  // Leave the causeway clean even where waves flood the concrete.
+  const earth=(1-span(s,1569,1580,1880,1891))*(1-ease(.69,.955,abs(t)))
+  const wander=.029*sin(s*.34)+.018*sin(s*.8+t)
+  const d=abs(abs(t+wander)-.44)
+  const rut=1-ease(.032,.163,d)
+  const seep=earthNoise(s*.047+71,t*1.78+21)
+  const churn=earthNoise(s*.169-3,t*4.9+1.23*seep)
+  const grit=earthNoise(s*.58,t*9.7)
+  const patch=ease(.257,.743,.56*seep+.29*churn+.15*grit)
+  const clay=earth*min(.98,.14+.58*patch+.137*rut+.092*wet+.096*sand+.185*puddle)
+  const damp=min(.98,subsoil+.36*clay)
+  return {damp,clay,rut,pool:puddle,puddle,wetness:min(1,damp+.54*puddle),grip:1-.087*sand-.105*crossing-.035*puddle}
 }
 const az=-.71,alt=.218
 survey.weather={
@@ -85,7 +110,7 @@ survey.weather={
   sky:{horizon:[.9,.76,.54],zenith:[.225,.395,.52],rim:[.57,.246,.05]},
   marine:.00215,sunIntensity:6.7,ambientIntensity:.783,environmentIntensity:.58,
   haze:[.226,.306,.371],fog:.00104,sea:0,wind:1.55,
-  soil:[.051,.045,.043],water:[.16,.41,.42],zenith:[.113,.216,.318],horizon:[.858,.575,.361]
+  soil:[.137,.076,.044],water:[.16,.41,.42],zenith:[.113,.216,.318],horizon:[.858,.575,.361]
 }
 survey.moisture=moisture
 survey.surf=p=>[

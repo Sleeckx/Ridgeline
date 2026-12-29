@@ -1,5 +1,5 @@
-import {track,route} from './tracks.js'
-import {setupTracks,trackNumber} from './track-menu.js'
+import {tracks,track,route} from './tracks.js'
+import {setupTracks} from './track-menu.js'
 import {tourPose} from './tour.js'
 import {dronePath} from './drone-path.js'
 import {raceFilm} from './race-film.js'
@@ -22,7 +22,7 @@ const awake=keepScreenAwake(window,held=>{
   const status=$('screenState')
   if(status)status.textContent=held?' · Screen awake':''
 })
-setupTracks()
+const trackNumber=setupTracks(tracks,track)
 const storage='ridgeline.1'
 let data={adaptiveUltra:true,edgeView:true,chase:false,sound:true,quality:'Ultra',steeringAssist:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}

@@ -1,7 +1,9 @@
-import {tracks,track} from './tracks.js'
-export const trackNumber=String(tracks.indexOf(track)+1).padStart(2,'0')
-export function setupTracks(){
+// Both the small launch bundle and the game can initialize the menu.
+export function setupTracks(tracks,track){
   const $=s=>document.querySelector(s)
+  const rail=$('#trackPicker')
+  const trackNumber=String(tracks.indexOf(track)+1).padStart(2,'0')
+  if(rail.dataset.track===track.id)return trackNumber
   const name=track.name
   document.title=name+' · Ridgeline MX PC'
   $('#home').setAttribute('aria-label',name)
@@ -15,7 +17,7 @@ export function setupTracks(){
   $('#tour .brand').textContent=name.toUpperCase()
   $('#personal + span').textContent=name
   $('#world').setAttribute('aria-label','View from the grid at '+name)
-  const rail=$('#trackPicker')
+  rail.replaceChildren()
   for(const [i,t] of tracks.entries()){
     const link=document.createElement('a'),index=document.createElement('span'),title=document.createElement('b')
     const url=new URL(location.href)
@@ -32,4 +34,6 @@ export function setupTracks(){
     link.append(index,title)
     rail.append(link)
   }
+  rail.dataset.track=track.id
+  return trackNumber
 }

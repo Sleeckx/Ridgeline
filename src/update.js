@@ -21,6 +21,7 @@ export function handleReleases(changed,notify){
     history.replaceState(null,'',clean)
   }
   const sw=navigator.serviceWorker,tracked=new WeakSet()
+  let activating=null
   const identify=target=>new Promise(resolve=>{
     if(!target||target.state==='redundant'){resolve(null);return}
     const channel=new MessageChannel()
@@ -80,8 +81,11 @@ export function handleReleases(changed,notify){
   }
   if(sw&&isSecureContext){
     sw.addEventListener('controllerchange',()=>{
-      if(applying){applying=false;freshPage()}
-      else if(compare(latest,version)>0)show()
+      // Only a requested handover can reload this tab. The normal route
+      // lets that worker serve the shell it staged with its own modules.
+      if(activating&&sw.controller===activating){
+        activating=null;applying=false;location.reload()
+      }else if(!applying&&compare(latest,version)>0)show()
     })
     ;(async()=>{
       const reg=await sw.getRegistration()
@@ -132,16 +136,25 @@ export function handleReleases(changed,notify){
         }
         pending=registration?.waiting||worker
       }
-      if(pending&&pending.state==='installed'&&await identify(pending)===latest){
-        notify('Applying update…')
-        pending.postMessage({type:'activate'})
-        setTimeout(()=>{if(applying){applying=false;navigator.onLine?freshPage():location.reload()}},5500)
-      }else if(registration?.installing){
+      if(pending&&await identify(pending)===latest){
+        if(sw.controller===pending){location.reload();return}
+        if(pending.state==='installed'){
+          notify('Applying update…')
+          activating=pending
+          pending.postMessage({type:'activate'})
+          setTimeout(()=>{
+            if(activating!==pending)return
+            activating=null;applying=false;freshPage()
+          },5500)
+          return
+        }
+      }
+      if(registration?.installing){
         applying=false;notify('Still downloading. Tap Update again shortly.')
       }else{
         if(!navigator.onLine){notify('Connect to download this update.');applying=false;return}
         freshPage()
       }
-    }catch{applying=false;notify('Update interrupted. Tap Update to retry.')}
+    }catch{activating=null;applying=false;notify('Update interrupted. Tap Update to retry.')}
   }
 }

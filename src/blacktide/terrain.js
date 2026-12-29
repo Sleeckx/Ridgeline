@@ -2,6 +2,7 @@ import {ribbon,terrainVisibility,joinTrail} from '../runtime/terrain.js'
 import * as T from '../runtime/model-lib.js'
 import {line,pos,smooth,mix,random} from '../course.js'
 import {basalt} from './terrain-basalt.js'
+import {moisture} from './survey.js'
 
 const {abs,min,max,sin,cos,floor,hypot}=Math
 const vents=[[34,8.5],[123,-6.8],[236,8.4],[331,-6.6],[389,8.4]]
@@ -108,17 +109,45 @@ function bankColor(r,u,point,offset){
   return tint(col,(1+.23*patches+.15*rough)*(1-.68*wet))
 }
 
-function road(r,i){
+// Keep the broad mud patches in the common vertex colours so the portable
+// renderer sees the same dark ruts and raised, drier seams as the GPU.
+function road(r,i,soil,offset){
   const t=(i-14)/14,s=r.s
   const u=t*(r.w+fray(r,Math.sign(t))*smooth(.72,1,abs(t)))
+  const {clay,rut,wetness,pool}=moisture(s,t)
   const coast=span(s,650,724,1160,1230)
-  const wear=smooth(.25,.04,abs(abs(t)-.44))
   const speckle=noise(u*.75,s*.44)+.45*noise(u*2.3,s*1.6)
   const edge=smooth(.74,.99,abs(t)+.064*speckle)
-  const shade=(1+.087*speckle+.13*noise(s*.08,t*1.2))*(1-.15*wear)
-  const color=blend([.44,.63,.88],[.215,.31,.43],coast)
-  const col=tint(blend(color,[.26,.37,.49],edge),shade)
-  return [pos(r,u),col,u*.157+.033*sin(s*.16),s*.157,(t+1)/2]
+  const saturation=smooth(.19,.79,clay+.096*speckle)
+  const ash=blend([.61,.62,.65],[.27,.312,.36],coast)
+  const mud=blend([.86,.423,.204],[.463,.259,.161],coast)
+  const colour=blend(ash,mud,saturation)
+  const shade=(1+.121*speckle+.124*noise(s*.08,t*1.2))*
+    (1-.237*rut-.186*wetness-.12*pool)
+  const col=tint(blend(colour,[.26,.37,.49],edge),shade)
+  const point=pos(r,u)
+  // Low sidewalls where knobs displace soft soil. Preserve the measured
+  // camber and both lane boundaries. Surface relief never exceeds 13 mm.
+  const roll=sin(s*.34)*.029+sin(s*.8+t)*.018
+  const ridge=1-smooth(.012,.065,abs(abs(abs(t+roll)-.44)-.129))
+  const lift=.009*ridge-.004*noise(s*1.71,u*1.57)-.005*noise(s*.84,u*3.1)
+  point[1]+=min(.013,lift)*clay*(1-pool)
+  soil[offset]=Math.round(255*clay)
+  soil[offset+1]=Math.round(255*rut)
+  soil[offset+2]=Math.round(255*wetness)
+  soil[offset+3]=Math.round(255*pool)
+  return [point,col,u*.157+.033*sin(s*.16),s*.157,(t+1)/2]
+}
+
+function laneRibbon(scene,a,b,material,hard){
+  const step=.5,columns=29
+  const soil=hard?null:new Uint8Array((Math.round((b-a)/step)+3)*columns*4)
+  let offset=0
+  const sample=hard?slab:(r,i)=>road(r,i,soil,4*offset++)
+  const lane=ribbon(scene,a,b,step,columns,sample,material,'race-surface',{race:true,lod:true})
+  if(soil)lane.geometry.setAttribute('soilState',new T.BufferAttribute(soil,4,true))
+  lane.userData.hardEdge=hard
+  return lane
 }
 
 function slab(r,i){
@@ -288,8 +317,7 @@ export function terrain(scene,assets){
   marks.sort((a,b)=>a-b)
   for(let k=1;k<marks.length;k++){
     const a=marks[k-1],b=marks[k],hard=a>=1580&&b<=1880
-    const lane=ribbon(scene,a,b,.5,29,hard?slab:road,hard?concrete:track,'race-surface',{race:true,lod:true})
-    lane.userData.hardEdge=hard
+    const lane=laneRibbon(scene,a,b,hard?concrete:track,hard)
     const banks=[-1,1].map(side=>ribbon(scene,a,b,.5,inner.length,vergeSample(side),soil,'Lava field',{lod:true}))
     if(!hard)joinTrail(lane,banks,(s,t)=>band(s*.46,9*t))
     const detail=basalt(scene,a,b,{rock:stone,earth,vegetation,noise,vents,capeLip})

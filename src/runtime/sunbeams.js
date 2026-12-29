@@ -1,3 +1,4 @@
+import {steamVolume} from './steam.js'
 import {GALLERY as gallery} from '../course.js'
 // Use the runtime's own Three/TSL instance so all texture bindings, nodes
 // and the main scene's shadow atlas belong to the same renderer.
@@ -28,6 +29,7 @@ export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0,ext
   const sunView=uniform(new Vector3())
   const clearColor=new Color()
   const reach=uniform(42),density=uniform(0),bias=uniform(0)
+  const steam=atmosphere.steam?.length?steamVolume(atmosphere.steam):null
   const samples=40
   let shadowTex,blank=false
 
@@ -53,7 +55,8 @@ export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0,ext
       const point=inverseProjection.mul(clip).toVar()
       const magnitude=length(point.xyz).toVar()
       const ray=point.xyz.div(max(magnitude,1e-6)).toVar()
-      const distance=min(reach,magnitude.div(max(point.w,1e-6))).toVar()
+      const surface=magnitude.div(max(point.w,1e-6)).toVar()
+      const distance=min(reach,surface).toVar()
       const step=distance.div(samples).toVar()
 
       // A stable substep offset breaks up slice bands without temporal noise.
@@ -78,7 +81,16 @@ export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0,ext
       })
       const cosine=dot(ray,sunView).clamp(0,1)
       const phase=cosine.mul(cosine).mul(cosine).mul(1.34).add(.68)
-      return vec4(vec3(1,.713,.396).mul(fog.mul(step).mul(density).mul(phase)),1)
+      const shafts=vec3(1,.713,.396).mul(fog.mul(step).mul(density).mul(phase))
+      if(!steam)return vec4(shafts,0)
+      const mist=steam.shade(ray,surface,offset,sunView,d=>{
+        const uv=viewToShadow.mul(vec4(ray.mul(d),1)).xyz.toVar()
+        const edge=uv.sub(.5).abs()
+        const fade=smoothstep(.43,.495,max(max(edge.x,edge.y),edge.z))
+        const lit=shadowTex.sample(vec2(uv.x,uv.y.oneMinus())).compare(uv.z.add(bias))
+        return lit.mul(fade.oneMinus()).add(fade)
+      })
+      return vec4(shafts.add(mist.rgb),mist.a)
     })()
   }
 
@@ -109,6 +121,7 @@ export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0,ext
       const tunnel=smooth(start-22,start,s)*(1-smooth(end-5,end+11,s))
       const ultra=quality==='Ultra',divisor=ultra?2:3
       target.setSize(Math.ceil(width/divisor),Math.ceil(height/divisor))
+      steam?.update(camera,snapshot)
       inverseProjection.value.copy(camera.projectionMatrixInverse)
       viewToShadow.value.multiplyMatrices(mask.shadow.matrix,camera.matrixWorld)
       sunView.value.copy(atmosphere.sun.value).transformDirection(camera.matrixWorldInverse)
@@ -121,5 +134,5 @@ export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0,ext
       renderer.setRenderTarget(previous)
     }
   }
-  return {texture:target.texture,update,dispose(){material.dispose();target.dispose()}}
+  return {texture:target.texture,update,dispose(){steam?.dispose();material.dispose();target.dispose()}}
 }

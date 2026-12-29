@@ -1,1 +1,1 @@
-0.11.1 Blacktide gains fractured basalt and softer trail edges. Eagle Pass streams flow over rocks into pools, river and lake. Both tyres throw spray, with expanding wakes on GPU.
+0.11.2 Blacktide gets churned mud, tyre imprints and volumetric steam across each hot spring. Interrupted game updates now retry automatically.

@@ -49,6 +49,15 @@ self.addEventListener('fetch',event=>{
   if(!Object.hasOwn(FILES,path))return
   if(req.mode==='navigate'&&u.searchParams.has('update'))return
   event.respondWith((async()=>{
+    // Explicit module repair must reach the network. Only replace this
+    // release's cached copy after checking the complete response.
+    if(req.cache==='reload'&&req.destination===''&&path.endsWith('.js')){
+      const response=await fetch(req)
+      if(!await valid(response,path))return Response.error()
+      const cache=await caches.open(CACHE)
+      await cache.put(cacheKey(path),response.clone())
+      return response
+    }
     const hit=await caches.match(cacheKey(path),{cacheName:CACHE,ignoreVary:true})
     if(hit&&!hit.redirected){
       // A cached worker may carry its fingerprint URL as its location.

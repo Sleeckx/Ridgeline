@@ -76,3 +76,69 @@ test('no water is displaced by a dry tyre, a stationary bike, flight or a camera
   assert.equal(wake.update({...pose(),resetTime:1}),0)
   assert.equal(measure(wake).area,0)
 })
+
+function texel(wake,s,u=0){
+  const {data,width}=wake.map.image,r=line(s),o=wake.origin.value
+  const i=Math.floor((r.x+u*r.c-o.x)/wake.cell),j=Math.floor((r.z+u*r.n-o.y)/wake.cell)
+  assert.ok(i>=0&&i<width&&j>=0&&j<width)
+  const k=4*(i+j*width)
+  return data.subarray(k,k+4)
+}
+const soft=()=>({clay:.9,puddle:0})
+const ink=(wake,s,u)=>texel(wake,s,u)[3]
+const hasPrint=wake=>wake.map.image.data.some((v,i)=>i%4===3&&v>0)
+
+test('a lugged imprint follows the curved rear contact path and feathers behind the rider',()=>{
+  const wake=tyreWake(soft,true)
+  const lane=s=>.61*Math.sin((s-180)*.66)
+  for(let i=0;i<=120;i++){
+    const s=180+i*.1
+    wake.update({...pose(s,30,i/300),u:lane(s)})
+  }
+  const samples=[]
+  for(let i=0;i<60;i++){
+    const p=pose(186+i*.1)
+    p.u=lane(p.s)
+    const {s,u}=tyreContact(p,false)
+    samples.push(ink(wake,s,u))
+    assert.equal(ink(wake,s,u+.32),0)
+  }
+  assert.ok(Math.min(...samples)>90,'Gaps in the rear tyre print')
+  assert.ok(Math.max(...samples)-Math.min(...samples)>60,'Missing tread blocks')
+  assert.ok(ink(wake,182,lane(182.715))<15)
+  assert.equal(ink(wake,192,lane(192)),0,'Printed ahead of the rear tyre')
+})
+
+test('the imprint skips flight, concrete and replay cuts',()=>{
+  const wake=tyreWake(soft,true)
+  for(let i=0;i<=10;i++)wake.update({...pose(200+i,30,i/30),flight:i>3&&i<8?{}:null})
+  assert.ok(ink(wake,202)>0&&ink(wake,209)>0)
+  assert.equal(ink(wake,205),0)
+  wake.update(pose(218,30,.35))
+  assert.equal(hasPrint(wake),false)
+  for(const s of [550,555,560])wake.update(pose(s,30,s/30))
+  assert.equal(hasPrint(wake),false)
+  for(const patch of [{tour:{}},{resetTime:1},{departure:{}},{grounded:false}]){
+    for(let i=0;i<6;i++)wake.update({...pose(230+i,30,i/30),...patch})
+    assert.equal(hasPrint(wake),false)
+  }
+})
+
+test('mud is independent of display rate and preserves the front and rear water channels',()=>{
+  function ride(n,enabled){
+    const wake=tyreWake(()=>({clay:1,puddle:.8}),enabled)
+    for(let i=0;i<=n;i++)wake.update(pose(176+i*12/n,30,i*.4/n))
+    return wake
+  }
+  const slow=ride(1,true),fast=ride(48,true),waterOnly=ride(48,false)
+  assert.ok(hasPrint(fast)&&!hasPrint(waterOnly))
+  assert.deepEqual(slow.map.image.data,fast.map.image.data)
+  let crests=0
+  for(let i=-40;i<=12;i++)for(let j=-6;j<=6;j++){
+    const s=188+i*.1,u=j*.1
+    const a=texel(fast,s,u),b=texel(waterOnly,s,u)
+    assert.deepEqual(a.subarray(0,3),b.subarray(0,3))
+    if(b[2])crests++
+  }
+  assert.ok(crests>50)
+})

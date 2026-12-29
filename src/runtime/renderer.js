@@ -1,6 +1,7 @@
 import {rockHeight} from './rock-collision.js'
 import {channels,shapeBank,plungePool} from '../eagle-runoff.js'
 import {addChannel,groundSampler} from './runoff.js'
+import {soilClods} from './soil-clods.js'
 import {tyreWake} from './tyre-wake.js'
 import {tyreContact,tyreSpray} from '../tyre-spray.js'
 import {route,track} from '../tracks.js'
@@ -1131,7 +1132,7 @@ export function oc(t, e, o) {
     ++uploadFrame;
     const casterRange = R === "Ultra" ? 336 : 135;
     nearCamera = V?.camera;
-    k.updateMatrixWorld(), a.multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse), r.setFromProjectionMatrix(a, k.coordinateSystem);
+    a.multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse), r.setFromProjectionMatrix(a, k.coordinateSystem);
     let E = g(u, N, I, R), B = R === "Ultra" ? o ? 0.6 : 1.64 : o ? mt(0.46, 0.31, I) : R === "Speed" ? 0.64 : R === "High" ? 1.13 : mt(0.83, 0.62, I), Q = R === "Ultra" ? o ? 175 : 482 : o ? 142 : R === "Speed" ? 194 : R === "High" ? 345 : 230, j = Q * 1.36, H = (R === "Ultra" && !o ? 842 : o ? mt(392, 254, I) : mt(610, 452, I)) * (1 - E * 0.21), L = H * 1.28, J = (mt(Math.sqrt(R === "Ultra" && !o ? 188e4 : 84e4), o ? 204 : 550, I) * (1 - E * 0.32)) ** 2;
     m.update(k, a, N, j);
     const subjectRange=k.userData.filming?k.position.distanceTo(k.userData.subject):11;
@@ -1923,6 +1924,7 @@ function G0(t, e, scattering, extent) {
       let T = w.sub(s);
       return zt(T, T);
     }, c = h(r), i = h(a), m = h(f), g = h(u), d = xt(c, i), y = xt(m, g), l = xt(d, y), b = xt(xt(r, a), xt(f, u)).max(s), p = xt(b.x, xt(b.y, b.z)).mul(0.152).add(0.014), x = s.toVar();
+    const air=bt(scattering,Mr).level(0).toVar();
     return we(l.greaterThan(p.mul(p)), () => {
       let w = d.greaterThanEqual(y), T = qe(w, ft(qe(c.greaterThan(i), -1, 1), 0), ft(0, qe(m.greaterThan(g), -1, 1))), v = T.yx, S = qe(w, qe(c.greaterThan(i), r, a), qe(m.greaterThan(g), f, u)), M = S.sub(s), k = s.add(S).mul(0.5), R = M.div(xt(l, 1e-5)), N = (j) => zt(n(T.mul(0.5).add(v.mul(j))).sub(k), R), A = N(1), I = N(-1), V = It(xt(A, I).mul(2)).mul(0.345).toVar();
       we(e.greaterThan(1), () => {
@@ -1934,7 +1936,7 @@ function G0(t, e, scattering, extent) {
       });
       let E = It(xt(wo(c, i), wo(m, g)).div(l)), B = lt(V, wo(0.21, V.add(0.077)), E).mul(It(l.div(p.mul(p)).sub(1).mul(0.45))), Q = lt(xt(s, _(0)).sqrt(), xt(S, _(0)).sqrt(), B);
       x.assign(Q.mul(Q));
-    }), Pt(x.add(bt(scattering,Mr).level(0).rgb), 1);
+    }), Pt(x.mul(air.a.oneMinus()).add(air.rgb), 1);
   })();
 }
 function Vc(t, e, o, n, atmosphere,quality) {
@@ -2003,6 +2005,8 @@ function Uc(t, e = []) {
     if (nt < 0.27 || nt > O) return;
     let at = nt * b, dt = Io(tt, et);
     if (Se(D * l[0] + F * l[4] + W * l[8] + l[12]) > at * p + dt || Se(D * l[1] + F * l[5] + W * l[9] + l[13]) > at + dt) return;
+    // Let clods fly past a low chase lens without covering the rider.
+    if(route&&C===a1)Y*=P(.76,1.95,nt)*P(.055,.027,dt/at)
     if (C !== qc && (Y *= P(0.31, C === Oo ? 2.45 : C === On ? 8 : C === Gc ? 2.1 : 1.04, nt)), C === Oo || C === On) {
       let gt = bn(1, at * Math.sqrt(p * (C === On ? 0.54 : x < 0.55 ? 0.115 : 0.27) / Io(1e-3, tt * et)));
       tt *= gt, et *= gt, Y *= P(0.2, 0.8, gt);
@@ -2102,6 +2106,24 @@ function Uc(t, e = []) {
       }
     }
   }
+  // Soil rolls off the rear quadrant of the driven wheel. Dense, heavy
+  // clods tumble low. Lighter grit escapes in a faster, wider fan.
+  function roost(q,bike,row,side,jet,tint){
+    const clay=q.kind===a1,heavy=clay&&q.seed<.31+.24*jet.clay
+    const strength=jet.force,slip=K(((bike.rearRate||0)*.334-bike.v)/Io(3,bike.v)*4)
+    const along=bike.v*((heavy?.32:.19)+.29*r()-.22*slip)
+    const across=side*(.58+jet.spread*(.21+.87*r()))-.38*bike.velocity-.62*bike.steer
+    const forward=ge(bike.heading),right=Xe(bike.heading)
+    q.vx=forward*along+right*across
+    q.vz=-right*along+forward*across
+    q.grade=row.gr*(q.vx*row.n-q.vz*row.c)+row.bank*(q.vx*row.c+q.vz*row.n)
+    q.vy=.79+jet.lift*(.59+.69*r())*(heavy?.87:1)
+    q.duration=.32+.23*r()+.065*strength
+    q.end=q.start+q.duration
+    q.size=heavy?.025+.034*r()**1.58:clay?.009+.016*r()**1.5:.006+.011*r()
+    const soil=route.weather.soil,lit=tint*(heavy?.63+.81*r():1.02+1.18*r())
+    q.r=soil[0]*lit;q.g=soil[1]*lit;q.b=soil[2]*lit
+  }
   function H(D, F, W, tt, et, ct, Y, C, ot) {
     let st = G(F), z = o[h];
     h = (h + 1) % o.length;
@@ -2109,6 +2131,8 @@ function Uc(t, e = []) {
     z.s = F, z.u = W + dt, z.x = gt + dt * st.c, z.y = pt + (tt ? 0.17 : 0.064), z.z = Nt + dt * st.n, z.vx = ge(ht) * Tt + Xe(ht) * Wt, z.vz = -Xe(ht) * Tt + ge(ht) * Wt, z.vy = ot ? 0.89 + ot.lift * (0.6 + 1.11 * r()) + st.gr * Tt : O ? 0.69 + 1.26 * r() : (tt ? 3.29 : 1.23) + r() * (1.4 + 3.62 * Y) + st.gr * Tt, z.kind = et, z.start = T - C, z.seed = r(), z.duration = ot ? 0.28 + 0.26 * r() : O ? 0.68 + 0.52 * r() : 0.37 + 0.52 * r(), z.end = z.start + z.duration, z.size = at ? 6e-3 + 0.036 * r() ** 2.21 : O ? 0.19 + 0.218 * r() : 8e-3 + 0.026 * r() ** 1.77, at && (z.vy *= 1.43 - 15.5 * z.size), z.spin = S() * 18, z.angle = r() * 6.28, z.alpha = O ? (0.33 + 0.4 * Y) * (1 - ct.wetness) * (0.68 + 0.32 * r()) : 0.98;
     let qt = t(F, W), At = (0.4 + 0.6 * qt) * (0.77 + 0.47 * r());
     if(route){
+      z.grade=0
+      if(ot&&!O)return roost(z,D,st,U,ot,At)
       const tint=route.weather.soil,lift=At*(O?4:at?.93:1.55);
       z.r=tint[0]*lift;z.g=tint[1]*lift;z.b=tint[2]*lift;
     }else if (at) {
@@ -2139,23 +2163,39 @@ function Uc(t, e = []) {
       R(st, z, U, O, O * (1.12 + 0.32 * ct), -0.23 * et.x, nt, qc, 0.43, 0.58, 0.72, et.seed, 1);
     }
   }
-  function Z(D, F, W, tt) {
+  function Z(D, F, W, tt, external) {
     const peak=spray.advance(D,F,T,(W?.44:1)*x)
     if (!W && tt) X(D,peak)
-    if (!D.grounded || D.flight || D.departure || D.resetTime || D.v < 1.6 || !route && je(D.s) || D.tour) return;
+    if (!D.grounded || D.flight || D.departure || D.resetTime || D.v < 1.6 || je(D.s) || D.tour) return;
     const rear=tyreContact(D,false),front=tyreContact(D,true)
     let et = D.s - i, ct = K(0.15 * D.throttle + 0.32 * Se(D.roll) + 0.45 * Se(D.steer) + 0.38 * D.brake + 0.35 * D.rough + D.land * 0.86), Y = D.land > m + 0.088, C = P(1.6, 14, D.v), ot = (W ? 0.38 : 1) * x * C, z = ms(rear.s,rear.u);
-    if (D.chase) {
+    if (external) {
       let at = _0(D, z);
+      if(route)at.count=at.pace*(112+78*at.force+342*at.clay)
       y += (W ? 0.36 : 1) * x * (F * at.count + (Y ? 21 * D.land : 0));
       let dt = bn(72, Ro(y));
       y -= Ro(y);
       for (let gt = 0; gt < dt; gt++) {
         let pt = (gt + r()) / dt, Nt = rear.s - et * pt, vt = rear.u - D.velocity * F * pt;
-        if (!route && je(Nt)) continue;
-        let Tt = ms(Nt, vt), qt = Io(Tt.clay, 0.42 * Tt.damp, D.mud * 0.86), At = r() < qt ? a1 : Bc;
-        if (Tt.puddle>0 && r()<Tt.puddle*.91) continue;
-        if (H(D, Nt, vt, false, At, Tt, at.force, F * pt, at), gt % 4 === 0 && Tt.wetness > 0.38 && Tt.puddle <= 0.01) {
+        if (je(Nt)) continue;
+        const Tt=ms(Nt,vt),clay=Io(Tt.clay,.42*Tt.damp,D.mud*.86)
+        const qt=route?K(.16+.87*clay+.14*at.force,0,.91):clay
+        const At=r()<qt?a1:Bc
+        if (Tt.puddle>0 && r()<Tt.puddle*(route?.77:.91)) continue;
+        H(D,Nt,vt,false,At,Tt,at.force,F*pt,at)
+        if(route){
+          // A short, low tail of torn-up soil. Sample by emission rather
+          // than per frame so high-refresh displays get the same density.
+          if(Tt.puddle>.12||r()>.16)continue
+          const plume=o[h]
+          H(D,Nt,vt,false,Oo,Tt,at.force,F*pt,at)
+          plume.size=.078+.118*r()
+          plume.duration=.19+.12*r()
+          plume.end=plume.start+plume.duration
+          plume.vy*=.39
+          plume.alpha=.24+.17*clay
+          plume.r*=.51;plume.g*=.51;plume.b*=.51
+        }else if (gt % 4 === 0 && Tt.wetness > 0.38 && Tt.puddle <= 0.01) {
           let Vt = o[h];
           H(D, Nt, vt, false, Oo, Tt, at.force, F * pt, at), Vt.size = 0.12 + 0.21 * r(), Vt.duration = 0.21, Vt.end = Vt.start + Vt.duration, Vt.vy *= 0.57, Vt.alpha = 0.56 * Tt.wetness, Vt.r = 0.17 + 0.27 * Tt.puddle, Vt.g = 0.08 + 0.46 * Tt.puddle, Vt.b = 0.041 + 0.66 * Tt.puddle;
         }
@@ -2166,7 +2206,7 @@ function Uc(t, e = []) {
     g -= Ro(g), d -= Ro(d);
     for (let at = 0; at < O + nt; at++) {
       let dt = r(), ht = at < O && r() < 0.29, tyre = ht ? front : rear, gt = tyre.s - et * dt, pt = tyre.u - D.velocity * F * dt;
-      if (!route && je(gt) || D.chase && !ht && at < O) continue;
+      if (je(gt) || external && !ht && at < O) continue;
       let Nt = ms(gt, pt);
       if (Nt.puddle>0 && r()<Nt.puddle) continue;
       H(D, gt, pt, ht, at >= O ? Oo : Bc, Nt, ct, F * dt);
@@ -2184,8 +2224,9 @@ function Uc(t, e = []) {
       rt = -1, ct = 0, i = D.s, g = d = y = 0, m = D.land;
     }
     if (!et) {
-      let Y = W.cameraView === "helmet" && !D.chase && !D.tour && !D.coast;
-      if (ct > 0) Z(D, ct, tt, Y)
+      const external=D.chase||D.replay||W.externalCamera||W.cameraView==="drone"||W.cameraView==="chase"
+      let Y = W.cameraView === "helmet" && !external && !D.tour && !D.coast;
+      if (ct > 0) Z(D, ct, tt, Y, external)
       if (Y && !tt) $(F,D)
       spray.draw(T,l,waterDrop)
       if (!D.departure && !D.resetTime) {
@@ -2195,6 +2236,7 @@ function Uc(t, e = []) {
       for (let C of o) {
         if (C.end <= T) continue;
         let { kind: ot, size: st, seed: z } = C, U = ot === Oo, O = ot === _o, nt = T - C.start, at = nt / C.duration, dt = nt / (1 + nt * (U ? 2.2 : O ? 1.9 : ot === a1 ? 0.52 : 0.97)), ht = C.x + C.vx * dt + (U ? nt * W.wind[0] * 0.78 : 0), gt = C.y + nt * (C.vy - (U ? 0 : 4.905 * nt)), pt = C.z + C.vz * dt + (U ? nt * W.wind[1] * 0.83 : 0), Nt = gt - C.y;
+        if(C.grade){gt+=C.grade*dt;Nt=gt-C.y}
         if (!U && Nt < 0.35 && nt > 0.06) {
           let At = G(C.s), Vt = ht - C.x, Te = pt - C.z, Qe = $t(G(C.s + Vt * At.n - Te * At.c), C.u + Vt * At.c + Te * At.n);
           if (gt < Qe) {
@@ -2216,6 +2258,7 @@ function Uc(t, e = []) {
   return v;
 }
 function Oc(t, e, o) {
+  const clods=route?soilClods(t,yn,route.weather.soil):null
   let n = new Ds(2, 2), s = new ti();
   s.index = n.index, Object.assign(s.attributes, n.attributes);
   let r = new Vs(o.buffer, Do);
@@ -2260,7 +2303,8 @@ function Oc(t, e, o) {
   })();
   let c = new ro(s, a);
   return c.frustumCulled = false, c.visible = false, c.renderOrder = 1800, t.add(c), (i = false) => {
-    c.visible = i || o.count > 0, s.instanceCount = i ? 1 : Math.min(o.count, yn), c.visible && (r.clearUpdateRanges(), r.addUpdateRange(0, s.instanceCount * Do), r.needsUpdate = true);
+    const count=clods?clods(o.buffer,o.count,Do,a1,i):o.count
+    c.visible = i || count > 0, s.instanceCount = i ? 1 : Math.min(count, yn), c.visible && (r.clearUpdateRanges(), r.addUpdateRange(0, s.instanceCount * Do), r.needsUpdate = true);
   };
 }
 var { sin: Ho, cos: Xn, sqrt: h1, PI: Zn, tan: $0, abs: x3 } = Math;
@@ -3027,7 +3071,7 @@ async function _4(t, e, o = {}) {
     for (let z of T.children) z.layers.enable(1);
     k = waterMirrors(i, T, v, M, r.massif);
     k.rider = riderMirror(i,T,v,r.trail);
-    k.wake = tyreWake(ms);
+    k.wake = tyreWake(ms,!!route);
     if(!route){
     const image=r.shadows.image, map=Jn(image.width,image.height).getContext("2d");
     map.drawImage(image,0,0);
@@ -3120,6 +3164,9 @@ async function _4(t, e, o = {}) {
       v.rotation.x = K(v.rotation.x + pitch, -1.42, 1.42);
       nt = helmetPose(nt, v, yaw, pitch);
     }
+    // Finalize the actual view before culling particles and placing the
+    // cockpit. A course pack need not run the Alpine instance update.
+    v.updateMatrixWorld();
     const panoramic = lens || z.coast || z.tour || Math.abs(yaw) > .27;
     for (let Te of j) {
       let Qe = Te.userData.station - z.s;

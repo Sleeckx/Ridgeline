@@ -1,6 +1,7 @@
 import {build} from 'esbuild'
 import {readFileSync as read,writeFileSync as write,readdirSync as ls,statSync as stat,unlinkSync,mkdirSync} from 'node:fs'
 import {createHash} from 'node:crypto'
+import {tracks} from '../src/tracks.js'
 const [version,...notes]=read('release.txt','utf8').trim().split(' ')
 const define={__VERSION__:JSON.stringify(version)}
 const options={bundle:true,format:'esm',target:'chrome130',minify:true,legalComments:'none',define}
@@ -15,10 +16,22 @@ for(const name of ['instances','terrain','clouds','tileDepth','sky','particles']
   if(typeof instance.exports[name]!=='function')throw Error('Missing raster export '+name)
 }
 const result=await build({...options,define:{...define,__RASTER__:JSON.stringify(bytes.toString('base64'))},
-  entryPoints:['src/bootstrap.js','src/game.js','src/render-worker.js','src/runtime/atmosphere.js'],
+  entryPoints:['src/game.js','src/render-worker.js','src/runtime/atmosphere.js'],metafile:true,
   entryNames:'[name]-[hash]',chunkNames:'module-[hash]',splitting:true,outdir:'dist/app',write:false})
-const modules=new Map(result.outputFiles.map(f=>[f.path.split('/').at(-1),f.contents]))
+// Keep the launch screen self-contained even if a game dependency is missing.
+const menu=tracks.map(({id,name,region,descent,survey})=>({id,name,region,descent,survey:{length:survey?.length??2400}}))
+const shell=await build({...options,define:{__TRACK_MENU__:JSON.stringify(menu)},entryPoints:['src/bootstrap.js'],
+  entryNames:'[name]-[hash]',outdir:'dist/app',write:false})
+const modules=new Map([...result.outputFiles,...shell.outputFiles].map(f=>[f.path.split('/').at(-1),f.contents]))
 const entry=name=>'./app/'+[...modules.keys()].find(item=>item.startsWith(name+'-'))
+const startup=new Set()
+function include(path){
+  if(startup.has(path))return
+  startup.add(path)
+  for(const item of result.metafile.outputs[path].imports)if(item.kind==='import-statement')include(item.path)
+}
+include(entry('game').replace('./','dist/'))
+const repair=[...startup].map(path=>path.replace('dist/','./')).join(' ')
 // Deliver the small game shell and its layout in the same response. An
 // offline update can no longer mix the new shell with a missing stylesheet.
 const css=read('src/style.css','utf8')
@@ -27,7 +40,7 @@ for(const [name,source] of modules){
   if(source.length>1000000)throw Error('Split oversized game module '+name)
   write('dist/app/'+name,source)
 }
-const paths='src="'+entry('bootstrap')+'" data-game="'+entry('game')+'" data-worker="'+entry('render-worker')+'"'
+const paths='src="'+entry('bootstrap')+'" data-game="'+entry('game')+'" data-worker="'+entry('render-worker')+'" data-repair="'+repair+'"'
 const html=read('src/index.html','utf8').replace('src="./game.js"',paths)
   .replace('<link rel="stylesheet" href="./style.css">',()=>'<style id="game-layout">\n'+css+'\n</style>')
   .replace('<head>','<head>\n<meta name="release" content="'+version+'">\n<link rel="modulepreload" href="'+entry('game')+'">')

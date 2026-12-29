@@ -72,6 +72,10 @@ For a natural road, call `joinTrail(lane, [left, right], variation)` after build
 
 For wet surfaces, [trail-water.js](../src/runtime/trail-water.js) provides a common shader. Call `wetTrail` with the drainage function, as in [Blacktide's water](../src/blacktide/water.js). A decorator can set the central material nodes and return a function that shades the lit base. The engine applies the final edge weights. Match the CPU survey’s puddles to the shader. Both [spray](../src/tyre-spray.js) and the [GPU wake](../src/runtime/tyre-wake.js) sample the loaded wheel contacts, including between frames. The portable renderer draws spray and mist.
 
+Supply `clay` and `damp` in the same moisture samples used by the tyres and the surface. Keep `clay` at zero on paved spans. The renderer uses the rear contact path for the tread imprint, visible on soft ground in the alpha channel of the existing [wake field](../src/runtime/tyre-wake.js). It draws the largest [mud clods](../src/runtime/soil-clods.js) as instanced shadow casters.
+
+For geothermal pools, register each source in `engine.light.steam` during model creation. [Blacktide’s springs](../src/blacktide/wildlife-springs.js) supply a world-space water origin, radial distances around the rim, the X to Z aspect ratio and local boiling cells. Each cell has an X offset, Z offset and radius in metres. [The volume shader](../src/runtime/steam.js) uses the same waterline and cells for evaporation, then integrates scattering and absorption up to the nearest visible surface in the GPU light shaft pass.
+
 Reference [wind.js](../src/wind.js) for the world-space direction. Use the same wind for plants, cloud advection and any drifting steam. A change of road heading or the side of a flag pole must leave the wind direction intact.
 
 The optional `effects` list contains GPU builders that receive the engine and may return an update function. Keep structural geometry in `models` so both render paths have the same roads and landmarks.
