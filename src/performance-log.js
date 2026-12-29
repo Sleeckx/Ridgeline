@@ -14,7 +14,7 @@ const columns=[
   'renderPasses','props','propTriangles','mirrorWidth','mirrorHeight','mirrorUpdated','nearShadowWidth',
   'farShadowWidth','msaaSamples','waterVisible','hdr','resourceMiB','textures','geometries','programs',
   'heapMiB','sound','assist','reducedMotion','mirrorAreaPct','mirrorDrawMs','mirrorDrawCalls','mirrorTriangles',
-  'sceneWidth','sceneHeight','adaptiveUltra','visualStationM','visualRideTimeS','submitIntervalMs'
+  'sceneWidth','sceneHeight','adaptiveUltra','visualStationM','visualRideTimeS','submitIntervalMs','callbackIntervalMs','motionDeltaMs'
 ]
 const c=Object.fromEntries(columns.map((name,i)=>[name,i]))
 const names={phase:phases,camera:cameras,quality:graphicsPresets}
@@ -115,7 +115,7 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
       lastCompletion=t
     }
   }
-  function begin(stage,tick,animation=true,replayTime){
+  function begin(stage,tick,animation=true,replayTime,motionDelta){
     started=now()
     if(phase!==stage){
       phase=stage;segment++;lastTick=lastCompletion=null
@@ -128,6 +128,7 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
     current[c.phase]=phases.indexOf(phase)
     current[c.elapsedMs]=started-start
     current[c.replayTimeS]=replayTime
+    current[c.motionDeltaMs]=motionDelta
     current[c.animationTick]=Number(animation)
     current[c.physicsSteps]=0
     if(lastTick!=null)current[c.tickMs]=tick-lastTick
@@ -225,12 +226,13 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
         values.push(key?key[n]??null:Number.isFinite(n)?round(n):null)
       }
       if(row[c.intervalMs]>0)values[c.fps]=round(1000/row[c.intervalMs])
-      if(!devices[row[c.device]]?.worker&&i>0){
+      if(i>0){
         const prev=rowAt(i-1)
         if(prev[c.segment]===row[c.segment]){
+          values[c.callbackIntervalMs]=round(row[c.elapsedMs]-prev[c.elapsedMs])
           const end=r=>r[c.elapsedMs]+r[c.cpuMs]
           const delta=end(row)-end(prev)
-          if(Number.isFinite(delta))values[c.submitIntervalMs]=round(delta)
+          if(!devices[row[c.device]]?.worker&&Number.isFinite(delta))values[c.submitIntervalMs]=round(delta)
         }
       }
       rows.push(values)
@@ -242,7 +244,8 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
       notes:[
         'Match each frames array to columns in order. Device indexes refer to devices. Times are milliseconds unless marked otherwise.',
         'software indicates the game rasterizer. A WebGPU adapter marked fallback can also be software. GPU times are sampled, never inferred from FPS.',
-        'intervalMs measures consecutive animation callbacks or completed worker frames. It does not measure physical display refreshes. First frames after breaks and unconfirmed worker draws have null intervals.',
+        'callbackIntervalMs measures elapsed time between callback starts. motionDeltaMs is the time advanced for the ride or replay before fixed-step interpolation.',
+        'intervalMs measures browser animation timestamp spacing or completed worker frames. It does not measure physical display refreshes. First frames after breaks and unconfirmed worker draws have null intervals.',
         'cpuMs is main-thread work, updateMs precedes the draw, drawMs measures the synchronous draw or worker submission. workerDelayMs includes queueing, rasterization and message delivery.',
         'gpuMs samples asynchronous GPU timestamps where supported. Null means not sampled or unavailable. resourceMiB counts renderer-tracked resources, not total VRAM.',
         'visualStationM and visualRideTimeS describe the pose sent to the renderer. submitIntervalMs measures spacing between main-thread frame submissions. It does not measure screen presentation.',

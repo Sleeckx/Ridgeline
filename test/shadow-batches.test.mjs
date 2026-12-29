@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import Attributes from 'three/src/renderers/common/Attributes.js'
+import Geometries from 'three/src/renderers/common/Geometries.js'
+import {AttributeType} from 'three/src/renderers/common/Constants.js'
 import {oc as createStands} from '../src/runtime/renderer.js'
 import {Ha as Scene,$a as Camera,La as Sphere} from '../src/runtime/landscape.js'
 import {Matrix4,Vector3,Color} from '../src/runtime/model-lib.js'
@@ -67,4 +70,73 @@ test('software stands never add a second set of shadow instances',()=>{
   const stands=createStands(new Scene(),materials,true)
   stands.update(sections,camera,'Ultra',0,0,0,bounds(0,40))
   assert.ok(stands.group.children.every(mesh=>!mesh.castShadow))
+  const rock=stands.group.children.find(m=>m.visible&&m.material.name==='rock')
+  assert.ok(rock.geometry.attributes.uv)
+  assert.equal(rock.geometry.attributes.stoneScale.getX(0),1)
+})
+
+test('r188 uploads moving slots once across shadow and reflection passes',()=>{
+  const stands=createStands(new Scene(),materials,false)
+  const near=bounds(-18,6)
+  near.outer=bounds(0,48)
+  const update=()=>stands.update(sections,camera,'Ultra',0,0,0,near)
+  const info={render:{calls:0},createAttribute(){}}
+  const writes=new Set()
+  const backend={
+    getBufferAttribute:a=>a,createAttribute(){},
+    updateAttribute(attribute){
+      assert.equal(attribute.updateRanges.length,1)
+      assert.ok(attribute.updateRanges[0].count<attribute.array.length)
+      writes.add(attribute)
+      attribute.clearUpdateRanges()
+    }
+  }
+  const geometry=new Geometries(backend,new Attributes(backend,info),info)
+  function submit(){
+    ++info.render.calls
+    writes.clear()
+    for(const mesh of stands.group.children){
+      if(!mesh.visible)continue
+      const {treeVisibility,stoneBasis}=mesh.geometry.attributes
+      for(const attr of [mesh.instanceMatrix,mesh.instanceColor,treeVisibility||stoneBasis.data])
+        geometry.updateAttribute(attr,AttributeType.VERTEX)
+    }
+  }
+  update()
+  const rock=stands.group.children.find(m=>m.visible&&m.castShadow&&m.material.name==='rock')
+  const attributes=Object.values(rock.geometry.attributes)
+  assert.ok(rock.instanceMatrix.array.byteLength>65536)
+  assert.ok(new Set(attributes.map(a=>a.data||a)).size+2<=8)
+  submit() // create the buffers
+  submit()
+  assert.equal(writes.size,0)
+  near.center.x=18
+  update()
+  submit()
+  assert.ok(writes.has(rock.instanceMatrix)&&writes.has(rock.instanceColor))
+  assert.ok(writes.has(rock.geometry.attributes.stoneBasis.data))
+  assert.equal(rock.instanceMatrix.array[12],18)
+  submit()
+  assert.equal(writes.size,0)
+  update()
+  submit()
+  assert.equal(writes.size,0)
+  // The main view still needs the entire reordered buffer if the mirror
+  // draws only its first slot. Never enqueue an already dirty range twice.
+  const tree=stands.group.children.find(m=>m.visible&&!m.castShadow&&m.material.name==='bark')
+  const streams=[tree.instanceMatrix,tree.instanceColor,tree.geometry.attributes.treeVisibility]
+  const versions=streams.map(a=>a.version),count=tree.count
+  assert.ok(count>1)
+  tree.count=1
+  tree.instanceData.reorder(count)
+  tree.instanceData.reorder(count)
+  for(const [i,a] of streams.entries()){
+    assert.equal(a.version,versions[i]+1)
+    assert.equal(a.updateRanges[0].count,count*a.itemSize)
+  }
+  submit()
+  assert.deepEqual(writes,new Set(streams))
+  tree.count=count
+  submit()
+  assert.equal(writes.size,0)
 })

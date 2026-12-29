@@ -42,3 +42,22 @@ export function rideClock(tick,host=window){
   }
   return {start,stop}
 }
+
+// A browser frame timestamp can jump two refreshes even though callbacks
+// are still arriving 19 ms apart. Keep its jitter-free cadence when close,
+// but bound cumulative phase error against the monotonic callback clock.
+// There is no assumed refresh rate, frame cap, or deferred catch-up.
+export function motionClock(){
+  let previous
+  return {
+    reset(now){previous=now},
+    step(stampDelta,now){
+      if(previous==null){previous=now;return 0}
+      const predicted=previous+stampDelta
+      const next=Math.max(previous,Math.min(now+.5,Math.max(now-.5,predicted)))
+      const delta=next-previous
+      previous=next
+      return delta
+    }
+  }
+}

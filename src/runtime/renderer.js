@@ -1003,28 +1003,76 @@ export function oc(t, e, o) {
     return k.tree ? i.y > A + k.radius * 1.85 || i.y < A - 0.31 ? false : V * V + E * E < (k.radius * 0.35 + 0.49) ** 2 : k.radius > 0.4 && i.distanceToSquared(k.sphere.center) < (k.radius * 0.77 + 0.37) ** 2;
   }
   function y(M, k, R) {
+    const rock = !!M.attributes.parentRock;
     if (M.attributes.bend || M.attributes.parentRock) {
       let A = new ce();
       A.index = M.index, Object.assign(A.attributes, M.attributes);
       let I = (V, E) => {
         let B = new H1(new Float32Array(E * R), E);
-        B.setUsage(yo), A.setAttribute(V, B);
+        A.setAttribute(V, B);
       };
       if (A.attributes.bend) I("treeVisibility", 1);
       else if (o) I("stoneBasis", 4), I("stoneScale", 2), I("waterline", 3);
       else {
         let V = new Vs(new Float32Array(9 * R), 9);
-        V.setUsage(yo);
+        // The shader samples rock in world space. Keep the vertex inputs
+        // within WebGPU's eight-buffer limit when binding matrix columns.
+        A.deleteAttribute("uv");
         for (let [E, B, Q] of [["stoneBasis", 4, 0], ["stoneScale", 2, 4], ["waterline", 3, 6]]) A.setAttribute(E, new As(V, B, Q));
       }
       M = A;
     }
-    let N = new Is(M, k, R);
-    return N.instanceMatrix.setUsage(yo), N.setColorAt(0, f), N.instanceColor.setUsage(yo), N.frustumCulled = false, N.visible = false, N.layers.enable(1), N.count = 0, N.renderOrder = k.name === "bough" ? 200 : 75, s.add(N), n.push(N), N;
+    // At exactly 64 KiB r188 copies the entire rock matrix array into a
+    // uniform buffer per pass. One unused slot selects vertex attributes.
+    const N = new Is(M, k, R + Number(rock && !o));
+    N.setColorAt(0, f);
+    const extra = rock ? M.attributes.stoneBasis.data : M.attributes.treeVisibility;
+    const data = N.instanceData = {capacity:R, keys:new Array(R), matrices:N.instanceMatrix.array,
+      colors:N.instanceColor.array, extra, moved:false, changed:false,
+      matrixRange:{start:0,count:0}, colorRange:{start:0,count:0}, extraRange:{start:0,count:0}};
+    if(!o)data.reorder=(count=N.count)=>{
+      // The reflection pass permutes all three streams before drawing.
+      // The full count is needed by the main view, including the suffix.
+      upload(N.instanceMatrix,data.matrixRange,count);
+      upload(N.instanceColor,data.colorRange,count);
+      upload(extra,data.extraRange,count);
+    };
+    return N.frustumCulled = false, N.visible = false, N.layers.enable(1), N.count = 0, N.renderOrder = k.name === "bough" ? 200 : 75, s.add(N), n.push(N), N;
   }
-  function l(M, k, R, N, A, I) {
-    let V = M.count, E = k.elements, B = M.geometry.attributes;
-    M.setMatrixAt(V, k), N ? B.treeVisibility.setX(V, A) : (B.stoneBasis.setXYZW(V, E[0], E[2], E[8], E[10]), B.stoneScale.setXY(V, E[5], A), I ? B.waterline.setXYZ(V, I[0], I[1], I[2]) : B.waterline.setXYZ(V, 0, 0, -1e4)), M.setColorAt(M.count++, R);
+  function l(mesh, prop, density) {
+    const index=mesh.count++, data=mesh.instanceData;
+    // The survey owns immutable transforms, tints and river planes. Only
+    // the fade and rock morph can change while a prop keeps its slot.
+    if(data.keys[index]!==prop){
+      data.keys[index]=prop;
+      const m=prop.matrix.elements, color=prop.tint, j=index*3;
+      for(let i=0,base=index*16;i<16;i++)data.matrices[base+i]=m[i];
+      data.colors[j]=color.r; data.colors[j+1]=color.g; data.colors[j+2]=color.b;
+      data.moved=true;
+      if(!prop.tree){
+        const attrs=mesh.geometry.attributes, wet=prop.wet;
+        attrs.stoneBasis.setXYZW(index,m[0],m[2],m[8],m[10]);
+        attrs.stoneScale.setXY(index,m[5],density);
+        if(wet)attrs.waterline.setXYZ(index,wet[0],wet[1],wet[2]);
+        else attrs.waterline.setXYZ(index,0,0,-1e4);
+        data.changed=true;
+        return;
+      }
+    }
+    if(o&&!prop.tree){mesh.geometry.attributes.stoneScale.setY(index,density);return;}
+    const array=data.extra.array, at=prop.tree?index:index*9+5, value=Math.fround(density);
+    if(array[at]!==value){array[at]=value; data.changed=true;}
+  }
+  // r188 visits attributes once per render call. Explicit versions avoid
+  // a second full upload after the first pass consumes the update range.
+  let uploadFrame=0;
+  function upload(attribute,range,count){
+    const size=count*(attribute.stride||attribute.itemSize);
+    if(range.frame===uploadFrame&&attribute.updateRanges.length&&range.count>=size)return;
+    range.frame=uploadFrame;
+    range.count=attribute.updateRanges.length?Math.max(size,range.count):size;
+    attribute.updateRanges[0]=range;
+    attribute.needsUpdate=true;
   }
   function b(M, k) {
     return Array.from({ length: 4 }, (R, N) => [0, 1, 2].map((A) => {
@@ -1044,8 +1092,8 @@ export function oc(t, e, o) {
   function casters(family) {
     if (o) return [];
     return family.map(variant => variant.map(profile => profile.map(mesh => {
-      const {geometry, material, instanceMatrix} = mesh;
-      const caster = y(geometry, material, instanceMatrix.count);
+      const {geometry, material, instanceData} = mesh;
+      const caster = y(geometry, material, instanceData.capacity);
       geometry.computeBoundingBox();
       const box = geometry.boundingBox;
       caster.userData = {...mesh.userData, bounds: {
@@ -1056,7 +1104,7 @@ export function oc(t, e, o) {
       // Upload the union once. The near camera draws a prefix of that
       // buffer, regardless of which shadow pass Three renders first.
       const batch = {caster, near:0, total:0, queued:0,
-        props:new Array(instanceMatrix.count), fades:new Float32Array(instanceMatrix.count)};
+        props:new Array(instanceData.capacity), fades:new Float32Array(instanceData.capacity)};
       caster.onBeforeShadow = (renderer, object, view, shadowCamera) => {
         caster.count = shadowCamera === nearCamera ? batch.near : batch.total;
       };
@@ -1069,6 +1117,7 @@ export function oc(t, e, o) {
   if (!o) for (let M of n) M.castShadow || (M.receiveShadow = true);
   t.add(s), s.userData.stands = true;
   function S(M, k, R, N = 0, A = 0, I = 0, V = null) {
+    ++uploadFrame;
     const casterRange = R === "Ultra" ? 336 : 135;
     nearCamera = V?.camera;
     k.updateMatrixWorld(), a.multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse), r.setFromProjectionMatrix(a, k.coordinateSystem);
@@ -1091,7 +1140,7 @@ export function oc(t, e, o) {
       if ($ > L) continue;
       let it = $ > j && X.userData.outcrops ? X.userData.outcrops : X.userData.instances;
       for (let D of it) {
-        let { sphere: F, tree: W, radius: tt, matrix: et, tint: ct, variant: Y } = D, C = ze(D.station - N), ot = W ? Q * e1(1, 0.57 + 0.031 * D.tall) : H;
+        let { sphere: F, tree: W, radius: tt, matrix: et, variant: Y } = D, C = ze(D.station - N), ot = W ? Q * e1(1, 0.57 + 0.031 * D.tall) : H;
         if (C >= (W ? ot * 1.36 : L)) continue;
         let st = F.center.distanceToSquared(k.position);
         if (st > ot * ot || !W && st > tt * tt * J) continue;
@@ -1099,18 +1148,25 @@ export function oc(t, e, o) {
         const casts = V && !o && z < casterRange + tt;
         const hidden = !r.intersectsSphere(F) || W && ut(D) || k.userData.subject && z < subjectRange + tt && d(k, D) || z > 32 && m.hidden(D);
         if (hidden && !casts) continue;
-        let U = B * tt / Js(1, z) * (1 - E * P(8, 51, z) * 0.41), { density: O, lod: nt } = W ? { lod: D.profile, density: 1 - P(0.76, 1, Js(z, C / 1.36) / ot) } : Ki(U);
+        let O, nt;
+        if(W){
+          nt=D.profile;
+          O=1-P(0.76,1,Js(z,C/1.36)/ot);
+        }else{
+          const rock=Ki(B * tt / Js(1,z) * (1 - E * P(8,51,z) * 0.41));
+          nt=rock.lod; O=rock.density;
+        }
         if (casts) for (const batch of (W ? T : v)[Y][nt]) {
           const at = batch.caster, bounds = at.userData.bounds;
-          if (at.count + batch.queued >= at.instanceMatrix.count) continue;
-          if (x0(V, et, bounds)) l(at, et, ct, W, O, D.wet);
+          if (at.count + batch.queued >= at.instanceData.capacity) continue;
+          if (x0(V, et, bounds)) l(at, D, O);
           else if (V.outer && x0(V.outer, et, bounds)) {
             batch.props[batch.queued] = D;
             batch.fades[batch.queued++] = O;
           }
         }
         if (hidden) continue;
-        for (let at of (W ? p : x)[Y][nt]) at.count >= at.instanceMatrix.count || l(at, et, ct, W, O, D.wet);
+        for (let at of (W ? p : x)[Y][nt]) at.count >= at.instanceData.capacity || l(at, D, O);
         h++;
       }
     }
@@ -1119,7 +1175,7 @@ export function oc(t, e, o) {
       batch.near = at.count;
       for (let index=0; index<batch.queued; index++) {
         const prop = batch.props[index];
-        l(at, prop.matrix, prop.tint, prop.tree, batch.fades[index], prop.wet);
+        l(at, prop, batch.fades[index]);
         batch.props[index] = null;
       }
       batch.total = at.count;
@@ -1127,8 +1183,18 @@ export function oc(t, e, o) {
     }
     for (let X of n) {
       if (X.visible = X.count > 0, !X.visible) continue;
-      let $ = X.geometry.attributes;
-      if (!o) for (let Z of [X.instanceMatrix, X.instanceColor, $.treeVisibility, $.stoneBasis?.data]) Z && (Z.clearUpdateRanges(), Z.addUpdateRange(0, X.count * (Z.stride || Z.itemSize)), Z.needsUpdate = true);
+      if(!o){
+        const data=X.instanceData;
+        if(data.moved){
+          upload(X.instanceMatrix,data.matrixRange,X.count);
+          upload(X.instanceColor,data.colorRange,X.count);
+          data.moved=false;
+        }
+        if(data.changed){
+          upload(data.extra,data.extraRange,X.count);
+          data.changed=false;
+        }
+      }
       X.castShadow || (u += X.geometry.index.count * X.count / 3);
     }
   }

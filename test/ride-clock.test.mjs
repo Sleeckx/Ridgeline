@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {rideClock} from '../src/ride-clock.js'
+import {rideClock,motionClock} from '../src/ride-clock.js'
 
 function simulation(){
   const events=[],timers=new Map(),frames=new Map()
@@ -78,4 +78,32 @@ test('restarts cancel old callbacks and hidden games do no work',()=>{
   sim.advance(1200)
   assert.deepEqual(sim.events,[{at:1200,display:true}])
   assert.equal(sim.timers.size,0)
+})
+
+test('quantized frame stamps do not push the bike a double step on a busy CPU',()=>{
+  const clock=motionClock()
+  clock.reset(0)
+  let now=0,moved=0
+  for(let i=0;i<200;i++){
+    for(const [stamp,wall] of [[16.7,19],[16.6,20],[16.7,19],[16.7,19],[16.6,20],[33.4,19.7]]){
+      now+=wall
+      const step=clock.step(stamp,now)
+      assert.ok(Math.abs(step-wall)<=1.00001)
+      moved+=step
+      assert.ok(Math.abs(moved-now)<=.50001)
+    }
+  }
+  assert.ok(clock.step(180,now+180)>=179,'include genuine long frames')
+})
+
+test('steady refresh rates retain cadence and replay resumes without counting pauses',()=>{
+  const clock=motionClock()
+  for(const period of [1000/240,1000/144,1000/120,1000/60,1000/30]){
+    clock.reset()
+    assert.equal(clock.step(0,3200),0)
+    for(let i=1;i<=200;i++){
+      const delta=clock.step(period,3200+i*period+(i%2?.28:-.3))
+      assert.ok(Math.abs(delta-period)<1e-8)
+    }
+  }
 })

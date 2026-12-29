@@ -107,3 +107,31 @@ test('caster, hidden, main-only and unrecognized batches stay untouched',()=>{
   mirror.restore()
   assert.deepEqual(state(),before)
 })
+
+test('moving mirrors keep cached identities and mark reordered buffers once',()=>{
+  const group=new Group()
+  const trees=stand([30,1,18,-2,-3,44]),rock=stand([10,9,3,-4,-1],true)
+  const batches=[trees,rock]
+  for(const {mesh} of batches){
+    group.add(mesh)
+    const keys=Array.from({length:mesh.count},(_,i)=>({id:i+1}))
+    mesh.instanceData={keys,updates:0,reorder(n){
+      assert.equal(n,keys.length)
+      this.updates++
+    }}
+  }
+  const mirror=mirrorInstances(group)
+  const camera=new OrthographicCamera(-5,5,5,-5,.1,100)
+  for(const [x,expected] of [[0,[1,1]],[0,[1,1]],[30,[2,1]]]){
+    camera.position.x=x
+    camera.updateMatrixWorld()
+    mirror.limit(camera)
+    mirror.restore()
+    for(const [i,{mesh}] of batches.entries()){
+      assert.equal(mesh.instanceData.updates,expected[i])
+      for(const [j,key] of mesh.instanceData.keys.entries()){
+        assert.equal(key.id,mesh.instanceColor.getX(j))
+      }
+    }
+  }
+})

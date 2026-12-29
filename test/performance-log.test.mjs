@@ -155,3 +155,22 @@ test('logs separate the presented pose, simulation, submission interval and acti
   assert.equal(at(1,'renderWidth'),3840)
   assert.equal(at(1,'adaptiveUltra'),1)
 })
+
+test('raw display stamps stay separate from callback time and bike motion',()=>{
+  let t=10
+  const log=performanceLog('test',true,()=>t)
+  const world={renderer:{},draw(){}}
+  log.attach(world,{})
+  for(const [stamp,now,delta] of [[10,10,0],[43.5,29.8,20.3]]){
+    t=now
+    log.begin('race',stamp,true,undefined,delta)
+    log.draw({s:0,time:0,v:0},{quality:'Ultra'},[0,0,0],1)
+    log.end()
+  }
+  const {columns,frames}=log.report()
+  const row=Object.fromEntries(columns.map((name,i)=>[name,frames[1][i]]))
+  assert.equal(row.intervalMs,33.5)
+  assert.equal(row.callbackIntervalMs,19.8)
+  assert.equal(row.motionDeltaMs,20.3)
+  assert.equal(row.submitIntervalMs,19.8)
+})

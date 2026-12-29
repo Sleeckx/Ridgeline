@@ -51,16 +51,21 @@ function swap(data,stride,a,b){
 // Partition before the frame's first upload. The mirror draws the prefix.
 // The main view draws the entire same buffer, with no second upload.
 function partition(batch,planes){
-  let i=0,end=batch.count
+  const cache=batch.mesh.instanceData
+  let i=0,end=batch.count,reordered=false
   while(i<end){
     if(intersects(batch,i,planes)){i++;continue}
     do {end--} while(i<end && !intersects(batch,end,planes))
     if(i===end)break
+    // The survey caches transforms by slot between frames. Keep that
+    // identity attached to its record when the reflection camera moves.
+    if(cache){swap(cache.keys,1,i,end);reordered=true}
     swap(batch.matrix,16,i,end)
     swap(batch.color,3,i,end)
     swap(batch.extra,batch.stride,i,end)
     i++
   }
+  if(reordered)cache.reorder(batch.count)
   return end
 }
 

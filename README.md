@@ -25,7 +25,9 @@ The `pc` branch contains the desktop game, its assets and the static build deplo
 
 The game records each ride locally, including practice and any drone replays you watch. Press **M** when you notice a hitch. From the pause menu or the results screen, choose **Save performance log** to download a JSON file. You can also save the last ride in Settings until you start a new one or reload. The game never uploads the file.
 
-The report separates countdown, racing, rollout and replay. Each phase has a frame-time summary, the 12 slowest intervals with surrounding frame data, and a breakdown by 50 m of track. To inspect the raw frames, use the column names in `columns` to read each array in `frames`. The timing between animation callbacks or completed worker frames helps locate hitches. GPU time is sampled only when the graphics backend exposes timestamp queries.
+The report separates countdown, racing, rollout and replay. Each phase has a frame-time summary, the 12 slowest intervals with surrounding frame data, and a breakdown by 50 m of track. To inspect the raw frames, use the column names in `columns` to read each array in `frames`. GPU time is sampled only when the graphics backend exposes timestamp queries.
+
+For uneven motion, compare `intervalMs` (browser frame timestamps or completed worker frames), `callbackIntervalMs` (time between callbacks), `motionDeltaMs` (time used for riding or replay) and `submitIntervalMs` (time between main-thread submissions). A browser timestamp can jump by two refresh periods even when the game callbacks are much closer together. These measurements cannot tell you exactly when the monitor displayed a frame.
 
 ## Run locally
 

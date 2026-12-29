@@ -1,3 +1,4 @@
+import {batchRig} from './rig-batch.js'
 import * as T from './runtime/model-lib.js'
 import {clamp,smooth,mix,line,verge} from './course.js'
 import {part,posePart} from './machine.js'
@@ -106,6 +107,8 @@ export function flyingRig(scene,mat,front,portable){
   // Build once while loading. An early ridge launch or camera switch can
   // now pose the rider without constructing the bike in that display frame.
   const model=build()
+  // Soil changes the wheels and chain motion edits the swing arm vertices.
+  const sync=!portable&&batchRig(group,mat,[front,model.rear,model.link])
   function draw(p,on,age=0,steady=false,shadowOnly=false){
     group.visible=on
     if(front.castShadow!==on){
@@ -183,6 +186,7 @@ export function flyingRig(scene,mat,front,portable){
     local.compose(shockJoint,q,scale.set(1,motion.shockLength/.43,1))
     posePart(spring,local.premultiply(bike))
     rider.pose(bike,forkSpace,p,pitch,roll,motion)
+    if(sync)sync(bike)
   }
   return {draw,group,motion,get joints(){return model?.rider},get parts(){return model}}
 }

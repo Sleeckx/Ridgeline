@@ -12,7 +12,7 @@ import {Mix} from './audio.js'
 import {release,handleReleases} from './update.js'
 import {keepScreenAwake} from './awake.js'
 import {paceControl,frameCounter,fpsMeter} from './pace.js'
-import {rideClock} from './ride-clock.js'
+import {rideClock,motionClock} from './ride-clock.js'
 import {performanceLog} from './performance-log.js'
 const $=id=>document.getElementById(id)
 const awake=keepScreenAwake(window,held=>{
@@ -31,7 +31,7 @@ const graphics={forceWebGL:params.get('renderer')==='webgl2'||params.has('forceW
 const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0
-const clock=rideClock(loop)
+const clock=rideClock(loop),motion=motionClock()
 let film=null,filmTime=0,log
 let pose=[0,0,0],brightness=1,idleFrame=0
 let personal,lookTime=0
@@ -372,9 +372,10 @@ function projectFilm(now){
   // A missed display frame should skip ahead by the full elapsed time.
   const dt=show.last===null?0:Math.max(0,(now-show.last)*.001)
   show.last=now
-  show.time+=dt
+  const motionMs=motion.step(dt*1000,performance.now())
+  show.time+=motionMs*.001
   if(show.time>=film.duration){endFilm();return}
-  log?.begin('replay',now,true,show.time)
+  log?.begin('replay',now,true,show.time,motionMs)
   if(pace&&dt){
     const scale=pace.sample(dt,completed())
     if(scale!==undefined)world.resize(scale,data.quality)
@@ -386,6 +387,7 @@ function projectFilm(now){
 function resumeFilm(){
   cancelAnimationFrame(idleFrame)
   showing.last=null
+  motion.reset()
   if(!showing.paused)idleFrame=requestAnimationFrame(projectFilm)
 }
 function endFilm(redraw=true){
@@ -463,6 +465,7 @@ function revive(){
   acc=0;beginMeter()
   pace?.resume()
   last=clock.start(world.renderer.completedFrames!=null)
+  motion.reset(last)
 }
 async function start(station){
   if(mode==='loading')return
@@ -534,12 +537,15 @@ function loop(t,animation=true){
   if(!['race','count','coast'].includes(mode))return
   // Ignore coincident or stale timestamps without skipping fast refreshes.
   if(t<=last)return
-  log?.begin(mode,t,animation)
-  try{advanceRide(t)}finally{log?.end()}
+  // Worker ticks already use performance.now(). Keep the original display
+  // timestamps in the diagnostics, FPS meter, and resolution controller.
+  const motionMs=Math.min(480,world.renderer.completedFrames==null?motion.step(t-last,performance.now()):t-last)
+  log?.begin(mode,t,animation,undefined,motionMs)
+  try{advanceRide(t,motionMs)}finally{log?.end()}
 }
-function advanceRide(t){
+function advanceRide(t,motionMs){
   const realDt=(t-last)/1000
-  const dt=clamp(realDt,0,.48)
+  const dt=motionMs*.001
   last=t;elapsed+=dt
   look.step(dt)
   if(mode==='count'){

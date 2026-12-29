@@ -747,3 +747,4 @@ function Kk(o,e,t,s,initialQuality){
 export {es as DepthTexture,Sr as QuadMesh,Fe as Loop,$e as NodeMaterial}
 export {Gx as normalMap}
 export {$p as pmremTexture}
+export {Ay as buffer,vn as normalLocal,By as transformNormal}

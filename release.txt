@@ -1,1 +1,1 @@
-0.10.5 Smoother bike and camera motion between physics steps, less work for real-time shadows and reflections, and peak frame time beside FPS. Ultra supersampling now adapts under load. Choose Fixed in Settings to lock it.
+0.10.6 Smoother motion through busy sections and during drone replay. Reduced CPU work for real-time reflections, shadows and the rider. Logs now separate browser timestamps, elapsed time and motion.
