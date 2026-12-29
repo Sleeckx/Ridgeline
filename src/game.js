@@ -1,5 +1,10 @@
+import {dronePath} from './drone-path.js'
+import {raceFilm} from './race-film.js'
+import {initialGraphics,graphicsPresets} from './pc-graphics.js'
 import {steeringPose} from './steering.js'
-import {line,clamp,mix,LENGTH,GATES,NAMES,openRidge,placeName} from './course.js'
+import {mouseLook} from './mouse-look.js'
+import {fitBike} from './viewport.js'
+import {clamp,mix,LENGTH,NAMES,placeName} from './course.js'
 import {reset,practiceAt,step,STEP,beginCoast,coastStep} from './physics.js'
 import {tourPlayer} from './tour-player.js'
 import {openWorld} from './client-renderer.js'
@@ -14,9 +19,10 @@ const awake=keepScreenAwake(window,held=>{
   if(status)status.textContent=held?' · Screen awake':''
 })
 const storage='ridgeline.1'
-let data={edgeView:true,chase:false,sound:true,quality:'Auto',sensitivity:'Balanced',steeringAssist:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
+let data={edgeView:true,chase:false,sound:true,quality:'Ultra',steeringAssist:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
-if(data.quality==='Detail')data.quality='High'
+data.quality=initialGraphics(data)
+data.pcGraphics=true
 // Earlier saves always wrote the old debug overlay's default of false.
 if(!data.compactFPS){data.fps=true;data.compactFPS=true}
 const params=new URLSearchParams(location.search)
@@ -25,10 +31,13 @@ const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0
 const clock=rideClock(loop)
-let pose=[0,0,0],brightness=1,idleFrame=0,idleTime=-1000
-let lookTouch,personal,lookTime=0,lookFrame=0
+let film=null,filmTime=0
+let pose=[0,0,0],brightness=1,idleFrame=0
+let personal,lookTime=0
+const canLook=()=>mode==='count'||mode==='race'||mode==='coast'||mode==='finish'
+const look=mouseLook($('lookArea'),canLook,()=>{$('message').hidden=true})
 let manualHelmet=null
-let touch=null,launchTime=0,hopQueued=false,steer=0,brake=0,count=0,elapsed=0,hintEnd=0,messageTimer
+let hopQueued=false,count=0,elapsed=0,hintEnd=0,messageTimer
 let pace,rememberedScale,completed
 const meter=fpsMeter()
 function beginMeter(){
@@ -52,6 +61,10 @@ function time(t){
   return pad(Math.floor(ticks/6000))+':'+pad(Math.floor(ticks/100)%60)+'.'+pad(ticks%100)
 }
 function updateButtons(){
+  const camera=$('menuCamera'),view=data.chase?'Third person':'First person'
+  camera.querySelector('span').textContent=view
+  camera.title='Switch to '+(data.chase?'first':'third')+' person'
+  camera.setAttribute('aria-label',view+'. '+camera.title)
   const assist=$('steeringAssist')
   assist.setAttribute('aria-checked',String(data.steeringAssist))
   assist.querySelector('b').textContent=data.steeringAssist?'On':'Off'
@@ -67,7 +80,6 @@ function updateButtons(){
 handleReleases(updateButtons,notify)
 function toggleAssist(){
   data.steeringAssist=!data.steeringAssist
-  launchTime=0
   save();updateButtons()
 }
 $('steeringAssist').onclick=toggleAssist
@@ -79,7 +91,7 @@ function change(value){
   const live=mode==='count'||mode==='race'||mode==='coast'
   $('results').hidden=mode!=='finish'
   $('timerMark').setAttribute('href',mode==='coast'?'#flag':'#clock')
-  if(mode!=='finish')lookTouch=null
+  if(!canLook())look.reset()
   $('home').hidden=!['home','settings','loading','error'].includes(mode)
   $('tour').hidden=mode!=='tour'
   $('hud').hidden=!live
@@ -87,7 +99,8 @@ function change(value){
   $('load').hidden=mode!=='loading'
   $('modal').hidden=!['pause','settings','error','configure','install','installing'].includes(mode)
   $('fps').hidden=!((live||mode==='tour')&&data.fps)
-  if(!live){clock.stop();releaseTouch();keys.clear();hopQueued=false;launchTime=0}
+  if(!live){clock.stop();keys.clear();hopQueued=false}
+  fitBike($('bike'),$('game'),value==='home'||value==='settings')
   updateButtons()
   mixAudio.drive(mode,p,data.sound)
 }
@@ -112,8 +125,13 @@ function placeBike([x,y,angle]){
   $('bike').style.transform='translate3d('+(x*100)+'%,'+(y*100)+'%,0) rotate('+angle+'deg)'
 }
 function render(){
+  if(mode==='replay'){drawFilm();return}
+  const shooting=mode==='count'||mode==='race'||mode==='coast'
+  p.drone=shooting?dronePath(p):null
+  p.filmTime=shooting?filmTime:undefined
   const menu=mode==='home'||mode==='settings'
-  p.chase=!menu&&!p.tour&&data.chase
+  p.viewYaw=look.yaw;p.viewPitch=look.pitch
+  p.chase=!p.tour&&data.chase
   p.edgeView=data.edgeView&&manualHelmet!==p.departure
   const external=p.chase||!!(p.departure&&p.edgeView)
   const view=p.tour?'tour':external?'chase':'helmet'
@@ -123,20 +141,25 @@ function render(){
     $('world').setAttribute('aria-label',p.tour?'Panoramic track tour of Eagle Pass':external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
   }
   world.draw(p,data.reduce,menu,pose,brightness)
-  if(world.renderer.software&&!world.renderer.onframe)$('bike').hidden=world.snapshot.externalCamera
+  if(world.renderer.software&&!world.renderer.onframe){
+    $('bike').hidden=world.snapshot.externalCamera
+    if(!menu)placeBike(world.snapshot.cockpit)
+  }
 }
 function switchCamera(){
-  if(!['count','race','coast','finish'].includes(mode))return
-  data.chase=$('cameraBtn').dataset.view!=='chase'
+  if(!['home','count','race','coast','finish'].includes(mode))return
+  data.chase=mode==='home'?!data.chase:$('cameraBtn').dataset.view!=='chase'
   // An explicit choice also wins during the automatic off-ridge shot.
   manualHelmet=data.chase?null:p.departure
   save()
-  render()
+  updateButtons()
+  if(world)render()
 }
+$('menuCamera').onclick=switchCamera
 $('cameraBtn').onclick=switchCamera
-function idle(now){
+function idle(){
   if(mode!=='home'||document.hidden||!world||data.reduce)return
-  if(now-idleTime>(world.renderer.software?460:67)){render();idleTime=now}
+  render()
   idleFrame=requestAnimationFrame(idle)
 }
 function menuView(alreadyDrawn=false){
@@ -144,17 +167,17 @@ function menuView(alreadyDrawn=false){
   brightness=1;pose=[0,0,0]
   $('bike').style.opacity='';$('bike').style.filter='none';$('bike').style.transform='none'
   const software=world.renderer.software
-  // The menu redraws at most 15 times a second. Avoid inheriting a
-  // low racing resolution here after a demanding stretch of the ride.
-  const scale=data.quality==='Auto'?Math.min(software?.70:1.62,ratio()):software?1:Math.min(1.86,ratio())
+  // Avoid inheriting a low racing resolution after a demanding stretch.
+  const scale=data.quality==='Auto'?Math.min(software?.70:1.62,ratio()):sceneryScale()
   world.resize(scale,data.quality)
-  if(!alreadyDrawn)render()
+  if(!alreadyDrawn||software||data.chase)render()
   cancelAnimationFrame(idleFrame)
-  idleTime=performance.now();idleFrame=requestAnimationFrame(idle)
+  idleFrame=requestAnimationFrame(idle)
 }
 function recoverRenderer(message){
   console.warn('Restarting local renderer',message)
   if(mode==='race'||mode==='count')pause()
+  if(mode==='replay')endFilm(false)
   graphics.software=true;graphics.mainThread=true
   worldTask=null;world=null
   mount()
@@ -168,13 +191,14 @@ function mount(){
     }
     if(mode==='home'||mode==='settings')menuView(w.renderer.completedFrames===0)
     else if(mode==='tour'){rideQuality();beginMeter();tour.resume()}
+    else if(mode==='finish')stopAtLookout(true)
     else if(mode!=='loading'){rideQuality();render()}
     $('bike').hidden=!w.renderer.software
     $('preparing').hidden=true
     return w
   }).catch(err=>{
     worldTask=null;world=null;rendererName='Unavailable'
-    $('preparing').textContent='Tap Start ride to reload the track'
+    $('preparing').textContent='Select Start ride to reload the track'
     console.error(err);return null
   })
   return worldTask
@@ -184,8 +208,13 @@ Object.defineProperty(window,'RidgelineMX',{value:Object.freeze({
   snapshot:()=>world?.snapshot?structuredClone(world.snapshot):null
 })})
 function ratio(){
+  if(data.quality==='Ultra')return world?.renderer.software?1.14:Math.max(2,devicePixelRatio)
   if(world?.renderer.software)return data.quality==='High'?1.14:data.quality==='Speed'?.47:.70
   return data.quality==='High'?2.35:data.quality==='Speed'?1.05:Math.min(devicePixelRatio<1.2?1.35:devicePixelRatio,1.78)
+}
+function sceneryScale(exploring=false){
+  if(world.renderer.software)return exploring?.6:1
+  return data.quality==='Ultra'?ratio():Math.min(1.86,ratio())
 }
 function rideQuality(){
   const ceiling=ratio()
@@ -193,6 +222,7 @@ function rideQuality(){
   world.resize(pace?.scale??ceiling,data.quality)
 }
 function home(){
+  film=null
   p=reset();change('home');menuView();$('start').focus({preventScroll:true})
   release.check()
 }
@@ -230,12 +260,11 @@ function options(paused=false){
   const rows=[
     ['Sound',data.sound?'On':'Off',toggle],
     ['Graphics',data.quality,()=>{
-      const values=['Auto','High','Speed']
-      data.quality=values[(values.indexOf(data.quality)+1)%3]
+      const values=graphicsPresets
+      data.quality=values[(values.indexOf(data.quality)+1)%values.length]
       if(world){if(paused){rideQuality();render()}else menuView()}
     }],
     ['Steering assist',data.steeringAssist?'On':'Off',toggleAssist],
-    ['Steering sensitivity',data.sensitivity,()=>{const v=['Balanced','Quick','Gentle'];data.sensitivity=v[(v.indexOf(data.sensitivity)+1)%3]}],
     ['Chase on ridge launch',data.edgeView?'Auto':'Off',()=>data.edgeView=!data.edgeView],
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
     ['Show FPS',data.fps?'On':'Off',()=>data.fps=!data.fps]
@@ -243,14 +272,14 @@ function options(paused=false){
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Throttle is automatic. Drag to steer, pull down to brake and swipe up to jump. '+(data.steeringAssist?'With assist on, the bike follows bends. Flick left on the open ridge to launch.':'With assist off, releasing the bars holds your heading. Steer through every bend.')+'</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
+    '<p class="note">Hold ↑ to accelerate and ↓ to brake. Steer with ← and →. Drag to look around and release to face forward. Press Space to jump, C to switch cameras and Esc to pause. '+(data.steeringAssist?'Steering assist helps you follow bends.':'With assist off, releasing the keys holds your heading.')+'</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
     (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
   if(!paused)$('checkVersion').onclick=()=>{if(release.ready)release.apply();else release.check(true)}
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
 }
 async function install(){
   if(release.native){await release.install();options();return}
-  dialog('Install game','MX','Ridgeline','<p class="note">Open this page in Chrome on your Android phone. Open the three-dot menu, tap <b>Add to Home screen</b>, then choose <b>Install</b> if available.</p><p class="note">When a new version is ready, tap Update on the start screen.</p>',[['Got it',()=>options()]],()=>options())
+  dialog('Install game','MX','Ridgeline','<p class="note">In Chrome or Edge, select the install icon in the address bar if available, then choose <b>Install</b>.</p><p class="note">When a new version is ready, select Update on the start screen.</p>',[['Got it',()=>options()]],()=>options())
 }
 function pause(){
   change('pause')
@@ -265,7 +294,7 @@ function finish(){
   personal=!p.practice&&(!data.best||p.time<data.best)
   if(personal){data.best=p.time;data.splits=[...p.splits,p.time];save()}
   beginCoast(p)
-  releaseTouch();keys.clear();hopQueued=false
+  keys.clear();hopQueued=false
   change('coast')
   const splits=[0,...p.splits,p.time]
   $('personal').textContent=p.practice?'PRACTICE':personal?'PERSONAL BEST':'FINISH'
@@ -295,34 +324,102 @@ $('viewSplits').onclick=()=>{
 }
 $('again').onclick=()=>start(p.start)
 $('exit').onclick=home
-function stopAtLookout(){
+// The finish pose and all timing data stay intact throughout playback.
+// Use browser fullscreen on a user gesture, with the whole game viewport
+// as the fallback when the host does not expose the Fullscreen API.
+let showing=null
+function drawFilm(){
+  const show=showing
+  if(!show||!world)return
+  const frame=film.read(show.time,show.frame)
+  $('world').style.opacity=String(film.opacity(show.time))
+  world.draw(frame,data.reduce,false,[0,0,0],1)
+  if(!show.paused&&data.sound)mixAudio.contact(frame)
+  mixAudio.drive('replay',frame,data.sound&&!show.paused)
+}
+function projectFilm(now){
+  if(mode!=='replay'||!showing||document.hidden||showing.paused)return
+  const show=showing
+  const dt=show.last===null?0:clamp((now-show.last)*.001,0,.15)
+  show.last=now
+  show.time+=dt
+  if(show.time>=film.duration){endFilm();return}
+  if(pace&&dt){
+    const scale=pace.sample(dt,completed())
+    if(scale!==undefined)world.resize(scale,data.quality)
+  }
+  drawFilm()
+  idleFrame=requestAnimationFrame(projectFilm)
+}
+function resumeFilm(){
+  cancelAnimationFrame(idleFrame)
+  showing.last=null
+  if(!showing.paused)idleFrame=requestAnimationFrame(projectFilm)
+}
+function endFilm(redraw=true){
+  if(!showing)return
+  const exit=showing.fullscreen&&document.fullscreenElement===$('game')
+  showing=null
+  if(exit)document.exitFullscreen?.().catch(()=>{})
+  $('world').style.opacity=''
+  $('cameraBtn').dataset.view=''
+  if(redraw)stopAtLookout(true)
+  else change('finish')
+  $('watchFilm').focus({preventScroll:true})
+}
+function watchFilm(){
+  if(mode!=='finish'||!world||!film?.length)return
+  if(data.sound)mixAudio.start()
+  const show=showing={time:0,last:null,paused:false,frame:{},fullscreen:false}
+  if(!document.fullscreenElement&&$('game').requestFullscreen){
+    $('game').requestFullscreen({navigationUI:'hide'}).then(()=>{
+      if(showing===show)show.fullscreen=true
+      else if(!showing&&document.fullscreenElement===$('game'))document.exitFullscreen().catch(()=>{})
+    }).catch(()=>{})
+  }
+  change('replay')
+  $('game').dataset.view='drone'
+  $('message').hidden=true
+  $('world').setAttribute('aria-label','Drone footage of your ride. Space to pause or resume. Escape to return to results.')
+  rideQuality();beginMeter()
+  drawFilm()
+  resumeFilm()
+}
+$('watchFilm').onclick=watchFilm
+$('game').addEventListener('click',e=>{if(mode==='replay'&&e.target===$('world'))endFilm()})
+document.addEventListener('fullscreenchange',()=>{
+  if(showing?.fullscreen&&document.fullscreenElement!==$('game'))endFilm()
+})
+function playbackKey(e,key){
+  if(key==='Escape'||key==='Enter'){
+    e.preventDefault();endFilm()
+  }else if(key===' '){
+    e.preventDefault()
+    showing.paused=!showing.paused
+    drawFilm()
+    resumeFilm()
+  }
+}
+
+function stopAtLookout(returning=false){
+  $('watchFilm').hidden=!film?.length
   change('finish')
-  lookTime=lookFrame=performance.now()
-  world.resize(world.renderer.software?1:Math.min(1.86,ratio()),data.quality)
+  lookTime=performance.now()
+  pose=[0,0,0]
+  world.resize(sceneryScale(),data.quality)
   render()
-  notify('Drag to look around')
+  if(!returning&&!look.dragging)notify('Drag to look around · Release to face forward')
   idleFrame=requestAnimationFrame(lookAround)
 }
 function lookAround(now){
   if(mode!=='finish'||document.hidden)return
   const k=p.coast,dt=clamp((now-lookTime)*.001,0,.2)
   lookTime=now
-  const dx=k.targetYaw-k.yaw,dy=k.targetLook-k.look
-  const moved=Math.abs(dx)+Math.abs(dy)>.0005
-  const follow=1-Math.exp(-dt*20)
-  k.yaw+=dx*follow;k.look+=dy*follow
-  if(moved||lookTouch||(!data.reduce&&now-lookFrame>(world.renderer.software?480:67))){
-    const exploring=!!lookTouch||moved
-    const scale=world.renderer.software?(exploring?.60:1):Math.min(1.86,ratio())
+  const moved=look.step(dt)
+  if(moved||look.dragging||!data.reduce){
+    const exploring=look.dragging||!!(look.yaw||look.pitch)
+    const scale=sceneryScale(exploring)
     if(k.scale!==scale){k.scale=scale;world.resize(scale,data.quality)}
-    lookFrame=now
-    const angle=Math.atan2(Math.sin(k.yaw),Math.cos(k.yaw))
-    const offset=-clamp(angle,-1.3,1.3)*.84
-    pose=[offset,Math.sin(k.look)*1.69,0]
-    if(world.renderer.software){
-      $('bike').style.opacity=String(clamp((1.28-Math.abs(angle))*2.8))
-      if(!world.renderer.onframe)placeBike(pose)
-    }
     render()
   }
   idleFrame=requestAnimationFrame(lookAround)
@@ -336,6 +433,8 @@ async function start(station){
   if(mode==='loading')return
   if(data.sound)mixAudio.start()
   $('bike').style.opacity=''
+  film=raceFilm()
+  filmTime=0
   p=Number.isFinite(station)?practiceAt(station):reset();elapsed=0;hintEnd=0;change('loading')
   const w=await mount()
   if(!w){
@@ -347,61 +446,9 @@ async function start(station){
   rideQuality()
   pose=[0,0,0];brightness=1
   count=2.55;change('count');paint();render()
-  $('hint').innerHTML=p.practice?'Practice &nbsp;·&nbsp; Drag to steer':'<svg><use href="#drag"/></svg>Steer &nbsp;·&nbsp; ↑ Jump &nbsp;·&nbsp; ↓ Brake'
-  hintEnd=4.4
+  $('hint').textContent=(p.practice?'Practice  ·  ':'')+'Hold ↑ to accelerate'
   revive()
 }
-function releaseTouch(){
-  steer=0;brake=0;touch=null;$('stick').hidden=true
-}
-const padEl=$('touch')
-padEl.addEventListener('pointerdown',e=>{
-  if(mode==='finish'){
-    if(lookTouch)return
-    padEl.setPointerCapture(e.pointerId)
-    lookTouch={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:p.coast.targetYaw,pitch:p.coast.targetLook}
-    $('message').hidden=true
-    return
-  }
-  if(!['race','count'].includes(mode))return
-  launchTime=0
-  if(touch){if(mode==='race'&&e.pointerType==='touch')hopQueued=true;return}
-  padEl.setPointerCapture(e.pointerId)
-  const b=padEl.getBoundingClientRect()
-  const scale={Quick:.143,Balanced:.205,Gentle:.286}[data.sensitivity]||.205
-  touch={id:e.pointerId,initial:e.clientX,started:e.timeStamp,width:b.width,x:e.clientX,y:e.clientY,range:clamp(b.width*scale,48,146),jumpRange:clamp(b.height*.071,37,67),jumped:false}
-  const stick=$('stick');stick.hidden=false;stick.style.left=e.clientX-b.left+'px';stick.style.top=e.clientY-b.top+'px'
-  stick.firstChild.style.transform='none'
-})
-padEl.addEventListener('pointermove',e=>{
-  if(mode==='finish'&&e.pointerId===lookTouch?.id){
-    const c=p.coast
-    c.targetYaw=lookTouch.yaw+(lookTouch.x-e.clientX)*2.65/padEl.clientWidth
-    c.targetLook=clamp(lookTouch.pitch+(e.clientY-lookTouch.y)*1.9/padEl.clientHeight,-.48,.61)
-    return
-  }
-  if(touch?.id!==e.pointerId)return
-  const dx=e.clientX-touch.x,dy=e.clientY-touch.y
-  const axis=clamp(dx/touch.range,-1,1)
-  steer=Math.sign(axis)*clamp((Math.abs(axis)-.044)/.956)
-  brake=clamp((dy-21)/78)
-  if(dy < -touch.jumpRange&&!touch.jumped&&mode==='race'){
-    hopQueued=true;touch.jumped=true
-  }
-  if(dy>-.32*touch.jumpRange)touch.jumped=false
-  if(Math.abs(dx)>touch.range)touch.x=e.clientX-steer*touch.range
-  $('stick').firstChild.style.transform='translate('+steer*43+'px,'+(brake*27-clamp(-dy/touch.jumpRange)*32)+'px)'
-})
-// A deliberate, long left flick is an accessible alternative to holding
-// full lock. A new touch cancels it, and it releases as soon as we take off.
-padEl.addEventListener('pointerup',e=>{
-  if(!data.steeringAssist||mode!=='race'||touch?.id!==e.pointerId||!openRidge(line(p.s))||p.departure||p.resetTime)return
-  const dx=touch.initial-e.clientX,dy=e.clientY-touch.y
-  if(e.timeStamp-touch.started<460&&dx>touch.width*.34&&Math.abs(dy)<dx*.72&&dy<43){
-    launchTime=p.v<5?1.88:1.04
-  }
-})
-for(const type of ['pointerup','lostpointercapture','pointercancel'])padEl.addEventListener(type,e=>{if(touch?.id===e.pointerId)releaseTouch();if(lookTouch?.id===e.pointerId)lookTouch=null})
 // Keep the countdown, hints and static labels out of the paint loop when
 // their content hasn't changed. The timer still follows the physics clock.
 function label(id,value){
@@ -423,9 +470,9 @@ function paint(){
   if(flight)label('flight','AIR  '+p.air.toFixed(1)+' s')
   if($('recover').hidden===!!p.resetTime)$('recover').hidden=!p.resetTime
   if(p.resetTime)$('recover').style.opacity=String(clamp(Math.min((.76-p.resetTime)/.23,p.resetTime/.3)))
-  if(data.steeringAssist&&mode==='race'&&!p.practice&&hintEnd===4.4&&p.time>2.65&&p.time<5.28&&!p.departure){
-    label('hint','Flick left to launch off the ridge')
-  }else if(elapsed>hintEnd||p.departure)label('hint','')
+  if(mode==='race'&&elapsed>hintEnd){
+    label('hint',p.v<.1&&!p.departure&&!p.resetTime?'Hold ↑ to accelerate':'')
+  }
   const calm=data.reduce?.16:1
   const bob=(Math.sin(elapsed*77)*.28*(.2+p.rpm/8400)+Math.sin(p.s*1.9)*.54*p.rough+p.travel*9+p.kick*3)*calm
   const light=world.groundLight(p.s+1,p.u)
@@ -434,40 +481,52 @@ function paint(){
   brightness=shade
   if(world.renderer.software&&p.lastShade!==shade){$('bike').style.filter=shade===1?'none':'brightness('+shade+')';p.lastShade=shade}
   pose=steeringPose(p,calm,bob+Math.sin(elapsed*2)*.24*calm)
-  if(world.renderer.software&&!world.renderer.onframe)placeBike(pose)
+}
+function recordStep(){
+  filmTime+=STEP
+  p.filmTime=filmTime
+  film.record(p,STEP)
 }
 function loop(t){
   if(!['race','count','coast'].includes(mode))return
-  const realDt=Math.max(0,(t-last)/1000)
-  // A native callback just after a gap update needs no duplicate submission.
-  if(world.renderer.completedFrames!=null&&realDt<.004)return
-  let dt=clamp(realDt,0,.48)
+  // Ignore coincident or stale timestamps without skipping fast refreshes.
+  if(t<=last)return
+  const realDt=(t-last)/1000
+  const dt=clamp(realDt,0,.48)
   last=t;elapsed+=dt
+  look.step(dt)
   if(mode==='count'){
+    filmTime+=Math.min(count,dt)
     count-=dt
-    if(count<=0)change('race')
+    if(count<=0){
+      change('race')
+      if(!film.length){p.filmTime=filmTime;film.record(p,0)}
+    }
   }else if(mode==='coast'){
     acc+=dt
     while(acc>=STEP){
       acc-=STEP
       const stopped=coastStep(p,STEP)
+      recordStep()
       if(data.sound)mixAudio.contact(p)
       if(stopped){paint();stopAtLookout();return}
     }
   }else{
     const old=p.section
     acc+=dt
-    const input={assist:data.steeringAssist ? .55 : 0,steer:steer+Number(keys.has('ArrowRight')||keys.has('d'))-Number(keys.has('ArrowLeft')||keys.has('a')),brake:brake||Number(keys.has('ArrowDown')||keys.has('s')||keys.has(' '))}
+    const held=(arrow,letter)=>Number(keys.has(arrow)||keys.has(letter))
+    const brake=held('ArrowDown','s')
+    const input={
+      assist:data.steeringAssist?.55:0,
+      steer:held('ArrowRight','d')-held('ArrowLeft','a'),
+      throttle:brake?0:held('ArrowUp','w'),brake
+    }
     while(acc>=STEP){
       acc-=STEP
-      if(p.departure||p.resetTime||p.guard||input.steer>.5)launchTime=0
-      if(launchTime>0){
-        launchTime-=STEP
-        input.steer=-1
-      }else if(!touch&&!keys.size)input.steer=0
       input.jump=hopQueued
       hopQueued=false
       const crossed=step(p,STEP,input)
+      recordStep()
       if(data.sound)mixAudio.contact(p)
       if(crossed){finish();paint();render();return}
     }
@@ -487,43 +546,55 @@ $('settings').onclick=()=>options()
 $('sound').onclick=toggle
 $('start').onclick=()=>start()
 $('pauseBtn').onclick=pause
+const rideKeys=new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d',' '])
+const keyName=e=>e.key.length===1?e.key.toLowerCase():e.key
 addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return
+  const key=keyName(e)
+  if((mode==='race'||mode==='count'||mode==='loading')&&rideKeys.has(key)){
+    e.preventDefault()
+    if(key===' '){
+      if(mode==='race'&&!e.repeat)hopQueued=true
+    }else keys.add(key)
+    return
+  }
   if(e.repeat)return
+  if(mode==='replay'){playbackKey(e,key);return}
   if(mode==='tour'){tour.key(e);return}
-  if(e.code==='KeyC'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){switchCamera();return}
-  if(e.key==='Escape'){
+  if(e.code==='KeyC'){switchCamera();return}
+  if(key==='Escape'){
     if(mode==='race'||mode==='count')pause()
     else if(mode==='finish')setStats($('summary').hidden)
     else if(!$('modal').hidden)$('dismiss').click()
-    return
-  }
-  if(mode==='race'||mode==='count'){
-    if(e.key===' '||e.key.startsWith('Arrow'))e.preventDefault()
-    if(mode==='race'&&(e.key==='ArrowUp'||e.key==='w'))hopQueued=true
-    keys.add(e.key)
   }
 })
-addEventListener('keyup',e=>keys.delete(e.key))
-addEventListener('blur',()=>{releaseTouch();keys.clear();hopQueued=false})
+addEventListener('keyup',e=>keys.delete(keyName(e)))
+addEventListener('blur',()=>{keys.clear();hopQueued=false;look.release()})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
+    look.release()
     clock.stop()
     if(mode==='race'||mode==='count')pause()
+    if(mode==='replay')cancelAnimationFrame(idleFrame)
     mixAudio.suspend()
   }else{
     if(mode==='finish'){cancelAnimationFrame(idleFrame);idleFrame=requestAnimationFrame(lookAround)}
     if(mode==='coast')revive()
+    if(mode==='replay'){if(data.sound)mixAudio.start();resumeFilm();return}
     if(mode==='tour'&&world){beginMeter();tour.resume()}
     if(mode==='home'){cancelAnimationFrame(idleFrame);idleFrame=requestAnimationFrame(idle)}
     if(data.sound&&mixAudio.ctx){mixAudio.start();mixAudio.drive(mode,p,data.sound)}
   }
 })
-addEventListener('resize',()=>{
+function resizeViewport(){
+  fitBike($('bike'),$('game'),mode==='home'||mode==='settings')
   if(!world)return
   world.resize()
   // The animation loop already has the next frame scheduled during play.
   if(mode!=='count'&&mode!=='race'&&mode!=='coast')render()
-})
+}
+if(typeof ResizeObserver==='function')new ResizeObserver(resizeViewport).observe($('game'))
+else addEventListener('resize',resizeViewport)
 document.addEventListener('contextmenu',e=>e.preventDefault())
 change('home')
 mount()

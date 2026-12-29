@@ -1,7 +1,6 @@
 import {acoustics,createAcoustics,seamImpact,overheadSound,rollerNoise,bankSound} from './acoustics.js'
 import {clamp,smooth,damp,forest,onSpan,underRoof,SPAN} from './course.js'
-import {tireMoisture} from './dust.js'
-import {fallsSound,wetZone} from './basin.js'
+import {tireMoisture,fallsSound,wetZone} from './runtime/index.js'
 const tracks=['woods','idle','motor','high','wind','wheels','gravel','falls','wash']
 const impacts=['touchdown']
 const banks=['landing','timber-wheel']
@@ -11,7 +10,7 @@ const banks=['landing','timber-wheel']
 export function contacts(emit){
   let riding=null,wet=0,air=false,previous=-1,previousS=-1
   return p=>{
-    const now=p.time+(p.coast?.age||0)
+    const now=p.filmTime??(p.time+(p.coast?.age||0))
     if(riding!==p||now<previous||p.resetTime){
       riding=p;wet=0;air=false;previousS=p.s;previous=now-1/120
     }
@@ -125,11 +124,18 @@ export class Mix{
   drive(mode,p,enabled){
     if(!this.ctx)return
     this.last=[mode,p,enabled]
-    const ctx=this.ctx,t=ctx.currentTime,ride=mode==='race'||mode==='coast',on=ride||mode==='count'
+    const ctx=this.ctx,t=ctx.currentTime,ride=mode==='race'||mode==='coast'||mode==='replay',on=ride||mode==='count'
     const vol=enabled&&!document.hidden?.92:0
     if(!ride||!vol)for(const source of this.active)source.stop()
     if(this.volume!==vol){this.out.gain.setTargetAtTime(vol,t,.038);this.volume=vol}
+    const lens=p.replay
+    const distance=lens?Math.hypot(...lens.eye.map((x,i)=>x-lens.target[i])):0
+    const proximity=lens?Math.min(1,5.1/Math.max(1,distance)):1
     const set=(name,volume,rate=1,fade=.056)=>{
+      if(lens&&['motor','idle','high','gravel','wash','wheels'].includes(name)){
+        volume*=proximity
+        rate*=.38+.62*p.rate
+      }
       const fx=this.fx[name]
       if(!fx)return
       if(Math.abs(volume-(fx.volume??1))>.001){
@@ -157,12 +163,14 @@ export class Mix{
       this.banksQueued=true
       for(const name of banks)this.play(name)
     }
-    const bank=outside&&bankSound(p)
+    // Rotate the stereo field with the view, leaving the riding heading intact.
+    const listener=p.viewYaw?{...p,heading:p.heading+p.viewYaw}:p
+    const bank=outside&&bankSound(listener)
     for(const name of banks){
       set(name,bank?.name===name?bank.gain:0)
       if(bank?.name===name)this.fx[name]?.side.pan.setTargetAtTime(bank.pan,t,.071)
     }
-    const above=outside&&overheadSound(p)
+    const above=outside&&overheadSound(listener)
     for(const name of ['rotor','sheave']){
       if(name===above?.name){
         set(name,above.gain,above.rate)
@@ -170,7 +178,7 @@ export class Mix{
       }else set(name,0)
     }
     if(outside&&p.s>350){
-      const [roar,pan,pitch]=fallsSound(p)
+      const [roar,pan,pitch]=fallsSound(listener)
       set('falls',roar,pitch)
       this.fx.falls?.side.pan.setTargetAtTime(pan,t,.07)
     }else set('falls',0)

@@ -1,5 +1,4 @@
-import {makeWorld} from './world.js'
-import {lightAt} from './scenery.js'
+import {makeWorld,lightAt} from './runtime/index.js'
 const workerModule=()=>new URL(document.querySelector('script[data-worker]').dataset.worker,document.baseURI)
 
 // Generate the physical density and light field while the GPU initializes

@@ -49,6 +49,16 @@ test('Auto can respond immediately to additional load and throttling during play
   assert.ok(pace.scale<start*.86)
 })
 
+test('Auto responds to lost frames even above its initial performance estimate',()=>{
+  for(const software of [false,true]){
+    const pace=paceControl(software,1.35,1)
+    for(let i=0;i<144;i++)pace.sample(1/144,1)
+    assert.equal(pace.scale,1)
+    for(let i=0;i<144;i++)pace.sample(1/144,i%2)
+    assert.ok(pace.scale<1)
+  }
+})
+
 test('completed worker frames exclude menu and paused work, including a stalled draw',()=>{
   const renderer={completedFrames:20}
   const sample=frameCounter(renderer)

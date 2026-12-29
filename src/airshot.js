@@ -1,9 +1,10 @@
-import * as T from 'three/webgpu'
+import * as T from './runtime/model-lib.js'
 import {clamp,smooth,mix,line,verge} from './course.js'
 import {part,posePart} from './machine.js'
-import {chassis,forks,sliders,swingArm,rearShock} from './motocross.js'
+import {scrollChain,chassis,forks,sliders,swingArm,rearShock} from './motocross.js'
 import {makeRider} from './kinematics.js'
 import {wheel} from './wheels.js'
+import {soilWheel} from './tire.js'
 import {lookAhead} from './basin.js'
 
 const {sin,cos,min,max,PI,atan2,atan}=Math
@@ -16,7 +17,8 @@ const steerAxis=new T.Vector3(0,.91,.416).normalize()
 // Sample the chassis centre separately from the helmet so changing cameras
 // never moves the tyre contact patches or consumes a physics step.
 export function bikeCenter(p,out){
-  if(p.departure)return out.set(p.departure.x,p.y,p.departure.z)
+  const flight=p.departure||p.flight
+  if(flight)return out.set(flight.x,p.y,flight.z)
   const r=line(p.s)
   return out.set(r.x+r.c*p.u,p.y,r.z+r.n*p.u)
 }
@@ -93,23 +95,37 @@ export function flyingRig(scene,mat,front,portable){
   const motion={support:0,steer:0,age:0,front:0,rear:0,shockLength:0}
   function build(){
     const add=geometry=>part(group,geometry,mat)
-    const model={frame:add(chassis(portable)),rider:makeRider(add),fork:add(forks()),
-      slider:add(sliders()),link:add(swingArm()),spring:add(rearShock(portable)),rear:add(wheel(true,portable))}
-    for(const m of group.children){m.layers.enable(2);m.layers.enable(1);m.castShadow=true;m.receiveShadow=true}
+    // The cockpit wheel is camera-relative. The sunlight always sees
+    // a wheel attached to the fork, including in first person.
+    front??=add(wheel(false,portable))
+    const model={frame:add(chassis(portable)),rider:makeRider(add,portable),fork:add(forks(portable)),
+      slider:add(sliders(portable)),link:add(swingArm(portable)),spring:add(rearShock(portable)),rear:add(wheel(true,portable))}
+    for(const m of group.children){m.layers.enable(2);m.layers.enable(1);m.layers.enable(3);m.castShadow=true;m.receiveShadow=true}
     return model
   }
   // Build once while loading. An early ridge launch or camera switch can
   // now pose the rider without constructing the bike in that display frame.
   const model=build()
-  function draw(p,on,age=0,steady=false){
+  function draw(p,on,age=0,steady=false,shadowOnly=false){
     group.visible=on
     if(front.castShadow!==on){
       front.receiveShadow=front.castShadow=on
-      if(on){front.layers.enable(2);front.layers.enable(1)}
+      if(on){front.layers.enable(2);front.layers.enable(1);front.layers.enable(3)}
       else front.layers.set(0)
     }
-    if(!on)return
+    if(!on){group.userData.shadowOnly=undefined;return}
+    if(group.userData.shadowOnly!==shadowOnly){
+      group.userData.shadowOnly=shadowOnly
+      // Only remove layer zero. Retain the sun and lake passes.
+      for(const m of group.children){
+        if(shadowOnly)m.layers.disable(0)
+        else m.layers.enable(0)
+      }
+    }
     const {frame,rider,rear,fork,slider,link,spring}=model
+    soilWheel(front.geometry,p)
+    soilWheel(rear.geometry,p)
+    scrollChain(link.geometry,p.rearSpin)
     const a=p.departure,air=a?.age||p.air
     const support=p.grounded&&!a&&!p.resetTime?1-smooth(.10,2.38,p.v):0
     const roll=-p.roll*.82+.239*support
@@ -122,11 +138,11 @@ export function flyingRig(scene,mat,front,portable){
     const ry=.334-rearPivot.y+wheelStroke
     const rz=rearPivot.z+Math.sqrt(rearRadius*rearRadius-ry*ry)
     motion.front=forkStroke;motion.rear=wheelStroke
-    let pitch=p.pitch+.067*sin(PI*min(1,air/1.49))
+    let pitch=p.pitch+.052*sin(PI*min(1,air/1.1))
     bikeCenter(p,pos)
     // Fit the loaded frame between two independent tyre contact patches.
     // Blend out the constraints over the final centimetres of liftoff.
-    const weight=a?0:1-smooth(.02,.73,p.jump)
+    const weight=a||!p.grounded?0:1-smooth(.02,.73,p.jump)
     if(weight>0){
       const r=line(p.s),delta=p.heading-r.a
       const floor=z=>verge(line(p.s-z*cos(delta)),p.u-z*sin(delta))

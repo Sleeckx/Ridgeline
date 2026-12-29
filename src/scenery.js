@@ -1,7 +1,6 @@
-import {falls,streamY,riverWidth,byRiver,runnel,advance,shoals,millrace,terraces,brook,raceStation,raceWidth,racePoint} from './wildwater.js'
+import {falls,streamY,riverWidth,byRiver,runnel,advance,shoals,millrace,terraces,brook} from './wildwater.js'
 import {archRow,archPoint} from './arch.js'
 import {understory} from './forest.js'
-import {galleryLight} from './gallery-light.js'
 import {FALLS,LAKE_Y,glacier,lakeRim} from './basin.js'
 import {shoulder} from './shoulders.js'
 import {line,verge,pos,clamp,smooth,mix,random,LENGTH,GATES,onSpan,GALLERY,RIVER} from './course.js'
@@ -314,39 +313,6 @@ export function setDress(start){
       stones.push({r:line(archRow.s-z),u:x,w,h,d,yaw:sample(.31,1),tone:sample(.63,1.11),root:archPoint(x,y,z)})
     }
   }
-  if(start===2000||start===2080){
-    // The outlet cuts between two banks of dark wet stones. Leave the
-    // crown and the centre of the sluice unobstructed.
-    for(const list of [trees,plants,signs,stones])prune(list,({r,u,w=0})=>
-      abs(u)<8.6&&abs(r.s-raceStation(u))<raceWidth(u)+.43+w||
-      u>0&&u<7&&r.s>2073.6&&r.s<2081&&(w>.46||list===signs))
-    prune(signs,({r,u,type})=>type==='post'&&abs(r.s-millrace.s)<9&&stones.some(
-      b=>b.h>.53&&abs(b.u-u)<b.w*.89&&abs(b.r.s-r.s)<b.d*.87))
-    if(start===2080){
-      for(const side of [-1,1])for(const direction of [-1,1]){
-        let x=direction*(3.28+sample(0,.1))
-        while(abs(x)<(direction===1?6.35:5.07)){
-          const w=sample(.114,.34)*Math.min(1,(abs(x)-2.89)*1.41),h=w*sample(.86,1.64)
-          const end=side*(1.09+sample(0,.42)),root=racePoint(x,end)
-          const r=line(raceStation(x)+end*raceWidth(x))
-          root[1]-=h*.51
-          stones.push({r,u:x,w,h,d:w*1.52,yaw:sample(-.5,1.55),tone:sample(.4,.83),root})
-          x+=direction*sample(.18,.46)
-        }
-      }
-      // Damp hollows on either side of the trough collect low clumps
-      // of grass. Keep a clean sightline to the water from both banks.
-      for(const side of [-1,1])for(const x of [4.67,6.16,7.77,9.12]){
-        const centre=raceStation(x)+side*(raceWidth(x)+sample(.84,1.76))
-        for(let i=0;i<5;i++){
-          const r=line(centre+sample(-.37,.37)),u=x+sample(-.44,.44)
-          const h=sample(.15,.43)*(x>7?1.38:.92)
-          plants.push({r,u,w:h*sample(1.64,2.1),h,type:i%3===0?3:1,
-            yaw:r.a+sample(-1.3,1.3),light:sample(.57,.98)})
-        }
-      }
-    }
-  }
   if(start>=1120&&start<1440)shoreStones(start,stones)
   return {trees,stones,plants,signs,distant}
 }
@@ -419,6 +385,5 @@ export function lightAt(lightMap,s,u){
   const [x,y]=shadeUV(Math.floor(s/SLAB)*SLAB,s,u)
   const col=Math.floor(x*LIGHT_W),row=Math.floor((1-y)*LIGHT_H)
   const light=lightMap[(col+LIGHT_W*row)*4]/255
-  if(s>GALLERY[0]-3&&s<GALLERY[1]+3)return light*Math.min(1,galleryLight(line(s),u))
   return light
 }

@@ -1,10 +1,9 @@
 import * as T from 'three/webgpu'
-import {Fn,If,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGeometry,positionLocal,cameraViewMatrix,normalWorldGeometry,output,normalize,pow,dot,sin,cos,abs,min,max,clamp,saturate,smoothstep,mix,select,reflect,length,screenCoordinate,fract} from 'three/tsl'
+import {Fn,If,attribute,uv,texture,vec2,vec3,vec4,float,positionWorld,positionGeometry,positionLocal,cameraViewMatrix,normalWorldGeometry,output,normalize,pow,dot,sin,cos,abs,min,max,exp,clamp,saturate,smoothstep,mix,select,reflect,length,screenCoordinate,fract} from 'three/tsl'
 import {SIZE,CENTER_X,CENTER_Z} from './alps.js'
 import {WATER_F0,WATER_IOR} from './climate.js'
 import {DRY_ROUGHNESS,DAMP_ROUGHNESS,CLAY_ROUGHNESS,POOL_ROUGHNESS} from './water.js'
-import {TILES_X} from './scenery.js'
-import {immersion} from './water-light.js'
+import {FALLS,runoffProfiles} from './basin.js'
 const viewNormal=Fn(([world])=>normalize(cameraViewMatrix.mul(vec4(world,0)).xyz))
 const up=vec3(0,1,0)
 const model=(parameters={})=>new T.MeshStandardNodeMaterial({side:T.DoubleSide,roughness:.88,...parameters})
@@ -93,19 +92,48 @@ function massif(tex,a,granite){
   return m
 }
 const graduation=(range,grain)=>mix(float(range[0]),float(range[1]),grain)
-// A single filtered read replaces the periodic clay and pool functions.
-// The visual rim breaks on individual stones while the bulk of the water
-// follows the same survey as the wheels, spray and crossing sounds.
-const trailFilm=Fn(([map,coord,x,grain])=>{
-  const column=coord.x.mul(TILES_X)
-  const local=fract(column).sub(.5).mul(2).add(.5).clamp(.006,.994)
-  const at=vec2(column.floor().add(local).div(TILES_X),coord.y.oneMinus())
-  const sample=texture(map,at).level(0).r.mul(smoothstep(1.33,1.46,x).oneMinus())
-  const damp=saturate(sample.mul(255/74))
-  const height=sample.add(grain.sub(.37).mul(.18))
-  const clay=smoothstep(.259,.63,height)
-  const pool=smoothstep(.651,.905,height)
-  return vec4(damp,clay,pool,smoothstep(.72,.993,height))
+export const rutMask=Fn(([lateral,water,grain,station])=>{
+  const center=sin(station.mul(1.73).add(lateral.mul(3))).mul(.026)
+    .add(cos(station.mul(4.7).add(lateral.mul(8))).mul(.014)).add(.44)
+  const delta=abs(lateral).sub(center)
+  const depression=exp(delta.mul(delta).mul(mix(float(-74),float(-38),smoothstep(.61,1,water))))
+  const wet=saturate(depression.mul(water.mul(.94).add(.13)).add(grain.sub(.5).mul(.24)))
+  const damp=smoothstep(.21,.45,wet).mul(smoothstep(.07,.25,water))
+  const clay=smoothstep(.45,.69,wet).mul(smoothstep(.31,.53,water))
+  const pool=smoothstep(.694,.824,water.add(grain.sub(.5).mul(.077))).mul(smoothstep(.565,.746,wet))
+  const rough=mix(mix(mix(graduation(DRY_ROUGHNESS,grain),graduation(DAMP_ROUGHNESS,grain),damp),
+    graduation(CLAY_ROUGHNESS,grain),clay),graduation(POOL_ROUGHNESS,grain),pool)
+  return vec4(damp,clay,pool,rough)
+})
+// Evaluate the local diagonal branches only near a crossing. Profiles
+// come from the same survey as tyre contact in basin.js.
+const fallMask=Fn(([u,station,grain])=>{
+  const mask=vec3(0).toVar()
+  const lip=select(station.lessThan(1171),float(1037),select(station.lessThan(1694),float(FALLS),
+    select(station.lessThan(2168),float(2082),float(2254))))
+  const distance=station.sub(lip)
+  If(distance.greaterThan(-48).and(distance.lessThan(55)).and(abs(u).lessThan(1.45)),()=>{
+    const [fork,glacier,mill,brook]=runoffProfiles.map(v=>vec4(...v))
+    const profile=select(station.lessThan(1171),fork,select(station.lessThan(1694),glacier,
+      select(station.lessThan(2168),mill,brook)))
+    const along=distance.div(profile.x)
+    const t=distance.add(profile.y.mul(u)).mul(profile.z)
+    const shield=smoothstep(-48,-13,along).mul(smoothstep(16,55,along).oneMinus())
+    const eddy=sin(u.mul(9).add(t.mul(1.57))).mul(.14).add(sin(u.mul(25).sub(t.mul(2.23))).mul(.063)).add(grain.sub(.5).mul(.49))
+    const stream=abs(t.add(u.mul(.91)).add(eddy).add(sin(u.mul(4.2)).mul(.28)))
+    const lobe=abs(t.sub(3.85).add(u.mul(.48)).sub(eddy.mul(1.44)).add(cos(u.mul(5.43)).mul(.33)))
+    const trickle=abs(t.add(8.07).add(u.mul(.77)).add(eddy).add(cos(u.mul(11)).mul(.19)))
+    const strand=select(lip.equal(FALLS),float(.66),float(0))
+    const flow=max(smoothstep(.39,1.26,stream).oneMinus(),
+      max(smoothstep(.23,.82,lobe).oneMinus().mul(profile.w),smoothstep(.13,.62,trickle).oneMinus().mul(strand)))
+    const earth=shield.mul(smoothstep(.93,1.42,abs(u)).oneMinus())
+    const low=sin(t.mul(1.71).add(u.mul(5))).mul(.22).add(cos(t.mul(.426).sub(u.mul(13))).mul(.19))
+      .add(sin(t.mul(3.43).add(u.mul(21))).mul(.13)).add(grain.sub(.5).mul(.52))
+    const clay=smoothstep(.04,.66,earth.mul(low.add(.63)).mul(profile.x))
+    const damp=max(clay,earth.mul(.98))
+    mask.assign(vec3(damp,clay,max(flow,smoothstep(.94,1.15,earth.mul(low.add(.57))).mul(.84))))
+  })
+  return mask
 })
 function ground(tex,a,mirror,hill){
   const m=new T.MeshPhysicalNodeMaterial({side:T.DoubleSide,metalness:0,specularIntensity:1})
@@ -116,8 +144,12 @@ function ground(tex,a,mirror,hill){
   const detail=texture(tex.blocks,uv()).rgb
   const packed=texture(tex.shadows,variation.gb).rgb
   const grain=detail.b.oneMinus().mul(.68).add(chips.g.mul(1.43)).clamp()
-  const film=trailFilm(tex.trail,variation.gb,x,grain)
-  const damp=film.x,clay=film.y,puddle=film.z
+  const hollow=sin(drain.y.mul(3.21).add(lateral.mul(22.7))).mul(.014)
+    .add(cos(drain.y.mul(7.23).sub(lateral.mul(16.65))).mul(.017))
+  const wet=rutMask(lateral.add(hollow.mul(smoothstep(.43,.88,moisture))),moisture,grain,drain.y)
+  const sheet=fallMask(lateral,drain.y,grain)
+  const damp=max(wet.x,sheet.x),clay=max(wet.y,sheet.y)
+  const puddle=smoothstep(.23,.82,max(wet.z,sheet.z))
   // A knobby tyre compresses the crowns in two offset rows. Preserve
   // broken edges in the saturated rut and let deep water cover the marks.
   const near=smoothstep(4,23,length(p.sub(a.eye))).toVarying('vTrackFalloff').oneMinus()
@@ -137,25 +169,19 @@ function ground(tex,a,mirror,hill){
     return out
   })()
   const fringe=x.add(cover.r.sub(.1).mul(.52)).add(chips.g.mul(.63)).add(sin(drain.y.mul(1.67)).mul(.029))
-  const edge=smoothstep(.889,1.184,fringe.sub(damp.mul(.124)))
+  const edge=smoothstep(.889,1.184,fringe.sub(sheet.x.mul(.124)))
   const stain=packed.b.oneMinus()
   const crown=soil.mul(chips.mul(.9).add(vec3(.64,.91,1.03))).mul(detail.b.mul(.39).add(.83))
   const mud=crown.mul(float(1).sub(damp.mul(.4))).mul(mix(vec3(1),vec3(.52,.48,.46),clay))
     .mul(groove.mul(-.53).add(1))
-  // See the gravel through an amber film at the margin. Toward the
-  // deepest part the bed gives way to suspended clay and reflected sky.
-  const bed=mix(crown.mul(vec3(.39,.34,.29)),vec3(.037,.022,.012),film.w.mul(.73))
-  const substrate=mix(mud,bed,puddle)
+  const substrate=mix(mud,vec3(.021,.016,.011),puddle.mul(.9))
   const albedo=mix(substrate,cover,edge)
   m.colorNode=albedo.mul(variation.r).mul(float(1).sub(stain.mul(.41)).sub(runoff.mul(.33)))
   const rough=mix(mix(mix(graduation(DRY_ROUGHNESS,grain),graduation(DAMP_ROUGHNESS,grain),damp),
     graduation(CLAY_ROUGHNESS,grain),clay),graduation(POOL_ROUGHNESS,grain),puddle)
   // Broaden distant specular lobes as ripples shrink below a pixel.
   const farWater=smoothstep(5,31,length(p.sub(a.eye))).toVarying('vWaterDistance')
-  // Specular highlights belong on wet exposed grains and the moving
-  // surface. A submerged bed has no second air-water interface.
-  const gravelRough=max(smoothstep(-.03,.38,chart.w.add(grain.mul(.17))).mul(.51).add(.43),
-    smoothstep(.01,.19,chart.w.negate()).mul(.86))
+  const gravelRough=smoothstep(-.03,.38,chart.w.add(grain.mul(.17))).mul(.63).add(.31)
   m.roughnessNode=mix(rough.add(puddle.mul(farWater).mul(.086)).add(groove.mul(.146)),gravelRough,edge)
   m.iorNode=mix(float(1.48),float(WATER_IOR),puddle)
   const wave=sin(p.x.mul(11).add(p.z.mul(14)).sub(a.time.mul(1.6))).mul(.63)
@@ -169,9 +195,7 @@ function ground(tex,a,mirror,hill){
   const normal=normalize(mix(mix(bump,puddleNormal,puddle),facets(p,n),edge))
   m.normalNode=viewNormal(normal)
   m.outputNode=Fn(()=>{
-    // Keep fine canopy occlusion beneath the live, short-range shadow
-    // map so the sun cannot leak in from a tree outside its footprint.
-    const shadow=mix(vec3(.205,.336,.541),vec3(1),mix(packed.r,float(1),a.nearShadow(p).mul(.52)))
+    const shadow=vec3(1)
     const crevice=smoothstep(.15,.55,grain).mul(.22).add(.78)
     const occlusion=float(.115).add(packed.g.mul(.885)).mul(a.contact(p))
       .mul(mix(float(1),crevice,near.mul(puddle.oneMinus()).mul(edge.oneMinus())))
@@ -181,13 +205,12 @@ function ground(tex,a,mirror,hill){
     const ray=reflect(view,normal)
     const fresnel=pow(saturate(dot(view.negate(),normal)).oneMinus(),5).mul(1-WATER_F0).add(WATER_F0)
     const weight=saturate(clay.mul(.18).add(puddle.mul(.82))).mul(fresnel)
-      .add(clay.mul(.028)).add(puddle.mul(.073)).mul(edge.oneMinus()).clamp()
+      .add(sheet.y.mul(.038)).add(sheet.z.mul(.096)).mul(edge.oneMinus()).clamp()
     // Thin wet edges catch the grazing sun. The core of a mud clump
     // remains opaque. Reuse the normal and light field of the clear film.
     const facing=saturate(dot(normal,a.sun))
     const rim=smoothstep(.19,.71,grain).mul(clay).mul(puddle.oneMinus()).mul(facing).mul(near)
-    const silt=vec3(.019,.007,.002).mul(puddle).mul(fresnel.oneMinus()).mul(cloud)
-    const lit=surface.add(vec3(.073,.027,.009).mul(rim).add(silt).mul(shadow).mul(occlusion)).toVar()
+    const lit=surface.add(vec3(.073,.027,.009).mul(rim).mul(shadow).mul(occlusion)).toVar()
     If(weight.greaterThan(.0008),()=>{
       const glint=mirror.reflected(p,ray,ripple)
       lit.assign(mix(lit,glint.mul(occlusion),weight.mul(groove.mul(-.42).add(1))))
@@ -207,7 +230,7 @@ function ground(tex,a,mirror,hill){
       const foam=smoothstep(.014,.093,ripple).oneMinus().mul(strength).mul(puddle).mul(grain.mul(.58).add(.38))
       lit.assign(lit.mul(print.oneMinus()).add(vec3(.33,.51,.55).mul(foam)))
     })
-    return vec4(a.aerial(lit,p),immersion(chart.w,view,a.eye,tex.river))
+    return vec4(a.aerial(lit,p),1)
   })()
   return m
 }
@@ -302,11 +325,10 @@ function outcrop(tex,a){
   const damp=smoothstep(.04,.48,height.add(g.g.mul(.59)).sub(grit.r.mul(.42))).oneMinus()
   m.colorNode=mix(mineral.mul(fracture),moss.mul(.73),mossLine.mul(damp.oneMinus()))
     .mul(occlusion).mul(mix(vec3(1),vec3(.33,.39,.45),damp))
-  m.roughnessNode=mix(clamp(grit.r.mul(.61).add(.609),.58,.95),float(.215).add(smoothstep(.01,.19,height.negate()).mul(.58)),damp)
+  m.roughnessNode=mix(clamp(grit.r.mul(.61).add(.609),.58,.95),float(.215),damp)
   m.normalNode=viewNormal(stone)
   const ambient=vec3(.004,.007,.014).mul(occlusion)
-  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vStoneLight')).add(ambient),p),
-    immersion(height,normalize(p.sub(a.eye)),a.eye,tex.river)))()
+  m.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(p).toVarying('vStoneLight')).add(ambient),p),1))()
   return m
 }
 function barkMaterial(tex,a){
@@ -326,10 +348,8 @@ export function gpuMaterials(tex,a,reflections){
   const granite=texturedRock(tex),hill=hillside(tex)
   const slope=model()
   slope.colorNode=hill(positionWorld,normalWorldGeometry,variation.g,positionWorld.dFdx(),positionWorld.dFdy(),variation.b).mul(variation.r)
-  slope.roughnessNode=max(smoothstep(-.04,.4,variation.b).mul(.45).add(.43),
-    smoothstep(.01,.19,variation.b.negate()).mul(.86))
-  slope.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld)),positionWorld),
-    immersion(variation.b,normalize(positionWorld.sub(a.eye)),a.eye,tex.river)))()
+  slope.roughnessNode=smoothstep(-.04,.4,variation.b).mul(.57).add(.31)
+  slope.outputNode=Fn(()=>vec4(a.aerial(output.rgb.mul(a.cloudLight(positionWorld)),positionWorld),1))()
   const m={road:ground(tex,a,reflections,hill),massif:massif(tex,a,granite),slope,
     rock:outcrop(tex,a),bark:barkMaterial(tex,a)}
   for(const name of ['bough','grass','flag','board','post','gate','finish'])m[name]=propMat(name,tex[name==='grass'?'flora':name],a)

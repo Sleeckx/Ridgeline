@@ -1,3 +1,4 @@
+import {fitCamera} from './viewport.js'
 import {aircraft} from './aviation.js'
 import {prepareTrack,sectionGroup,warmOpening,warmLandmarks} from './track.js'
 import {waterLights} from './water-light.js'
@@ -9,8 +10,6 @@ import {sceneOutput} from './antialias.js'
 import {lightingAsset} from './light-atlas.js'
 import {riverAsset} from './river-atlas.js'
 import {shoreAsset} from './shore-atlas.js'
-import {trailAsset} from './trail-atlas.js'
-import {cascadeAsset} from './cascade-atlas.js'
 import {createDust,tyreTrail} from './dust.js'
 import {airLight} from './airlight.js'
 import {flightCamera,flyingRig} from './airshot.js'
@@ -83,7 +82,7 @@ function portableMaterials(tex){
     const source={road:'dirt',grass:'flora',slope:'floor',rock:'gneiss',masonry:'gneiss',arch:'gneiss'}[name]||name
     table[name]={name,map:tex[source],alphaTest:['bough','grass','flag'].includes(name),userData:{}}
   }
-  table.road.userData={shadow:tex.shadows,ground:tex.floor,rock:tex.rock,trail:tex.trail}
+  table.road.userData={shadow:tex.shadows,ground:tex.floor,rock:tex.rock}
   return table
 }
 async function platform(target,options){
@@ -101,22 +100,7 @@ async function platform(target,options){
   return makeRaster(target,options.wasm)
 }
 async function loadTexture(loader,name){
-  if(name==='trail'){
-    const item=await loader.loadAsync('./assets/'+trailAsset),img=item.image||item
-    const c=surface(img.width,img.height),g=c.getContext('2d')
-    g.drawImage(img,0,0)
-    const bytes=g.getImageData(0,0,c.width,c.height).data
-    const data=new Uint8Array(c.width*c.height*3)
-    for(let i=0,j=0;i<bytes.length;i+=4){
-      data[j++]=bytes[i];data[j++]=bytes[i+1];data[j++]=bytes[i+2]
-    }
-    const map=new T.DataTexture(data,c.width*3,c.height,T.RedFormat)
-    map.minFilter=map.magFilter=T.LinearFilter
-    map.name=name;map.needsUpdate=true
-    c.width=c.height=1
-    return map
-  }
-  const file=name==='shadows'?lightingAsset:name==='river'?riverAsset:name==='shore'?shoreAsset:name==='cascade'?cascadeAsset:name+(name==='massif'?'.png':'.webp')
+  const file=name==='shadows'?lightingAsset:name==='river'?riverAsset:name==='shore'?shoreAsset:name+(name==='massif'?'.png':'.webp')
   const img=await loader.loadAsync('./assets/'+file)
   const t=img.isTexture?img:new T.Texture(img)
   if(!img.isTexture)t.needsUpdate=true
@@ -125,10 +109,6 @@ async function loadTexture(loader,name){
   t.colorSpace=water||['massif','blocks','shadows','bark-xy','gneiss-xy'].includes(name)?T.NoColorSpace:T.SRGBColorSpace
   if(name==='massif'||water)t.flipY=false
   if(water){t.generateMipmaps=false;t.minFilter=T.LinearFilter}
-  if(name==='cascade'){
-    t.colorSpace=T.NoColorSpace;t.flipY=false
-    t.wrapS=t.wrapT=T.RepeatWrapping
-  }
   if(['dirt','blocks','rock','floor','timber','iron','bark','gneiss','bark-xy','gneiss-xy'].includes(name)){t.wrapT=t.wrapS=T.RepeatWrapping;t.anisotropy=4}
   return t
 }
@@ -136,7 +116,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   const init=platform(canvasElement,options)
   const track=init.then(r=>prepareTrack(!!r.software,options.workerURL,options.sync))
   const tex={},loader=options.loader||new T.TextureLoader()
-  const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif','timber','iron','river','shore','trail','cascade']
+  const names=['bough','bark','gneiss','rock','dirt','floor','flora','shadows','massif','timber','iron','river','shore']
   const load=async name=>{tex[name]=await loadTexture(loader,name)}
   const data=options.field||fetch('./assets/eagle.bin').then(r=>r.arrayBuffer())
   // Overlap the software sky with the track worker and image downloads.
@@ -167,8 +147,8 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     cockpit=createCockpit(scene,camera,tex.cockpit)
   }
   const range=outerRange(field,mats.massif),apron=skirt(mats.slope,renderer.software)
-  const water=renderer.software?{lake:{name:'lake',map:tex.shore},river:{name:'lake',map:tex.river},spill:{name:'spill',map:tex.cascade}}:
-    waterLights(atmosphere,reflections,tex.river,tex.shore,tex.cascade)
+  const water=renderer.software?{lake:{name:'lake',map:tex.shore},river:{name:'lake',map:tex.river},spill:{name:'spill'}}:
+    waterLights(atmosphere,reflections,tex.river,tex.shore)
   const tarn=createTarn(scene,water,renderer.software)
   const wildWater=createWildWater(scene,water,renderer.software)
   // Reserve all buffers before the gate. Even remote watercourses must
@@ -185,7 +165,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
   scene.add(...apron,range)
   const stands=createStands(scene,mats,renderer.software)
   const machine=machineSurface(atmosphere,renderer.software)
-  const aviation=aircraft(scene,atmosphere,renderer.software,tex.timber)
+  const aviation=aircraft(scene,atmosphere,renderer.software)
   const steering=frontAssembly(scene,machine,renderer.software)
   const rider=flyingRig(scene,machine,steering.front,renderer.software)
   if(renderer.software){
@@ -227,6 +207,7 @@ export async function makeWorld(canvasElement,onStatus,options={}){
       camera.fov=p.tour.fov
       camera.userData.subject=null
     }
+    fitCamera(camera,external)
     camera.updateProjectionMatrix()
     if(p.coast&&!external){
       const blend=smooth(.15,1,p.coast.progress)
@@ -239,11 +220,10 @@ export async function makeWorld(canvasElement,onStatus,options={}){
     }
     camera.userData.belowTrail=!!(p.tour||p.coast||p.departure)
     if(!renderer.software)rangeDetail(apron,p.s,quality)
+    stands.update(groups,camera,quality,p.s,r.f,pressure)
+    steering.pose(camera,p,bike,home,external)
     const stamp=p.tour?p.time:now()
     const showRider=external&&!p.tour
-    const light=atmosphere?.shadowPass(camera.position,p.heading,stamp,quality,showRider)
-    stands.update(groups,camera,quality,p.s,r.f,pressure,light)
-    steering.pose(camera,p,bike,home,external)
     rider.draw(p,showRider,stamp,steady)
     frame=snapshot(p,camera.position,stamp,quality)
     frame.pressure=pressure

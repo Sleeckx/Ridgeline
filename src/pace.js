@@ -8,7 +8,9 @@ export function openingScale(software,ceiling,remembered){
 }
 export function paceControl(software,ceiling,remembered){
   const floor=Math.min(ceiling,software?.46:.78)
-  const target=software?30:60
+  // Resolution guidance only. Follow sustained faster frame delivery so
+  // Auto doesn't trade a high-refresh display's smoothness for more pixels.
+  let target=software?30:60
   const suitable=Number.isFinite(remembered)&&remembered>0
   let scale=openingScale(software,ceiling,remembered)
   let seconds=0,count=0,age=0,stable=0,settle=.12,bad=Infinity,good=0,launchTime=0,wasLaunch=false
@@ -34,7 +36,9 @@ export function paceControl(software,ceiling,remembered){
       age+=dt;seconds+=dt;count+=frames
       const window=launch?.33:age<4?.59:.88
       if(seconds<window)return
-      const ratio=count/(seconds*target)
+      const rate=count/seconds
+      if(rate>target*1.1)target=rate
+      const ratio=rate/target
       const length=seconds
       reset()
       if(ratio<.86){

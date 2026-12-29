@@ -29,16 +29,6 @@ export function streamY(s){
 export const rapids=s=>smooth(2110,2162,s)*(1-smooth(2266,2308,s))
 export const larches=s=>smooth(1802,1858,s)*(1-smooth(1920,1984,s))
 export const riverWidth=s=>26+5.4*sin(.046*s)+2.6*sin(.11*s)+1.3*cos(.18*s)+larches(s)*10-rapids(s)*8
-// The trail and the valley skirt normally sink into each other at
-// 24–38 m. Keep the actual bank elevation where this seam crosses
-// the channel. A small offset still separates the two overlapping grids.
-export function bankInset(r,u,depth,skirt=false){
-  if(!depth||u>=-13||!byRiver(r.s))return depth
-  const far=-u-riverWidth(r.s)
-  const reach=smooth(RIVER[0]-22,RIVER[0]-9,r.s)*(1-smooth(RIVER[1]+9,RIVER[1]+22,r.s))
-  const bank=smooth(-6,-.45,far)*(1-smooth(4,14,far))
-  return mix(depth,min(depth,skirt?.16:.025),reach*bank*smooth(13,20,-u))
-}
 // The same survey is used for river depth, exposed bars and bow waves.
 export const shoals=[
   // centre, distance to bank, half-length, half-width, crest above water
@@ -71,42 +61,7 @@ export const plunge=fall(623,28,GORGE_Y-1.2,77,12,12.7,'gorge','plunge',[[1,1]])
 export const horsetail=fall(1037,17,line(1037).h-.45,32,9.7,7.2,'veil','fork',[[.32,.24],[1,1]])
 export const terraces=fall(2028,-riverWidth(2028)-10,streamY(2028)-1.21,13.8,15.2,18.3,'river','steps',
   [[.23,.17],[.48,.46],[.76,.63],[1,1]])
-// At this bend the stream drops over a metre from one end of the
-// cascade to the other. Invert the curved bank coordinates once, then
-// reuse the same waterline for the lip, boiling foam and airborne spray.
-const poolLine=Float32Array.from({length:33},(_,i)=>{
-  const f=terraces,d=i-16
-  const x=f.x+f.nx*f.reach+f.nz*d,z=f.z+f.nz*f.reach-f.nx*d
-  let s=f.s+d
-  for(let j=0;j<5;j++){
-    const r=line(s)
-    s+=bankXZ(r,x-r.x)[1]-z
-  }
-  return streamY(s)
-})
-export function terracePool(across){
-  const q=clamp(across+16,0,poolLine.length-1.0001),i=q|0
-  return mix(poolLine[i],poolLine[i+1],q-i)
-}
 export const millrace=fall(2082,10.72,line(2082).h+.13,6.67,3.89,1.22,'ford','wheel',[[1,1]])
-// The wheel, timber trough, shallow road crossing and final drop share
-// one centreline. Positive x is the mill side, negative x the river.
-export const raceStation=x=>millrace.s-.71*smooth(0,3.64,x)*(1-smooth(3.64,6.84,x))
-  +1.71*smooth(-.32,5.5,-x)+.065*sin(x*2.19)*(1-smooth(3,6.15,abs(x)))
-export const raceWidth=x=>.51+.105*cos(x*1.26)+.052*sin(x*2.54)+.28*smooth(3.6,6.8,x)
-const sill=line(millrace.s).h
-export function raceLevel(x,ds=0){
-  const ledge=max(0,-x-3.27)
-  // The wheel sits on a stone sill. Below the spillway the film follows
-  // the existing camber of the road before falling over the opposite lip.
-  return sill+.044+.041*x+.0022*max(0,x)**2-.0185*min(0,x)**2
-    +.044*max(0,x-3)-.31*ledge*ledge-.089*ds
-}
-export function racePoint(x,side=0){
-  const z=side*raceWidth(x)
-  const [a,b]=bankXZ(line(raceStation(x)+z),x)
-  return [a,raceLevel(x,z),b]
-}
 export const brook=fall(2254,15.45,line(2254).h-.26,3.36,9.1,4.6,'ford','brook',
   [[.34,.32],[.71,.69],[1,1]])
 export const falls=[plunge,horsetail,terraces,millrace,brook]
@@ -160,13 +115,15 @@ export function riverTerrain(r,u,x,z,h){
     const cut=GORGE_Y-7+jiggle+bank*(60+rock)
     const opening=mix(mouth,depth,smooth(4.5,22,d))
     h=mix(h,cut,opening*(1-smooth(41,90,slope)))
-    // Three isolated rock needles on the far bank frame the open span.
-    if(u< -24&&s>538&&s<655){
+    // Keep the three needles intact across the gorge. Fade their shared
+    // footing into the far bank before the terrain drops into the valley.
+    if(u< -24&&d<98&&s>538&&s<655){
       const peak=(a,b,r,top)=>{
         const q=((s-a)/r)**2+((d-b)/(r*.76))**2+.081*jiggle
         return GORGE_Y-3+(1-smooth(.04,1.51,q))*(top+1.94*jiggle)
       }
-      h=max(h,peak(582,53,21,52),peak(614,60,15.5,72),peak(629,47,12,43))
+      const needles=max(h,peak(582,53,21,52),peak(614,60,15.5,72),peak(629,47,12,43))
+      h=mix(h,needles,1-smooth(78,98,d))
     }
     // Close both ends of the pool underneath the abutments. The far
     // valley floor can continue below water beyond the bridge survey.
@@ -186,14 +143,6 @@ export function riverTerrain(r,u,x,z,h){
     const shoal=water+max(-2.95+.48*jitter+smooth(-4,1.4,far+jitter)*4.05,barHeight(s,d))
     const bank=shoal+smooth(-1,15,far)*(6.6+1.6*jitter+6*cos(s*.05)+.37*far)+smooth(14,62,far)*7
     h=mix(h,bank,t*smooth(.08,3.8,edge+jitter*.35)*(1-smooth(52,104,far)))
-    // Let the first pool emerge gradually from a gravel shelf. Close its
-    // upstream end even where a low spot aligns with the first water row.
-    const head=s-(RIVER[0]-8)
-    if(head<17){
-      const shoulder=smooth(-6,1,far)
-      const sill=smooth(-11,-1,head)*(1-smooth(1+shoulder*9,8+shoulder*9,head))*smooth(.08,1.9,edge)*(1-smooth(5,12,far))
-      h+=max(0,water+.82+.29*jitter-h)*sill
-    }
   }
   if(abs(s-millrace.s)<15&&u>r.w){
     const hollow=smooth(r.w+.26,5.5,d)*(1-smooth(12.8,19,d))*(1-smooth(5.1,15,abs(s-millrace.s)))
@@ -209,13 +158,6 @@ export function riverTerrain(r,u,x,z,h){
         h=mix(h,channel,smooth(r.w+.13,r.w+1.08,d)*(1-smooth(9.6,13,d))*(1-smooth(3.2,9,dist)))
       }
     }
-  }
-  if(s>2077&&s<2088&&d>r.w&&d<8.24){
-    const ds=s-raceStation(u)
-    const bed=raceLevel(u,ds)
-    const slot=(1-smooth(.61,1.94,abs(ds)/raceWidth(u)))*smooth(0,.39,d-r.w)
-    // Incise the stony verge only. The riding surface keeps its grade.
-    h=mix(h,min(h,bed-.16),slot*(1-smooth(7.7,8.24,d)))
   }
   return h
 }

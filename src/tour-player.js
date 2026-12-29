@@ -47,7 +47,7 @@ export function tourPlayer({draw,close,ride,toggle}){
     if(!active||document.hidden)return
     request=requestAnimationFrame(tick)
     const real=Math.max(0,(now-last)*.001),dt=Math.min(.2,real)
-    if(!dirty&&!playing&&(quiet||dt<.041))return
+    if(!dirty&&!playing&&quiet)return
     last=now
     if(playing||!quiet)clock+=dt
     if(playing){

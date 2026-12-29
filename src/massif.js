@@ -1,6 +1,5 @@
 import {shoulder} from './shoulders.js'
 import {clearance} from './current.js'
-import {bankInset} from './wildwater.js'
 import * as T from 'three/webgpu'
 import {line,smooth,clamp,LOOKOUT_END} from './course.js'
 import {SIZE,CELLS,CENTER_X,CENTER_Z} from './alps.js'
@@ -71,7 +70,7 @@ function stripTerrain(material,normal,offsets,rows,dense,portable){
       const k=cols*j+i
       const sample=u=>{
         const [x,h,z]=shoulder(r,u,beyond),d=abs(u)
-        const y=h-bankInset(r,u,(2.1+1.4*smooth(8,19,d))*(1-smooth(25,38,d)),true)
+        const y=h-(2.1+1.4*smooth(8,19,d))*(1-smooth(25,38,d))
         return [x,y,z]
       }
       let [x,y,z]=sample(u)

@@ -1,10 +1,11 @@
 import {mix,clamp,smooth} from './course.js'
 import {anchor} from './structures.js'
 import {glacier,landing,LAKE_Y} from './basin.js'
-import {horsetail,millrace,brook,terraces,impact,streamY,racePoint} from './wildwater.js'
+import {horsetail,millrace,brook,terraces,impact,streamY} from './wildwater.js'
 import {flyby} from './flight-path.js'
 import {gondola} from './ropeway.js'
 import {reset} from './physics.js'
+import {millracePoint} from './runtime/index.js'
 
 // Each shot is a travelling camera in the race scene. The start of a
 // practice ride is upstream so there is time to accelerate into the view.
@@ -60,13 +61,10 @@ export const vistas=[
     return {s,eye:anchor(s,-1.34,6.4-5.01*t),at:fallAt(terraces,.38+.1*t),fov:69+18*t}
   }},
   {name:'Millrace Bend',entry:2021,metres:2082,duration:10.5,shot:t=>{
-    // Swing out above the river, keeping the wheel, ford and lower
-    // cascade together above the tour controls at the end of the move.
-    const reveal=smooth(.56,.96,t)
-    const s=2059+13*t+7.51*reveal
-    const eye=anchor(s,-1.46+1.6*t-13.15*reveal,1.54+1.6*t+.34*reveal)
-    const at=lerp(anchor(millrace.s,9.23,3.54),racePoint(-1.94),smooth(.595,.98,t))
-    return {s,eye,at,fov:58+22*t+1.6*reveal}
+    const pan=smooth(.56,.96,t),s=2059+13*t+7.51*pan
+    const eye=anchor(s,-1.46+1.6*t-13.15*pan,1.54+1.6*t+.34*pan)
+    const at=lerp(anchor(millrace.s,9.23,3.54),millracePoint(-1.94),smooth(.595,.98,t))
+    return {s,eye,at,fov:58+22*t+1.6*pan}
   }},
   {name:'Amber Rapids',entry:2124,metres:2188,duration:7,shot:t=>{
     const s=2175+14*t

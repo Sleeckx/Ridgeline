@@ -1,3 +1,4 @@
+import {frameScale} from './viewport.js'
 import * as T from 'three/webgpu'
 import {Fn,uniform,texture,uv,vec3,vec4,float,mix,max,min,normalize,smoothstep,output,abs,sin,cos} from 'three/tsl'
 
@@ -27,11 +28,11 @@ export function createCockpit(scene,camera,textureMap){
   panel.frustumCulled=false;panel.renderOrder=5000
   camera.add(panel);scene.add(camera)
   function pose(bike,home,brightness){
-    const aspect=camera.aspect,wide=aspect>.542
+    const frame=frameScale(camera.aspect,home)
     const depth=.34,screen=2*Math.tan(camera.fov*Math.PI/360)*depth
-    const w=screen*aspect*(home?1.22:wide?1.10:1.15)
+    const w=screen*frame.width
     const h=w*textureMap.image.height/textureMap.image.width
-    const bottom=home?0:wide?-.07:-.04
+    const bottom=frame.bottom
     const [x,y,turn]=home?[0,0,0]:bike
     panel.visible=Math.abs(x)<.87
     const angle=-turn*Math.PI/180

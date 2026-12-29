@@ -1,5 +1,4 @@
 import * as T from 'three/webgpu'
-import {galleryLight} from './gallery-light.js'
 import {buildLandmarks} from './structures.js'
 import {buildBanks} from './riverside.js'
 import {archRow,buildArch} from './arch.js'
@@ -9,9 +8,6 @@ import {clamp,smooth,mix,line,verge,pos,LENGTH,LOOKOUT_END} from './course.js'
 import {SLAB,shadeUV,setDress} from './scenery.js'
 import {localInstances} from './stands.js'
 import {wetPlane,clearance} from './current.js'
-import {bankInset,advance,runnel,falls} from './wildwater.js'
-import {glacier} from './basin.js'
-import {silt} from './sediment.js'
 const {cos,sin,abs,PI}=Math
 
 class Batch{
@@ -43,7 +39,6 @@ class Batch{
   }
 }
 const grid=[.28,.62,1.1,1.65,2.45,3.8,5.6,8.2,12,17,23,30]
-const sprayZones=[glacier,...falls]
 const shelfGrid=grid.concat([4.7,6.4,7.3,9.1,10.1,11,13,14,15,16,18.3,19.7,21.2,25,27]).sort((a,b)=>a-b)
 const riverGrid=grid.concat([4.7,6.9,9.5,10.8,13.25,14.5,15.75,18.5,20,21.5,25,27.5]).sort((a,b)=>a-b)
 // Resolve the narrow gravel shelves where the long cross-slope triangles
@@ -57,7 +52,6 @@ function buildTerrain(o,s,reduced){
   b.columns=cols
   for(let j=0;j<=rows;j++){
     const r=line(s+SLAB*j/rows),flow=drainage(r)
-    const fall=sprayZones.find(f=>abs(f.s-r.s)<f.width+22)
     for(let k=0;k<cols;k++){
       const n=k-left.length
       const u=n<0?-r.w-left[-n-1]:n>steps?r.w+lateral[n-steps-1]:r.w*(2*n/steps-1)
@@ -70,16 +64,7 @@ function buildTerrain(o,s,reduced){
       }
       const [x,y]=shadeUV(s,r.s,u)
       const vertex=shoulder(r,u)
-      vertex[1]-=bankInset(r,u,smooth(23.5,32.5,abs(u))*6)
-      if(fall&&dist>0&&u*(fall.u??1)>0){
-        // Darkened damp bands follow the falls from the lip down the
-        // exposed rock face. Bake into vertex light once during loading.
-        const [px,,pz]=vertex,d=advance(fall,px,pz),a=abs(runnel(fall,px,pz))
-        const spread=.56*fall.width+smooth(0,fall.reach,d)*1.71
-        const side=1-smooth(spread*.5,spread+2.18,a+silt(px*.55,pz*.55)*1.14)
-        const reach=smooth(-4,0,d)*(1-smooth(fall.reach,fall.reach+4.4,d))
-        sun*=1-.56*side*reach*smooth(.06,1.08,dist)
-      }
+      vertex[1]-=smooth(23.5,32.5,abs(u))*6
       const seam=n<0?left!==grid&&(r.s===1120||r.s===1440||r.s===1760||r.s===2320):n>steps&&lateral!==grid&&(j===0||j===rows)
       const d=seam?(n<0?left[-n-1]:lateral[n-steps-1]):0
       if(seam&&!grid.includes(d)){
@@ -89,7 +74,6 @@ function buildTerrain(o,s,reduced){
         lo[1]-=smooth(23.5,32.5,r.w+a)*6;hi[1]-=smooth(23.5,32.5,r.w+b)*6
         for(let id=0;id<3;id++)vertex[id]=mix(lo[id],hi[id],(d-a)/(b-a))
       }
-      if(r.s>=1600&&r.s<1760)sun*=galleryLight(r,u)
       const i=b.point(vertex,t+du,r.s/7+.032*sin(u*1.32+r.s*.11),[sun,x,y])
       const turf=smooth(123,135,r.s-LENGTH+.051*u*u)
       b.drain.push((u/r.w)*(1-.83*turf)+1.23*turf,r.s,flow[0],flow[1])

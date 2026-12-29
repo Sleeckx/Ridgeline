@@ -1,7 +1,7 @@
 import {line,verge,smooth,mix,clamp,random,onSpan,underRoof,GALLERY,SPAN} from './course.js'
 import {drainage,surfaceAt} from './water.js'
 import {cascades,wetZone} from './basin.js'
-import {falls,byRiver,isFreshet,millrace,brook,plunge,GORGE_Y,terraces,terracePool,racePoint,raceStation,streamY} from './wildwater.js'
+import {falls,byRiver,isFreshet,millrace,brook,plunge,terraces} from './wildwater.js'
 import {anchor,lantern} from './structures.js'
 import {bay} from './gallery-light.js'
 import {SUN} from './alps.js'
@@ -200,12 +200,6 @@ export function createDust(groundLight,sections=[]){
   const plume=Array.from({length:112},()=>({
     seed:spraySeed(),across:spraySeed()*2-1,spin:spraySeed()*6.28,cycle:spraySeed(),radius:spraySeed()
   }))
-  const millSpray=plume.slice(51,90).map(({seed,across,spin},j)=>{
-    const mouth=j%3===0,ford=j%3===1,u=mouth?-5.18:ford?4.71:6.63
-    const life=(mouth?.67:ford?.38:.47)*(.76+.38*seed)
-    const [x,y,z]=racePoint(u,across*.9)
-    return {life,x,y:mouth?streamY(raceStation(u))+.061:y,z,k:cos(spin)}
-  })
   // Only release small droplets at mapped hydraulic jumps. Sample a
   // ballistic arc analytically, including after a jump in the tour.
   function whitecaps(p){
@@ -242,39 +236,23 @@ export function createDust(groundLight,sections=[]){
       const cost=level<.55?3:abs(p.s-f.s)>72?2:1
       for(let j=0;j<(small?44:sheet?112:f===terraces?89:57);j+=cost){
         const {cycle,across,spin,seed,radius}=plume[j]
-        const shelf=f.steps.length>1&&(f===terraces?j%4!==0:j%5===1),drop=small?j>14:j>61
+        const shelf=f.steps.length>1&&(f===terraces?j%4!==0:j%5===1),drop=small?j>14:j>69
         const [progress,depth]=f.steps[shelf?j%(f.steps.length-1):f.steps.length-1]
         let u=cycle+clock*(.35+.49*seed)*(drop?1.64:1)
         u-=floor(u)
         const width=shelf?2.54:3.47
         const lift=drop?u*(1-u)*7.5:u*(2.2+radius*2.7)
-        const pool=f===terraces&&!shelf
-        const slide=f.reach*progress+(u*(drop?3.14:3.85+1.9*seed)+.48*cos(spin+u*5))*(small?.39:shelf?.46:pool?.78:1)
+        const slide=f.reach*progress+(u*(drop?3.14:3.85+1.9*seed)+.48*cos(spin+u*5))*(small?.39:shelf?.46:1)
         const fork=f.form==='fork'&&!shelf
         const band=f===terraces?8.89:fork?1.58:scale*width
         const offset=across*(band+2.06*u*scale)+.73*scale*sin(5*u+spin)+(fork?Math.sign(across)*3.94:0)
         const x=f.x+f.nx*slide+f.nz*offset
         const z=f.z+f.nz*slide-f.nx*offset
-        const surface=pool?terracePool(offset):f===plunge?GORGE_Y:f.y-f.h*depth
-        const y=surface+lift*scale+.04
-        const extent=drop?.016+.035*radius:(shelf?.73:.91)*(.83+1.86*u+.82*radius)*min(1.62,scale)
+        const y=f.y-f.h*depth+lift*scale+.04
+        const extent=drop?.016+.035*radius:(shelf?.73:1.04)*(.83+1.96*u+.86*radius)*min(1.69,scale)
         const strength=smooth(0,.14,u)*(1-smooth(.34,1,u))*fade*(cost===1?1:cost===2?1.43:2.17)
-        const alpha=drop?.66:shelf?.138:sheet?.117:f===plunge?.197:.149
+        const alpha=drop?.66:shelf?.133:sheet?.174:f===plunge?.24:.167
         add(x,y,z,extent*1.21,extent*(drop?2.11:1),spin+.72*u,strength*alpha,drop?DROP:HAZE,.71,.88,1.02,seed,246)
-      }
-      if(f===millrace){
-        // Splash under the loaded buckets, over the rocky lip and where
-        // the jet hits the river. Reuse the same bounded particle pool.
-        for(let j=0;j<39;j+=cost){
-          const {cycle,spin,seed,radius}=plume[j+51]
-          const {life,x,y,z,k}=millSpray[j]
-          const t=(cycle+clock/life)%1,age=t*life
-          const a=4.905*age*(life-age)
-          const size=(.011+.028*radius)*(j%3===0?1.26:1)
-          const strength=smooth(0,.15,t)*(1-smooth(.61,1,t))*fade
-          add(x+f.nx*age*1.67,y+a,z+f.nz*age*1.67+age*k,
-            size,size*(1.27+abs(t-.5)*2),spin,strength*.83,DROP,.73,.92,1.12,seed,85)
-        }
       }
     }
   }

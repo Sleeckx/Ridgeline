@@ -11,11 +11,11 @@ mkdirSync('dist/app',{recursive:true})
 // an update to game code can reuse the previous engine download offline.
 const bytes=read('dist/raster.wasm')
 const {instance}=await WebAssembly.instantiate(bytes)
-for(const name of ['instances','terrain','clouds','tileDepth','sky','particles','trail']){
+for(const name of ['instances','terrain','clouds','tileDepth','sky','particles']){
   if(typeof instance.exports[name]!=='function')throw Error('Missing raster export '+name)
 }
 const result=await build({...options,define:{...define,__RASTER__:JSON.stringify(bytes.toString('base64'))},
-  entryPoints:['src/bootstrap.js','src/game.js','src/render-worker.js','src/atmosphere.js'],
+  entryPoints:['src/bootstrap.js','src/game.js','src/render-worker.js','src/runtime/atmosphere.js'],
   entryNames:'[name]-[hash]',chunkNames:'module-[hash]',splitting:true,outdir:'dist/app',write:false})
 const modules=new Map(result.outputFiles.map(f=>[f.path.split('/').at(-1),f.contents]))
 const entry=name=>'./app/'+[...modules.keys()].find(item=>item.startsWith(name+'-'))

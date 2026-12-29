@@ -1,7 +1,5 @@
-import {makeWorld} from './world.js'
+import {makeWorld,cloudVolume,sendTrack} from './runtime/index.js'
 import {reset} from './physics.js'
-import {cloudVolume} from './cumulus.js'
-import {sendTrack} from './track.js'
 
 const viewport={width:1,height:1}
 let scene

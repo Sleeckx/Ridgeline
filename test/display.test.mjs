@@ -2,19 +2,6 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {hdrAvailable,configureDisplay,exposureMeter} from '../src/display.js'
 import {line,LENGTH,openRidge} from '../src/course.js'
-import {skyBlend} from '../src/atmosphere.js'
-
-test('the entire descent interpolates sky radiance without a step at altitude boundaries',()=>{
-  assert.equal(skyBlend(1.37),0)
-  assert.equal(skyBlend(2.15),1)
-  let last=skyBlend(1.92+line(0).h*.001)
-  for(let m=1;m<=LENGTH;m++){
-    const weight=skyBlend(1.92+line(m).h*.001)
-    assert.ok(weight>0&&weight<1)
-    assert.ok(Math.abs(last-weight)<.004)
-    last=weight
-  }
-})
 
 test('only claim HDR on a verified Chrome floating point extended presentation',()=>{
   assert.equal(hdrAvailable(false,{}),false)

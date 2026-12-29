@@ -110,7 +110,7 @@ static inline Vec waveTint(u32 value){
   Vec t=rgb(value);
   return (Vec){t.x/255.f,t.y/255.f,t.z/255.f};
 }
-static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,float kind,Vec ray,float z){
+static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,float kind,Vec ray,float z,float *alpha){
   const int flow=kind>1.21f,current=kind>2;
   float clock=env[20],wind=clock*.009f;
   const float flats=current?1-ramp(2.5f,3.5f,kind):0,rapid=ramp(3.5f,4.5f,kind);
@@ -212,53 +212,41 @@ static inline Vec lakeSurface(Mip chart,float u,float v,float depth,float wake,f
     float streak=wake*.879f+lace*(near*.9f+.1f)+fold*(near*.47f+.53f);
     foam=ramp(.46f,1.22f,streak)*ramp(.068f,.44f,wake);
   }
+  float film=current?depth:depth+.033f*ripple+.074f*(a.x-.5f);
+  *alpha=MAX(ramp(current?.008f:.026f,current?.53f:.73f,film),foam*ramp(0,current?.12f:.15f,depth));
   float tint=root((.68f*sunlit+.27f)*(.64f+b.y*.59f)*(current?.74f+.26f*ramp(.015f,.39f,depth):1));
   return blend(sky,(Vec){222*tint,243*tint,253*tint},foam*.87f+.105f*impact);
 }
-// Two filtered scales of the same falling sheet as the GPU. Use a
-// separate opacity so a narrow jet can show wet cliff behind it.
-static inline Vec spillColor(Material *mat,int lod,float u,float v,float edge,float plume,float body,float *opacity){
+static inline Vec spillColor(float u,float v,float edge,float plume,float body){
   float t=v-env[20];
-  const float unit=1.f/255.f;
-  Vec sheet=rgb(sample(mat->level[lod],u*.117f,t*.328f,1));
-  float r=sheet.x*unit,g=sheet.y*unit;
-  Vec stripe=rgb(sample(mat->level[(int)MIN(mat->count-1,lod+1)],u*.31f+.056f*g,v*.687f-env[20]*.604f+.071f*r,1));
-  float jet=r*.61f+stripe.x*(unit*.39f),fold=g*.71f+stripe.y*(unit*.29f);
-  float bubbles=(sheet.z*.44f+stripe.z*.56f)*unit;
-  float veil=(jet-.5f)*1.04f+(fold-.5f)*.73f+(bubbles-.5f)*.64f;
-  float mask=SAT((edge*1.09f+veil*.54f)*ramp(0,.27f,edge));
-  float light=localCloud*.63f+.37f;
-  if(body>1.65f){
-    float field=ramp(.479f,.757f,.45f*jet+.55f*bubbles+.208f*plume+(body>3?.064f:0));
-    float white=ramp(.61f,.822f,stripe.z*unit+(r-.51f)*.29f);
-    *opacity=SAT((mask*.088f+field*.65f+white*.65f+plume*.47f)*ramp(.02f,.72f,mask));
-    float foam=SAT(field*.87f+white*.57f);
-    return (Vec){srgb(LERP(.023f+.082f*g,.79f,foam)*light),srgb(LERP(.107f+.143f*g,.896f,foam)*light),
-      srgb(LERP(.116f+.186f*g,.954f,foam)*light)};
-  }
-  float fill=ramp(.04f,.77f,mask+body*.15f-.062f);
-  float flecks=ramp(.45f,.765f,bubbles+.57f*(jet-.48f));
-  float air=ramp(.428f,1.033f,.88f*jet+.49f*fold+.36f*plume+.115f*body+.127f*flecks-.127f);
-  float foam=SAT(.66f*air+.24f*flecks+stripe.x*(.17f*unit));
-  *opacity=fill*SAT(.39f*body+.18f+foam*.5f+veil*.26f);
-  light*=(fold*.74f+.53f)*(jet*.42f+.74f);
-  return (Vec){srgb(LERP(.013f,.86f,foam)*light),srgb(LERP(.072f,.981f,foam)*light),srgb(LERP(.089f,1.048f,foam)*light)};
+  Vec a=noiseField(u*.119f,t*.53f),b=noiseField(u*.39f+a.x*.09f,t*1.37f),c=noiseField(u*.052f,t*.19f);
+  float density=edge*.27f+a.x*.51f+b.y*.23f+c.x*.36f;
+  if(density<.612f)return gray(-1);
+  float fine=ramp(.57f,1.036f,density);
+  float pulse=a.y*.67f+b.x*.46f+b.z*.28f+c.x*.56f-.19f;
+  float white=SAT(fine*pulse*.784f+plume*.092f+body*.071f);
+  float thin=.52f*(1-ramp(.62f,1.04f,density));
+  float light=.67f*localCloud+.33f;
+  return (Vec){srgb((LERP(.012f,.955f,white)+.16f*thin)*light),srgb((LERP(.065f,1.086f,white)+.42f*thin)*light),srgb((LERP(.096f,1.16f,white)+.49f*thin)*light)};
 }
-// A single-channel survey shares the projected light chart's centres
-// and longitudinal gutters. Keep the linear filter at full byte precision.
-static u8 *film;
-static int filmW,filmH,filmTile;
-API void trail(u8 *data,int w,int h){film=data;filmW=w;filmH=h;filmTile=w/11;}
-static inline float wetSoil(float su,float sv){
-  float tile=su*11.f,column=__builtin_floorf(tile);
-  float local=MAX(.006f,MIN(.994f,2*(tile-column)-.5f));
-  float u=(column+local)*filmTile-.5f;
-  float v=(1-sv)*filmH-.5f;
-  int i=(int)MAX(0,MIN(filmW-2,u)),j=(int)MAX(0,MIN(filmH-2,v));
-  const u8 *p=film+j*filmW+i;
-  if(!(p[0]|p[1]|p[filmW]|p[filmW+1]))return 0;
-  float a=SAT(u-i),b=SAT(v-j);
-  return LERP(LERP((float)p[0],(float)p[1],a),LERP((float)p[filmW],(float)p[filmW+1],a),b)/255.f;
+// Same cross-trail runoff field as the JS tyre survey and TSL fallMask.
+static inline Vec wash(float u,float offset,float grain,float lip){
+  // Length, angle, channel width and secondary strand from runoffProfiles.
+  float stretch=1,angle=0,width=1,branch=.86f;
+  if(lip==1037){stretch=.94f;angle=-.96f;width=1.21f;branch=.93f;}
+  if(lip==2082){stretch=.83f;angle=.93f;width=1.61f;branch=0;}
+  if(lip==2254){stretch=.79f;angle=-.56f;width=.74f;branch=.34f;}
+  const float along=offset/stretch,t=(offset+angle*u)*width;
+  float shield=ramp(-48,-13,along)*(1-ramp(16,55,along));
+  float eddy=.14f*sinfFast(9*u+1.57f*t)+.063f*sinfFast(25*u-2.23f*t)+.49f*(grain-.5f);
+  float stream=ABS(t+.91f*u+eddy+.28f*sinfFast(4.2f*u));
+  float lobe=ABS(t-3.85f+.48f*u-1.44f*eddy+.33f*sinfFast(5.43f*u+1.5708f));
+  float trickle=ABS(t+8.07f+.77f*u+eddy+.19f*sinfFast(11*u+1.5708f));
+  float flow=MAX(1-ramp(.39f,1.26f,stream),MAX(branch*(1-ramp(.23f,.82f,lobe)),lip==1305?.66f*(1-ramp(.13f,.62f,trickle)):0));
+  float earth=shield*(1-ramp(.93f,1.42f,ABS(u)));
+  float low=.22f*sinfFast(1.71f*t+u*5)+.19f*sinfFast(.426f*t-13*u+1.5708f)+.13f*sinfFast(3.43f*t+21*u)+.52f*(grain-.5f);
+  float clay=ramp(.04f,.66f,earth*(.63f+low)*stretch);
+  return (Vec){MAX(clay,.98f*earth),clay,MAX(flow,.84f*ramp(.94f,1.15f,earth*(.57f+low)))};
 }
 // Share only the distant radiance of rough, wet soil within a 2x2 quad.
 // The silhouette of each puddle, sun glints, tread and the Fresnel term
@@ -301,16 +289,27 @@ static __attribute__((noinline)) Vec dirtColor(Mip level,int lod,float u,float v
     value*=1-.2f*ramp(.68f,.9f,edge)*(1-ramp(1.03f,1.4f,edge))*water;
   }
   float pool=0,clay=0,damp=0,extra=0;
-  float station=v*7;
-  float wet=film&&edge<1.46f?wetSoil(su,sv):0;
-  if(wet>0){
-    float sample=wet*(1-ramp(1.33f,1.46f,edge));
-    float height=sample+(grain-.57f)*.157f;
-    damp=SAT(sample*(255.f/74));
-    clay=ramp(.259f,.63f,height);
-    pool=ramp(.651f,.905f,height);
-    extra=clay*.028f+pool*.073f;
+  if(edge>.13f&&edge<.76f&&water>.07f&&ABS(edge-.44f)<.26f){
+    float station=v*7,center=.44f+.026f*sinfFast(station*1.73f+lateral*3)+.014f*sinfFast(station*4.7f+lateral*8+1.57f);
+    float offset=lateral;
+    if(water>.43f){
+      float hollow=.014f*sinfFast(station*3.21f+lateral*22.7f)+.017f*sinfFast(station*7.23f-lateral*16.65f+1.5708f);
+      offset+=hollow*ramp(.43f,.88f,water);
+    }
+    float channel=expMinus(square(ABS(offset)-center)*LERP(74,38,ramp(.61f,1,water)));
+    float wet=SAT(channel*(.13f+.94f*water)+.24f*(grain-.5f));
+    damp=ramp(.21f,.45f,wet)*ramp(.07f,.25f,water);
+    clay=ramp(.45f,.69f,wet)*ramp(.31f,.53f,water);
+    pool=ramp(.694f,.824f,water+.077f*(grain-.5f))*ramp(.565f,.746f,wet);
   }
+  float station=v*7;
+  float lip=station<1171?1037:station<1694?1305:station<2168?2082:2254;
+  if(station>lip-48&&station<lip+55&&edge<1.45f){
+    Vec runoff=wash(lateral,station-lip,grain,lip);
+    damp=MAX(damp,runoff.x);clay=MAX(clay,runoff.y);pool=MAX(pool,runoff.z);
+    extra=runoff.y*.038f+runoff.z*.096f;
+  }
+  pool=ramp(.23f,.82f,pool);
   if(damp>.01f&&z<23&&edge<.59f){
     float off=ABS(edge-.435f-.019f*sinfFast(station*.79f));
     float lug=sinfFast(station*32.4f+off*87+grain*2.1f+1.57f);
@@ -321,15 +320,8 @@ static __attribute__((noinline)) Vec dirtColor(Mip level,int lod,float u,float v
   value*=(1-.225f*damp)*(1-.24f*clay)*(1-.38f*pool);
   float occlusion=(.29f+shade.y*.71f)*(.77f+shade.z*.23f);
   float light=shade.x;
-  if(env[615]>0 && z<19.f){
-    float dx=env[17]+z*ray.x-env[608],dz=env[19]+z*ray.z-env[609];
-    float along=ABS(dx*env[610]-dz*env[611]),across=dx*env[611]+dz*env[610];
-    float contact=SAT(1-square((along-.718f)*3.43f)-square(across*5.85f));
-    float body=SAT(1-square(along*.72f)-square(across*1.54f));
-    float toe=SAT(1-31.92f*(square(env[17]+z*ray.x-env[616])+square(env[19]+z*ray.z-env[617])));
-    occlusion*=1-env[612]*(body*.28f+contact*.435f+toe*env[618]*.43f);
-    if(light>.01f)light*=1-.96f*projectedRide(dx,env[18]+z*ray.y-env[614]-.91f,dz);
-  }
+  if(env[615]>0&&light>.01f)
+    light*=1-.96f*rideReceive(env[17]+z*ray.x,env[18]+z*ray.y,env[19]+z*ray.z);
   value*=occlusion;
   c.x*=value*(.415f+light*.756f);
   c.y*=value*(.49f+light*.59f);

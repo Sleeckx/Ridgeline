@@ -1,5 +1,6 @@
-import * as T from 'three/webgpu'
-import {Fn,attribute,uv,output,vec4,vec3,smoothstep,mix} from 'three/tsl'
+import * as T from './runtime/model-lib.js'
+import {db as Fn, Cb as attribute, Lb as uv, kb as output, ib as vec4, hb as vec3, Ab as smoothstep, xb as mix,
+  gb as vec2, Kb as positionWorld, Nb as texture, jb as uniform, pmremTexture} from './runtime/landscape.js'
 
 // Physical dimensions are metres, +Y is up, -Z is the front of the bike.
 // A mesh spans one rigid part. Vertex UVs store roughness and metallic weight.
@@ -74,25 +75,59 @@ export class Fabrication{
     return g
   }
 }
-export function machineSurface(a,portable){
+// Use the physical material's own radiance, irradiance and clearcoat
+// directions. In particular the reflected eye in a puddle is a different
+// camera from the player's eye. Rough cloth keeps the filtered sky, while
+// polished metal and the goggles resolve mountains and the ground below.
+function alpineLight(mat,a,mirrors,tex){
+  const horizon=uniform(new T.Vector3())
+  mat.userData.horizon=horizon
+  mat.envNode=Fn(({context})=>{
+    const ray=context.getUV(),rough=context.getTextureLevel()
+    const broad=pmremTexture(a.environment.texture,ray,rough)
+    // The diffuse convolution has no distinct reflected features.
+    if(rough.isConstNode)return broad
+    const groundDistance=positionWorld.y.sub(horizon.x).max(.08).div(ray.y.negate().max(.09)).min(14)
+    const groundUV=positionWorld.xz.add(ray.xz.mul(groundDistance)).mul(.38)
+    const earth=texture(tex.dirt,groundUV).level(rough.mul(5).add(2)).rgb
+    const floor=mix(earth,vec3(.265,.145,.081),horizon.y).mul(a.machineLight.mul(1.3).add(.45))
+    const ridge=mirrors.reflected(positionWorld,ray,vec2(0))
+    const ambient=mix(floor,ridge,smoothstep(-.19,.02,ray.y))
+    const covered=mix(ambient,vec3(.105,.077,.064),horizon.z)
+    return mix(broad,covered,smoothstep(.15,.64,rough).oneMinus().mul(.89))
+  })()
+}
+
+export function machineSurface(a,portable,mirrors,tex){
   if(portable)return {name:'machine',userData:{}}
   const mat=new T.MeshPhysicalNodeMaterial()
   mat.name='machine'
-  const color=attribute('color','vec3')
-  const tread=smoothstep(1.1,1.9,uv().y),mud=tread.mul(a.tyreTrail.w)
-  mat.colorNode=mix(color,color.mul(.35).add(vec3(.079,.029,.008)),mud)
-  mat.roughnessNode=uv().x.sub(mud.mul(.57))
-  mat.metalnessNode=uv().y.sub(tread.mul(2))
-  // Only painted plastics and lacquer receive the thin secondary highlight.
-  // The uncoated visor, metals, tyres and jersey retain their own BRDF.
-  const painted=smoothstep(.35,.52,uv().x).oneMinus().mul(smoothstep(.23,.5,uv().y).oneMinus())
-  mat.clearcoatNode=painted.mul(.29)
-  mat.clearcoatRoughnessNode=uv().x.mul(.39).add(.105)
-  mat.emissiveNode=color.mul(.09)
-  mat.outputNode=Fn(()=>{
-    const diffuse=mix(vec3(.74,.82,.97),vec3(1),a.machineLight)
-    return vec4(output.rgb.mul(a.cloudLight(a.eye)).mul(diffuse),1)
-  })()
+  const color=attribute('color','vec3'),finish=uv()
+  const rough=finish.x.clamp(.085,.97),metal=finish.y.clamp(0,1)
+  const painted=smoothstep(.32,.54,rough).oneMinus().mul(smoothstep(.24,.5,metal).oneMinus())
+  const fabric=smoothstep(.64,.83,rough).mul(smoothstep(.02,.18,metal).oneMinus())
+  // Grain is in each part's rest space. Hardware mip selection averages
+  // detail smaller than a pixel, including as the wheels rotate at speed.
+  if(mirrors&&tex){
+    const local=attribute('position','vec3')
+    const sample=local.xy.add(local.z.mul(vec2(.73,.61)))
+    const grain=texture(tex.iron,sample.mul(vec2(1.94,.69))).r.sub(.41)
+    const textile=texture(tex.blocks,sample.mul(2.57)).b.sub(.5)
+    mat.colorNode=color.mul(grain.mul(.27).mul(metal).add(textile.mul(fabric).mul(.44)).add(1))
+    mat.roughnessNode=rough.add(grain.mul(.096).mul(metal)).clamp(.082,.97)
+    alpineLight(mat,a,mirrors,tex)
+  }else{
+    mat.colorNode=color
+    mat.roughnessNode=rough
+  }
+  // Tyre soil and water already modify the wheel's own roughness. Leave
+  // rubber, cloth, and anodised surfaces out of the paint's clear layer.
+  mat.metalnessNode=metal
+  mat.clearcoatNode=painted.mul(.56)
+  mat.clearcoatRoughnessNode=rough.mul(.36).add(.064)
+  mat.sheenNode=color.mul(fabric).mul(.23)
+  mat.sheenRoughnessNode=rough.max(.5)
+  mat.outputNode=Fn(()=>vec4(output.rgb.mul(a.cloudLight(positionWorld)),1))()
   return mat
 }
 export function part(group,geometry,mat){

@@ -4,12 +4,12 @@ import {createCanvas} from '@napi-rs/canvas'
 import {writeFileSync as write,readdirSync,unlinkSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {clamp,smooth,mix,RIVER} from '../src/course.js'
-import {streamY,rapids,larches,millrace,terraces} from '../src/wildwater.js'
+import {streamY,rapids,larches} from '../src/wildwater.js'
 import {channel} from '../src/current.js'
 import {buildSection} from '../src/track.js'
 import {granite} from '../src/granite.js'
 import {skirt} from '../src/massif.js'
-import {flowSurface,curtain} from '../src/tarn.js'
+import {flowSurface} from '../src/tarn.js'
 import {survey,shoreDistances} from './survey.mjs'
 import {wavelets} from './wavelets.mjs'
 import {SUN} from '../src/alps.js'
@@ -114,38 +114,6 @@ for(const i of cells){
       s:station[i],vx:x,vz:-z,force:attack*.64+shear*.36})
   }
 }
-// The foot of a waterfall is a line of impacts. Trace the actual sheet
-// edges through the tilted river and let the existing current carry air
-// away from those points, including the narrower outlet at the mill.
-function sprayContacts(f){
-  const {geometry}=curtain(f,{},false)
-  const {position:p,color}=geometry.attributes,ix=geometry.index.array
-  const radius=f===millrace?.89:1.55,n=Math.ceil(radius*ppm)
-  const cell=(x,z)=>floor((-z-north)*ppm)*W+floor((x-west)*ppm)
-  let count=0
-  for(let k=0;k<ix.length;k++){
-    const a=ix[k],b=ix[k%3===2?k-2:k+1]
-    if(a>=b||color.getZ(a)>3||color.getX(a)<.09&&color.getX(b)<.09)continue
-    const x=p.getX(a),z=p.getZ(a),dx=p.getX(b)-x,dz=p.getZ(b)-z
-    const i=cell(x,z),j=cell(x+dx,z+dz)
-    if(!station[i]||!station[j])continue
-    const ha=p.getY(a)-level[i],hb=p.getY(b)-level[j]
-    if(ha*hb>0||ha===hb)continue
-    const t=ha/(ha-hb),ii=cell(x+dx*t,z+dz*t)
-    const weight=.52+.48*mix(color.getX(a),color.getX(b),t)
-    for(let v=-n;v<=n;v++)for(let u=-n;u<=n;u++){
-      const q=ii+v*W+u
-      if(!mass[q])continue
-      const ds=hypot(u,v)/(radius*ppm)
-      const froth=weight*(1-smooth(.14,1,ds))
-      if(froth>aeration[q]){aeration[q]=froth;count++}
-    }
-  }
-  if(!count)throw Error('Missing stream contact at '+f.s)
-  console.log(f.form,count,'foam deposits')
-}
-sprayContacts(terraces)
-sprayContacts(millrace)
 // Transport and dissipate entrained air down the computed streamlines.
 let foam=aeration.slice(),swap=field()
 for(let step=0;step<38;step++){
@@ -195,13 +163,7 @@ for(let y=0;y<tile;y++)for(let x=0;x<cols;x++){
     visibility+=1-blocked;count++
   }
   const k=4*((H+y+1)*W+x+first)
-  // The spare green and blue bytes hold the undisturbed height of
-  // the channel. Decoding the two bytes is linear under filtering.
-  const at=floor(sy)*W+floor(sx)
-  const code=station[at]?round((streamY(station[at])-channel.datum)*channel.units):0
-  if(code<0||code>65535)throw Error('River elevation outside the survey range')
-  data[k]=count?round(visibility/count*255):255
-  data[k+1]=code>>8;data[k+2]=code&255
+  data[k]=data[k+1]=data[k+2]=count?round(visibility/count*255):255
   data[k+3]=255
 }
 ctx.putImageData(image,0,0)

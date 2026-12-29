@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import {Fn,Loop,uniform,vec2,vec3,vec4,float,screenUV,texture,exp,normalize,atan,asin,cos,sin,clamp,smoothstep,pow,max,min,mix,select,dot,positionLocal,abs,sqrt,length,saturate} from 'three/tsl'
 import {SUN} from './alps.js'
+import {softSun,compactKernel} from './soft-shadows.js'
 import {RAYLEIGH,OZONE,MIE,MIE_EXT,EARTH,ATMOSPHERE,SOLAR,LUT_SIZES,FOG_SCALE_HEIGHT,FOG_COLOR,FOG_DENSITY} from './climate.js'
 import {WEATHER_RES} from './weather.js'
 import {cloudLighting} from './cloud-light.js'
@@ -36,17 +37,7 @@ function fragmentPass(size,name,shade){
     finally{renderer.setRenderTarget(previous)}
   }}
 }
-// Sky radiance changes smoothly over the 320 metre descent. Store both
-// endpoints before the countdown instead of marching 20 atmospheric steps
-// for every sky texel on the frame the rider crosses an altitude boundary.
-// Below -10 degrees the table has reached its constant ground colour.
-const SKY_LOW=1.55,SKY_HIGH=1.97
-const [skyWidth,skyHeight]=LUT_SIZES.skyView
-const skyRows=Math.ceil(skyHeight*.56)+1
-export function skyBlend(altitude){
-  return Math.min(1,Math.max(0,(altitude-SKY_LOW)/(SKY_HIGH-SKY_LOW)))
-}
-function buildLUTs(renderer,sun){
+function buildLUTs(renderer,sun,altitude){
   // Pass 1. Optical depth to space, integrating ozone absorption and extinction.
   const trans=fragmentPass(LUT_SIZES.transmittance,'Air transmittance',Fn(()=>{
     const mu=screenUV.x.mul(2).sub(1),h=screenUV.y.mul(screenUV.y).mul(ATMOSPHERE)
@@ -79,12 +70,9 @@ function buildLUTs(renderer,sun){
     return scattered.div(12*4*pi).div(fraction.oneMinus())
   }))
   multi.render(renderer)
-  // Pass 3. Two stacked strips preserve the original angular resolution.
-  const view=fragmentPass([skyWidth,skyRows*2],'Eagle Pass sky radiance',Fn(()=>{
-    const upper=screenUV.y.greaterThanEqual(.5)
-    const altitude=select(upper,float(SKY_HIGH),float(SKY_LOW))
-    const latitude=screenUV.y.sub(select(upper,.5,0)).mul(2*skyRows/skyHeight)
-    const az=screenUV.x.sub(.5).mul(2*pi),el=float(.5).sub(latitude).mul(pi)
+  // Pass 3. Integrate sky radiance for the live eye altitude and light.
+  const view=fragmentPass(LUT_SIZES.skyView,'Eagle Pass sky radiance',Fn(()=>{
+    const az=screenUV.x.sub(.5).mul(2*pi),el=float(.5).sub(screenUV.y).mul(pi)
     const dir=vec3(sin(az).mul(cos(el)),sin(el),cos(az).negate().mul(cos(el)))
     const mu=max(.0,dir.y).toVar(),muS=clamp(dot(dir,sun),-1,1).toVar()
     const L=topDistance(altitude,mu).toVar()
@@ -111,7 +99,7 @@ function buildLUTs(renderer,sun){
 }
 export function createAtmosphere(renderer,scene,noise,volume){
   const sun=uniform(new T.Vector3(...SUN)),eye=uniform(new T.Vector3(0,1.52,0)),time=uniform(0)
-  const skyWeight=uniform(skyBlend(1.92152)),fog=uniform(new T.Vector3(...FOG_COLOR)),density=uniform(FOG_DENSITY),localHaze=uniform(.00072)
+  const altitude=uniform(1.92152),fog=uniform(new T.Vector3(...FOG_COLOR)),density=uniform(FOG_DENSITY),localHaze=uniform(.00072)
   const wind=uniform(new T.Vector2(.68,.24)),cloudOffset=uniform(new T.Vector2())
   const bike=uniform(new T.Vector4()),boot=uniform(new T.Vector3()),contactWeight=uniform(0),machineLight=uniform(1)
   const tyreTrail=uniform(new T.Vector4())
@@ -131,22 +119,14 @@ export function createAtmosphere(renderer,scene,noise,volume){
   // update. Changing shadow mode afterwards invalidates Three's pipeline.
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
-  const tables=buildLUTs(renderer,sun)
+  const tables=buildLUTs(renderer,sun,altitude)
   const weather=new T.DataTexture(noise,WEATHER_RES,WEATHER_RES,T.RGBAFormat)
   weather.wrapS=weather.wrapT=T.RepeatWrapping
   weather.magFilter=weather.minFilter=T.LinearFilter
   weather.needsUpdate=true
   const clouds=cloudLighting(weather,eye,sun,cloudOffset,time,volume)
   const {cloudLight,cirrus,scatter}=clouds
-  const skyRadiance=Fn(([ray])=>{
-    const uv=atmosphereUV(ray)
-    // Clamp to texel centres so hardware filtering cannot cross the seam.
-    const v=clamp(uv.y.mul(skyHeight),.5,skyRows-.5).div(2*skyRows)
-    const table=tables.view.target.texture
-    const low=texture(table,vec2(uv.x,v)).level(0).rgb
-    const high=texture(table,vec2(uv.x,v.add(.5))).level(0).rgb
-    return mix(low,high,skyWeight)
-  })
+  const skyRadiance=Fn(([ray])=>texture(tables.view.target.texture,atmosphereUV(ray)).level(0).rgb)
   const reflectedSky=Fn(([ray])=>clouds.cloudMirror(skyRadiance(ray),ray))
   const sky=Fn(([ray])=>{
     const mu=clamp(dot(ray,sun),0,1)
@@ -179,7 +159,7 @@ export function createAtmosphere(renderer,scene,noise,volume){
   const skyScene=new T.Scene(),capture=new T.Mesh(surface,domeMat)
   capture.scale.setScalar(12);skyScene.add(capture)
   const pmrem=new T.PMREMGenerator(renderer)
-  let env=null,lastEnv=-Infinity
+  let env=null,previousSkyY=0,lastEnv=-Infinity
   function captureSky(time){
     env=pmrem.fromScene(skyScene,0,.1,45,{size:256,renderTarget:env})
     scene.environment=env.texture
@@ -197,7 +177,7 @@ export function createAtmosphere(renderer,scene,noise,volume){
   Object.assign(shadow.camera,{left:-21,right:21,bottom:-12,top:12,near:.1,far:144})
   shadow.camera.layers.set(2)
   shadow.mapSize.set(960,640)
-  shadow.filterNode=Fn(({depthTexture,shadowCoord})=>texture(depthTexture,shadowCoord.xy).compare(shadowCoord.z))
+  shadow.filterNode=softSun({Fn,vec2,uniform,texture},shadow.mapSize,compactKernel)
   shadow.autoUpdate=false
   shadow.normalBias=.017;shadow.bias=-.00011;shadow.radius=1.1
   shadow.intensity=.98
@@ -211,26 +191,6 @@ export function createAtmosphere(renderer,scene,noise,volume){
     point.addScaledVector(axis,Math.round(n/step)*step-n)
   }
   scene.add(key,key.target,ambient)
-  let lastShadow=-Infinity,lastPoint=new T.Vector3(1e6,0,0)
-  const footprint={across,upright,center:key.target.position,camera:shadow.camera}
-  // Select the light's view before packing the instances. On frames that
-  // reuse the shadow map there is no need to build a caster list at all.
-  function shadowPass(position,yaw,stamp,quality,rider){
-    shadowPower.value=quality==='Speed'?0:1
-    const riderShadow=rider&&!shadowPower.value
-    receiverPower.value=shadowPower.value||Number(riderShadow)
-    shadow.intensity=shadowPower.value?.98:riderShadow?.89:0
-    if((shadowPower.value||riderShadow)&&(rider||position.distanceToSquared(lastPoint)>22||stamp-lastShadow>.35||stamp<lastShadow)){
-      const target=key.target.position.set(position.x+Math.sin(yaw)*8.5,position.y-.6,position.z-Math.cos(yaw)*8.5)
-      // Stabilize the shadow grid as the camera travels over the contact patch.
-      snapAxis(target,across,42/960)
-      snapAxis(target,upright,24/640)
-      key.position.copy(target).addScaledVector(sun.value,72)
-      shadow.needsUpdate=true
-      lastShadow=stamp;lastPoint.copy(position)
-    }
-    return shadow.needsUpdate&&shadowPower.value?footprint:null
-  }
   function update(snap,rest,pressure=0){
     clouds.samples.value=snap.quality==='High'?72:snap.quality==='Speed'?28:Math.round(44-16*pressure)
     bike.value.fromArray(snap.bikeContact)
@@ -240,10 +200,28 @@ export function createAtmosphere(renderer,scene,noise,volume){
     time.value=snap.time;eye.value.fromArray(snap.eye);dome.position.copy(eye.value)
     wind.value.fromArray(snap.wind);cloudOffset.value.fromArray(snap.cloudOffset)
     density.value=snap.valleyFogDensity;localHaze.value=snap.localHaze
-    skyWeight.value=skyBlend(snap.skyAltitudeKm)
+    shadowPower.value=snap.quality==='Speed'?0:1
+    const riderShadow=!!snap.riderPose&&!shadowPower.value
+    receiverPower.value=shadowPower.value||Number(riderShadow)
+    shadow.intensity=shadowPower.value?.98:riderShadow?.89:0
+    if(shadowPower.value||riderShadow){
+      const yaw=snap.heading
+      const x=eye.value.x+Math.sin(yaw)*8.5,y=eye.value.y-.6,z=eye.value.z-Math.cos(yaw)*8.5
+      const target=key.target.position.set(x,y,z)
+      // Stabilize the shadow grid as the camera travels over the contact patch.
+      snapAxis(target,across,42/960)
+      snapAxis(target,upright,24/640)
+      key.position.copy(target).addScaledVector(sun.value,72)
+      shadow.needsUpdate=true
+    }
+    if(Math.abs(eye.value.y-previousSkyY)>24){
+      altitude.value=snap.skyAltitudeKm
+      tables.view.render(renderer)
+      previousSkyY=eye.value.y
+    }
     // Prefilter off the racing hot path. The live dome and direct wet reflections
     // animate every frame. Reuse the same cubemap and its mip storage.
     if(rest&&snap.time-lastEnv>24)captureSky(snap.time)
   }
-  return {sun,eye,time,wind,bike,tyreTrail,contact,machineLight,nearShadow,receive,aerial,sky,skyRadiance,reflectedSky,cloudLight,scatter,weather,dome,shadowPass,update,tables,environment:env}
+  return {sun,eye,time,wind,bike,tyreTrail,contact,machineLight,nearShadow,receive,aerial,sky,skyRadiance,reflectedSky,cloudLight,scatter,weather,dome,update,tables,environment:env}
 }

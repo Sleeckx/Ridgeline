@@ -52,19 +52,12 @@ function cableHeight(s){
   return 2.63+12.57*(2*t-1)**2
 }
 const deckTop=(s,u)=>pos(line(s),u,roadHeight(line(s),u)+.002)
-// Ambient contact and far cable shade are sampled in deck coordinates. The
-// sun-facing rail and hangers cast stripes over the tyre paths.
+// Board colour and tyre wear only. Cable and post shadows use geometry.
 function deckLight(s,u){
   const side=smooth(2.56,3.8,abs(u))
   const wear=(1-smooth(.16,.62,abs(abs(u)-1.34+.084*sin(s*.42))))
-  const rail=u+3.71
-  const post=abs((s-rail*.03+2)%4-2)
-  const stripe=.86*(1-smooth(.081,.32,abs(rail-3.33)))+.76*(1-smooth(.08,.31,abs(rail-1.48)))
-  const tower=min(abs(s-526-rail*.03),abs(s-642-rail*.03))
-  const shade=max(.035,1-stripe-.92*(1-smooth(.065,.34,post))*(1-smooth(3.1,3.8,rail))
-    -.93*(1-smooth(.48,.78,tower)))
   const m=(1-side*.66-wear*.23)*(.79+.073*sin(s*9.85))
-  return [m*(.218+.94*shade),m*(.34+.78*shade),m*(.55+.51*shade)]
+  return [m*1.158,m*1.12,m*1.06]
 }
 function crossing(o,at,end,portable){
   const [a,b]=SPAN

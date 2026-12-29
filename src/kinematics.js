@@ -1,4 +1,4 @@
-import * as T from 'three/webgpu'
+import * as T from './runtime/model-lib.js'
 import {arm,boot,glove,helmet,jersey,pelvis,shin,thigh} from './motocross.js'
 import {posePart} from './machine.js'
 import {clamp,smooth,line,verge,mix} from './course.js'
@@ -39,11 +39,10 @@ function frame(m,pos,rx,ry,rz){
   return m.makeRotationFromEuler(euler.set(rx,ry,rz,'YXZ')).setPosition(pos)
 }
 
-export function makeRider(add){
-  const jerseyMesh=add(jersey()),hipMesh=add(pelvis()),helm=add(helmet())
-  const upper=arm(true),fore=arm(false),foot=boot(),hand=glove()
+export function makeRider(add,portable=false){
+  const jerseyMesh=add(jersey(portable)),hipMesh=add(pelvis()),helm=add(helmet(portable))
   const limbs=[-1,1].map(side=>({
-    side,upper:add(upper),fore:add(fore),glove:add(hand),thigh:add(thigh(side)),shin:add(shin(side)),boot:add(foot),
+    side,upper:add(arm(true,side)),fore:add(arm(false,side)),glove:add(glove(side)),thigh:add(thigh(side)),shin:add(shin(side)),boot:add(boot(side)),
     shoulder:vec(),elbow:vec(),hand:vec(),hip:vec(),knee:vec(),foot:vec()
   }))
   const pole=vec(),base=vec(),neck=vec(),toe=vec(),rest=vec()
@@ -72,12 +71,17 @@ export function makeRider(add){
     if(support)plant(bike,p,roll)
     const shifting=p.shift>0?sin(Math.PI*p.shift/.16):0
     const load=clamp(b.rise/.15)
-    const moving=speed*(.006*sin(p.s*1.25)+.005*sin(p.s*.45+.22))
+    // Lag the upper body behind the pegs. The arms absorb chassis motion
+    // before it reaches the helmet, even as the rider changes stance.
+    const recoil=b.recoil||0, reachBack=b.foreAft||0, loadSide=b.counter||0
+    const moving=speed*(p.grounded?1:0)*(.003*sin(p.s*1.25)+.002*sin(p.s*.45+.22))
+    const idle=support*(.016*sin(age*2.39)+.008*sin(age*1.13))
+    const tuck=clamp(b.brace*.75+b.compression*.4)
     const turn=abs(b.twist)
     // Keep the seat under the pelvis. Standing rotates the hips forward,
     // braking moves them towards the rear guard and extends the arms.
-    base.set(b.hips+.009*shifting-support*.119,1.063+b.rise-.045*support,
-      .167-.116*load+.091*p.brake-.092*turn-.038*p.throttle+.038*b.compression)
+    base.set(b.hips+.009*shifting-support*.108+loadSide*.018+idle*.3,1.063+b.rise-.045*support,
+      .158-.098*load+.048*p.brake-.098*turn-.032*p.throttle+.032*b.compression+reachBack)
     frame(waist,base,-b.dip*.35,-.28*b.twist,-.35*b.lean-.112*support)
     // Both boots constrain the maximum standing height. Leave a small bend
     // in the outside knee, even with full rebound at the crest of a jump.
@@ -99,21 +103,21 @@ export function makeRider(add){
     base.y-=lower
     waist.setPosition(base)
     posePart(hipMesh,model.multiplyMatrices(bike,waist))
-    const lean=-b.lean+.012*b.leanSpeed+.024*shifting-.202*support
-    const duck=-b.dip-.048*shifting-.093*b.compression+moving+support*(.048+.025*cos(age*2.39))
+    const lean=-b.lean+.012*b.leanSpeed+.024*shifting-.221*support+idle-.12*loadSide
+    const duck=-b.dip-.048*shifting-.085*b.compression-.48*recoil+moving+support*(.048+.025*cos(age*2.39))
     frame(torso,base,duck,-b.twist-.32*gaze,lean)
     torso.multiply(local.makeTranslation(...pivot))
     posePart(jerseyMesh,model.multiplyMatrices(bike,torso))
-    neck.set(0,1.676+breath-.044*b.compression,-.185).applyMatrix4(torso)
+    neck.set(-.022*loadSide,1.683+breath-.025*b.compression+.028*recoil,-.176-.022*tuck).applyMatrix4(torso)
     // Independent gaze levels the visor and traces the next bend.
-    frame(local,neck,b.chin-.041+.18*duck+support*(.041+.052*sin(age*.92)),
-      -b.look-.19*steer-gaze,-.71*roll-.2*b.lean)
+    frame(local,neck,b.chin-.034+.12*duck+.18*recoil+support*(.041+.052*sin(age*.92)),
+      -b.look-.19*steer-gaze,-.79*roll-.16*b.lean+.33*idle)
     posePart(helm,model.multiplyMatrices(bike,local))
     for(const limb of limbs){
       const {side:s,shoulder,elbow,hand,hip,knee,foot}=limb
       const inside=clamp(s*b.foot),outside=clamp(-s*b.foot)
       const reach=clamp(s*b.twist,-.45,.45)
-      shoulder.set(.207*s,1.425,-.033).applyMatrix4(torso)
+      shoulder.set(.207*s,1.428+.025*tuck-.023*reach+idle*.39,-.034-.024*tuck-.031*reach).applyMatrix4(torso)
       hand.set(s*.362,1.117,-.309).applyMatrix4(fork)
       // The scapula can slide under the sleeve as an arm approaches full
       // reach. Ease into extension to keep the elbow away from a singularity.
@@ -122,22 +126,25 @@ export function makeRider(add){
         const reach=.548+.029*(1-exp((.548-extension)/.029))
         shoulder.lerp(hand,1-reach/extension)
       }
-      const bracing=b.brace*.47+b.compression*.4
-      pole.set(s*(1.09-.36*bracing-.18*support),.33+bracing-.97*reach+.12*load+moving*6-.71*support,
-        .51-.27*b.brace+.39*reach-.27*steer*s+.08*sin(t*4.3+s)+support*.062*sin(age*2.4+s))
+      const bracing=b.brace*.54+b.compression*.55+.21*load
+      pole.set(s*(1.09-.36*bracing-.18*support),.37+bracing-.89*reach+.18*load+moving*5-.63*support,
+        .51-.27*b.brace+.39*reach-.27*steer*s+.04*sin(t*4.3+s)+support*.066*sin(age*2.4+s)-.32*recoil)
       solveJoint(shoulder,hand,pole,.283,.302,elbow)
       bone(bike,limb.upper,shoulder,elbow,.244)
       bone(bike,limb.fore,elbow,hand,.293)
       const flex=s>0?-.41*p.throttle+.18*p.brake:.31*shifting
-      frame(local,hand,flex,-steer+s*.22,-s*.13)
+      // Roll the wrist around the throttle axis in fork space, including
+      // the steering head rake, while the finger curl stays on the grip.
+      frame(local,hand,flex,s*.30,-s*.04)
+      local.setPosition(0,0,0).premultiply(fork).setPosition(hand)
       posePart(limb.glove,model.multiplyMatrices(bike,local))
       hip.y-=lower
-      const kneeOut=.193+.22*b.spread+.21*inside+.06*outside
+      const kneeOut=.21+.23*b.spread+.31*inside+.026*outside-.06*load
       pole.set(s*kneeOut,.053,-1)
       solveJoint(foot,hip,pole,.402,.411,knee)
       bone(bike,limb.shin,foot,knee,.397,true)
       bone(bike,limb.thigh,knee,hip,.41,true)
-      const shiftFoot=s<0?.29*shifting:-p.brake*.22
+      const shiftFoot=(s<0?.29*shifting:-p.brake*.22)+recoil*.35
       const down=s<0?support:0
       frame(local,foot,mix(shiftFoot+.41*inside-.12*load,-.245,down),
         mix(-s*(.035+.17*inside),.164,down),mix(s*inside*.14,-roll,down))
