@@ -22,7 +22,9 @@ const result=await build({...options,define:{...define,__RASTER__:JSON.stringify
 const menu=tracks.map(({id,name,region,descent,survey})=>({id,name,region,descent,survey:{length:survey?.length??2400}}))
 const shell=await build({...options,define:{__TRACK_MENU__:JSON.stringify(menu)},entryPoints:['src/bootstrap.js'],
   entryNames:'[name]-[hash]',outdir:'dist/app',write:false})
-const modules=new Map([...result.outputFiles,...shell.outputFiles].map(f=>[f.path.split('/').at(-1),f.contents]))
+const boot=shell.outputFiles[0].text
+if(!boot||/<\/script/i.test(boot))throw Error('Missing or invalid launch script')
+const modules=new Map(result.outputFiles.map(f=>[f.path.split('/').at(-1),f.contents]))
 const entry=name=>'./app/'+[...modules.keys()].find(item=>item.startsWith(name+'-'))
 const startup=new Set()
 function include(path){
@@ -40,8 +42,9 @@ for(const [name,source] of modules){
   if(source.length>1000000)throw Error('Split oversized game module '+name)
   write('dist/app/'+name,source)
 }
-const paths='src="'+entry('bootstrap')+'" data-game="'+entry('game')+'" data-worker="'+entry('render-worker')+'" data-repair="'+repair+'"'
-const html=read('src/index.html','utf8').replace('src="./game.js"',paths)
+const paths='data-game="'+entry('game')+'" data-worker="'+entry('render-worker')+'" data-repair="'+repair+'"'
+// The menu and repair logic must work even when no external JS arrives.
+const html=read('src/index.html','utf8').replace('src="./game.js">',()=>paths+'>'+boot)
   .replace('<link rel="stylesheet" href="./style.css">',()=>'<style id="game-layout">\n'+css+'\n</style>')
   .replace('<head>','<head>\n<meta name="release" content="'+version+'">\n<link rel="modulepreload" href="'+entry('game')+'">')
 if(!html.includes(css)||!css.includes('#world{')||/<\/style/i.test(css))throw Error('Missing or invalid game layout')
