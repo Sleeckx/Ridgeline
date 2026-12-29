@@ -37,3 +37,17 @@ export function setupTracks(tracks,track){
   rail.dataset.track=track.id
   return trackNumber
 }
+
+// While a recovered build is being installed, an older worker would
+// otherwise serve the previous game's HTML on the next track change.
+export function syncTrackLinks(rail,bypass){
+  const mode=bypass?'online':'normal'
+  if(rail.dataset.mode===mode)return
+  rail.dataset.mode=mode
+  for(const link of rail.children){
+    const url=new URL(link.href)
+    if(bypass)url.searchParams.set('update',Date.now())
+    else url.searchParams.delete('update')
+    link.href=url.href
+  }
+}

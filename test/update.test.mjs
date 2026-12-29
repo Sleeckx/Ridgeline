@@ -4,12 +4,14 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {setImmediate as settle} from 'node:timers/promises'
 import {transformSync} from 'esbuild'
+import {syncTrackLinks} from '../src/track-menu.js'
 
 const source=readFileSync(new URL('../src/update.js',import.meta.url),'utf8')
 const {code}=transformSync(source,{format:'iife',globalName:'updater',define:{__VERSION__:'"1.0"'}})
 const page='https://local.test/?track=blacktide&renderer=webgl2'
 
-async function setup(state='installed'){
+async function setup(state='installed',recovered=false){
+  const registrations=[],published=recovered?'1.0':'1.1'
   const visits=[],requests=[],timers=new Map()
   function worker(version,state){
     return Object.assign(new EventTarget(),{state,postMessage({type},ports){
@@ -17,10 +19,11 @@ async function setup(state='installed'){
       if(type==='activate')requests.push(this)
     }})
   }
-  const active=worker('1.0','activated'),target=worker('1.1',state)
+  const active=worker(recovered?'0.9':'1.0','activated'),target=worker(published,state)
   const reg=Object.assign(new EventTarget(),{active,
     waiting:state==='installed'?target:null,installing:state==='installing'?target:null})
-  const sw=Object.assign(new EventTarget(),{controller:active,getRegistration:async()=>reg,register:async()=>reg})
+  const sw=Object.assign(new EventTarget(),{controller:active,getRegistration:async()=>reg,
+    register:async url=>{registrations.push(url);return reg}})
   const location={href:page+'&update=123',reload:()=>visits.push(location.href),replace:u=>visits.push(u.href)}
   const env={URL,AbortSignal,location,isSecureContext:true,navigator:{serviceWorker:sw,onLine:true},
     history:{replaceState(a,b,url){location.href=url.href}},
@@ -30,12 +33,15 @@ async function setup(state='installed'){
       port1={close(){}}
       port2={postMessage:data=>this.port1.onmessage({data})}
     },
-    fetch:async()=>({ok:true,json:async()=>({version:'1.1'})})}
+    fetch:async()=>({ok:true,json:async()=>({version:published})})}
   runInNewContext(code,env)
-  env.updater.handleReleases(()=>{},()=>{})
+  const rail={dataset:{},children:[{href:page.replace('blacktide','eagle')}]}
+  const {release}=env.updater
+  env.updater.handleReleases(()=>syncTrackLinks(rail,release.bypassCache),()=>{})
   await settle()
-  assert.ok(env.updater.release.ready)
-  return {visits,requests,target,reg,unrelated:worker('1.1','activated'),apply:env.updater.release.apply,
+  assert.equal(release.ready,!recovered)
+  return {visits,requests,target,reg,registrations,release,nav:env.navigator,
+    link:()=>new URL(rail.children[0].href),unrelated:worker('1.1','activated'),apply:env.updater.release.apply,
     control(w){sw.controller=w;sw.dispatchEvent(new Event('controllerchange'))},
     timeout(){for(const [fn,ms] of timers)if(ms===5500)fn()}}
 }
@@ -77,4 +83,39 @@ test('missing worker or activation timeout still uses the online recovery URL',a
     assert.equal(game.visits.length,1)
     assert.ok(game.visits[0].startsWith(page+'&update='))
   }
+})
+
+test('track changes stay on the recovered build until its worker controls the tab',async()=>{
+  const game=await setup('installing',true)
+  const {release,reg,target,link,nav}=game
+  assert.equal(release.offline,false)
+  assert.equal(link().searchParams.get('track'),'eagle')
+  assert.equal(link().searchParams.get('renderer'),'webgl2')
+  assert.ok(link().searchParams.has('update'))
+  nav.onLine=false
+  assert.equal(release.bypassCache,false)
+  nav.onLine=true
+  reg.installing=null;reg.waiting=target;target.state='installed'
+  target.dispatchEvent(new Event('statechange'))
+  await settle()
+  assert.deepEqual(game.requests,[target])
+  target.state='activated';reg.active=target
+  assert.equal(release.offline,false)
+  game.control(target)
+  await settle()
+  assert.equal(release.offline,true)
+  assert.equal(link().href,page.replace('blacktide','eagle'))
+  assert.deepEqual(game.visits,[])
+})
+
+test('interrupted offline staging retries on the next check without prompting for an already running version',async()=>{
+  const game=await setup('installing',true)
+  game.target.state='redundant'
+  game.reg.installing=null
+  assert.deepEqual(game.registrations,[])
+  await game.release.check()
+  assert.deepEqual(game.registrations,['./sw.js?v=1.0'])
+  assert.equal(game.release.ready,false)
+  assert.equal(game.release.offline,false)
+  assert.deepEqual(game.visits,[])
 })

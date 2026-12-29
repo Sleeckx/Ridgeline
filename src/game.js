@@ -1,5 +1,5 @@
 import {tracks,track,route} from './tracks.js'
-import {setupTracks} from './track-menu.js'
+import {setupTracks,syncTrackLinks} from './track-menu.js'
 import {tourPose} from './tour.js'
 import {dronePath} from './drone-path.js'
 import {raceFilm} from './race-film.js'
@@ -73,6 +73,8 @@ function time(t){
   return pad(Math.floor(ticks/6000))+':'+pad(Math.floor(ticks/100)%60)+'.'+pad(ticks%100)
 }
 function updateButtons(){
+  syncTrackLinks($('trackPicker'),release.bypassCache)
+  if($('cacheState'))$('cacheState').textContent=release.offline?' · Offline ready':''
   const camera=$('menuCamera'),view=data.chase?'Third person':'First person'
   camera.querySelector('span').textContent=view
   camera.title='Switch to '+(data.chase?'first':'third')+' person'
@@ -308,7 +310,7 @@ function options(paused=false){
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Hold ↑ to accelerate and ↓ to brake. Steer with ← and →. Drag to look around and release to face forward. Press Space to jump, C to switch cameras and Esc to pause. Press M to mark a stutter. Save the local performance log before starting another ride. '+(data.steeringAssist?'Steering assist helps you follow bends.':'With assist off, releasing the keys holds your heading.')+'</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
+    '<p class="note">Hold ↑ to accelerate and ↓ to brake. Steer with ← and →. Drag to look around and release to face forward. Press Space to jump, C to switch cameras and Esc to pause. Press M to mark a stutter. Save the local performance log before starting another ride. '+(data.steeringAssist?'Steering assist helps you follow bends.':'With assist off, releasing the keys holds your heading.')+'</p><p class="meta">v'+release.version+' · '+rendererName+'<span id="cacheState">'+(release.offline?' · Offline ready':'')+'</span><span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
     (log?.length?logButton:'')+
     (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
   if(log?.length)$('dialogLog').onclick=saveLog

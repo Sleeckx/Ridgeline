@@ -1,1 +1,1 @@
-0.11.2 Blacktide gets churned mud, tyre imprints and volumetric steam across each hot spring. Interrupted game updates now retry automatically.
+0.11.3 Keep track switches on the current release while offline files catch up. Includes Blacktide’s hot spring steam, 3D mud and tyre tracks.

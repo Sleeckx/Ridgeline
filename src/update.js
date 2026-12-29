@@ -1,11 +1,15 @@
 const version=__VERSION__
 let prompt,worker,registration,available=false,latest=version
-let applying=false,checking=false
+let applying=false,checking=false,controller,cacheVersion
 const installed=()=>matchMedia('(display-mode:standalone)').matches
 const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true})
 export const release={version,installed,
   get ready(){return available},get native(){return !!prompt},
-  get offline(){return !!registration?.active},
+  get offline(){return cacheVersion===version&&controller===navigator.serviceWorker?.controller},
+  get bypassCache(){
+    const current=navigator.serviceWorker?.controller
+    return !!(navigator.onLine&&current&&(controller!==current||!cacheVersion||compare(cacheVersion,version)<0))
+  },
   async install(){if(!prompt)return;const p=prompt;prompt=null;await p.prompt();await p.userChoice}
 }
 addEventListener('beforeinstallprompt',event=>{event.preventDefault();prompt=event})
@@ -30,10 +34,27 @@ export function handleReleases(changed,notify){
     channel.port1.onmessage=e=>done(e.data)
     try{target.postMessage({type:'version'},[channel.port2])}catch{done(null)}
   })
+  // A page loaded over the network can be ahead of its offline copy.
+  // Only the controller for this tab actually serves the next track.
+  async function verifyController(){
+    const current=sw.controller
+    const id=await identify(current)
+    if(sw.controller!==current)return
+    controller=current;cacheVersion=id
+    changed()
+  }
   const show=async target=>{
     if(!target){available=true;changed();return}
     const candidate=await identify(target)
-    if(!candidate||compare(candidate,version)<=0||compare(candidate,latest)<0)return
+    if(!candidate)return
+    // Finish staging a recovered page even if the original install failed.
+    // This is the already running release, so no reload is needed.
+    if(candidate===version&&target.state==='installed'&&sw.controller&&
+       controller===sw.controller&&cacheVersion&&compare(cacheVersion,version)<0){
+      target.postMessage({type:'activate'})
+      return
+    }
+    if(compare(candidate,version)<=0||compare(candidate,latest)<0)return
     latest=candidate;worker=target;available=true;changed()
   }
   const watch=w=>{
@@ -45,18 +66,18 @@ export function handleReleases(changed,notify){
     }
     w.addEventListener('statechange',state);state()
   }
-  async function register(v){
-    const reg=await sw.register('./sw.js?v='+encodeURIComponent(v),{updateViaCache:'none'})
+  function observe(reg){
     if(reg!==registration){
       registration=reg
       reg.addEventListener('updatefound',()=>watch(reg.installing))
     }
-    if(reg.waiting&&sw.controller)show(reg.waiting)
+    watch(reg.waiting)
     watch(reg.installing)
-    return reg
+  }
+  async function register(v){
+    observe(await sw.register('./sw.js?v='+encodeURIComponent(v),{updateViaCache:'none'}))
   }
   const check=async(manual=false)=>{
-    if(registration?.waiting)show(registration.waiting)
     if(!navigator.onLine||applying||checking){
       if(manual===true)notify(navigator.onLine?'Checking for updates…':'You’re offline.')
       return
@@ -70,10 +91,12 @@ export function handleReleases(changed,notify){
       const newer=latest&&compare(latest,version)>0
       if(newer)show()
       if(registration){
+        if(sw.controller&&(!cacheVersion||controller!==sw.controller))await verifyController()
         const pending=registration.waiting
-        if(newer&&!registration.installing&&(!pending||await identify(pending)!==latest))await register(latest)
+        // Retry on a subsequent online check if staging was interrupted.
+        if((newer||release.bypassCache)&&!registration.installing&&(!pending||await identify(pending)!==latest))await register(latest)
         else if(manual===true&&!registration.installing)await registration.update()
-        if(registration.waiting)show(registration.waiting)
+        watch(registration.waiting)
       }
       if(manual===true)notify(newer?'Update available on the start screen.':'You’re on the latest version.')
     }catch{if(manual===true)notify('Couldn’t check for updates.')}
@@ -85,35 +108,25 @@ export function handleReleases(changed,notify){
       // lets that worker serve the shell it staged with its own modules.
       if(activating&&sw.controller===activating){
         activating=null;applying=false;location.reload()
-      }else if(!applying&&compare(latest,version)>0)show()
+      }else{
+        verifyController()
+        if(!applying&&compare(latest,version)>0)show()
+      }
     })
     ;(async()=>{
       const reg=await sw.getRegistration()
+      await verifyController()
       if(!reg||(!reg.active&&!reg.installing&&!reg.waiting))await register(version)
       else{
-        registration=reg
-        reg.addEventListener('updatefound',()=>watch(reg.installing))
-        if(reg.waiting)show(reg.waiting)
+        observe(reg)
         if(reg.active)show(reg.active)
-        watch(reg.installing)
-        // A fresh online shell can be newer than the controlling worker,
-        // for example after recovering an incomplete first launch. Catch
-        // its offline files up without interrupting an active ride.
-        const current=await identify(reg.active)
-        if(current&&compare(current,version)<0){
-          const next=await register(version)
-          const candidate=next.waiting||next.installing
-          const sync=async()=>{
-            if(candidate?.state==='installed'&&await identify(candidate)===version)candidate.postMessage({type:'activate'})
-          }
-          candidate?.addEventListener('statechange',sync);sync()
-        }
       }
     })().catch(()=>{}).finally(()=>check())
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})
   addEventListener('focus',()=>check())
-  addEventListener('online',()=>check())
+  addEventListener('online',()=>{changed();check()})
+  addEventListener('offline',()=>changed())
   setInterval(()=>{if(!document.hidden)check()},20000)
   release.check=check
   release.apply=async()=>{
