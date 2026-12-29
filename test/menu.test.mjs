@@ -4,10 +4,11 @@ import {readFileSync as read} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {resolveObjectURL} from 'node:buffer'
 import {build} from 'esbuild'
+import {livePose} from '../src/live-pose.js'
 
 // Run actual menu handlers, storage, countdown and physics in a small DOM.
 // Only the screen and browser services are stand-ins.
-function launch(program,html,storage,worker=false){
+function launch(program,html,storage,worker=false,motion){
   let now=0,id=0,state,draws=0
   const pending=new Map(),elements={},events=new Map()
   function dispatch(type,key,repeat=false){
@@ -53,7 +54,7 @@ function launch(program,html,storage,worker=false){
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
     performance:{now:()=>now},requestAnimationFrame:fn=>{pending.set(++id,fn);return id},
     cancelAnimationFrame:n=>pending.delete(n),
-    scene:{renderer:worker?{software:true,completedFrames:0}:{},resize(){},groundLight:()=>1,
+    scene:{motion,renderer:worker?{software:true,completedFrames:0}:{},resize(){},groundLight:()=>1,
       draw(p){state=p;draws++;if(worker)this.renderer.completedFrames++}}
   }
   env.window=env
@@ -444,4 +445,31 @@ test('pause and finish download the same local ride, including manual marks and 
   const next=JSON.parse(await files[2].file.text())
   assert.equal(next.markers.length,0)
   assert.equal(next.summary.replay.samples,0)
+})
+
+test('live presentation follows high refresh, peak timing and the saved Ultra setting',async()=>{
+  const storage=new Map([['ridgeline.1','{"sound":false}']])
+  const {ui,tick,down}=launch(program,html,storage,false,livePose())
+  await new Promise(resolve=>setImmediate(resolve))
+  ui.settings.click()
+  assert.match(ui.body.innerHTML,/Supersampling<\/span><b>Adaptive/)
+  ui.row6.click()
+  assert.equal(JSON.parse(storage.get('ridgeline.1')).adaptiveUltra,false)
+  assert.match(ui.body.innerHTML,/Supersampling<\/span><b>Fixed/)
+  ui.buttons.firstChild.click()
+  await ui.start.click()
+  down('ArrowUp')
+  const s=tick(300).s
+  assert.ok(s>0)
+  assert.match(ui.fps.dataset.peak,/16\.7 ms peak/)
+  let previous=s
+  for(let n=0;n<40;n++){
+    const current=tick(1,240).s
+    assert.ok(current>previous)
+    previous=current
+  }
+  ui.pauseBtn.click()
+  ui.buttons.firstChild.click()
+  down('ArrowUp')
+  assert.ok(tick(80).s>previous)
 })

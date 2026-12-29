@@ -20,7 +20,7 @@ const awake=keepScreenAwake(window,held=>{
   if(status)status.textContent=held?' · Screen awake':''
 })
 const storage='ridgeline.1'
-let data={edgeView:true,chase:false,sound:true,quality:'Ultra',steeringAssist:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
+let data={adaptiveUltra:true,edgeView:true,chase:false,sound:true,quality:'Ultra',steeringAssist:true,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches,fps:true,best:0,splits:[]}
 try{Object.assign(data,JSON.parse(localStorage.getItem(storage)))}catch{}
 data.quality=initialGraphics(data)
 data.pcGraphics=true
@@ -45,11 +45,15 @@ function beginMeter(){
   completed=frameCounter(world.renderer)
   meter.reset()
   $('fps').textContent='– FPS'
+  $('fps').dataset.peak=''
 }
 function updateMeter(dt,delivered){
   if(!data.fps)return
   const fps=meter.sample(dt,delivered)
-  if(fps!==undefined)label('fps',fps+' FPS')
+  if(fps!==undefined){
+    label('fps',fps+' FPS')
+    $('fps').dataset.peak=meter.peakMs.toFixed(1)+' ms peak'
+  }
 }
 const keys=new Set()
 function notify(message){
@@ -128,12 +132,14 @@ function placeBike([x,y,angle]){
 function render(){
   if(mode==='replay'){drawFilm();return}
   const shooting=mode==='count'||mode==='race'||mode==='coast'
-  p.drone=shooting?dronePath(p):null
   p.filmTime=shooting?filmTime:undefined
   const menu=mode==='home'||mode==='settings'
   p.viewYaw=look.yaw;p.viewPitch=look.pitch
   p.chase=!p.tour&&data.chase
   p.edgeView=data.edgeView&&manualHelmet!==p.departure
+  const display=shooting && world.motion ? world.motion.sample(p,acc/STEP) : p
+  display.drone=shooting?dronePath(display):null
+  if(shooting)cockpit(display)
   const external=p.chase||!!(p.departure&&p.edgeView)
   const view=p.tour?'tour':external?'chase':'helmet'
   if($('cameraBtn').dataset.view!==view){
@@ -141,8 +147,8 @@ function render(){
     $('cameraBtn').setAttribute('aria-label',external?'Switch to helmet view':'Switch to chase view')
     $('world').setAttribute('aria-label',p.tour?'Panoramic track tour of Eagle Pass':external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
   }
-  if(shooting&&log?.recording)log.draw(p,data,pose,brightness)
-  else world.draw(p,data.reduce,menu,pose,brightness)
+  if(shooting&&log?.recording)log.draw(p,data,pose,brightness,display)
+  else world.draw(display,data.reduce,menu,pose,brightness)
   if(world.renderer.software&&!world.renderer.onframe){
     $('bike').hidden=world.snapshot.externalCamera
     if(!menu)placeBike(world.snapshot.cockpit)
@@ -169,6 +175,7 @@ function menuView(alreadyDrawn=false){
   brightness=1;pose=[0,0,0]
   $('bike').style.opacity='';$('bike').style.filter='none';$('bike').style.transform='none'
   const software=world.renderer.software
+  world.setAdaptive?.(false)
   // Avoid inheriting a low racing resolution after a demanding stretch.
   const scale=data.quality==='Auto'?Math.min(software?.70:1.62,ratio()):sceneryScale()
   world.resize(scale,data.quality)
@@ -221,6 +228,7 @@ function sceneryScale(exploring=false){
   return data.quality==='Ultra'?ratio():Math.min(1.86,ratio())
 }
 function rideQuality(){
+  world.setAdaptive?.(data.quality==='Ultra'&&data.adaptiveUltra)
   const ceiling=ratio()
   pace=data.quality==='Auto'?paceControl(world.renderer.software,ceiling,rememberedScale):null
   world.resize(pace?.scale??ceiling,data.quality)
@@ -280,6 +288,12 @@ function options(paused=false){
     ['Reduced motion',data.reduce?'On':'Off',()=>data.reduce=!data.reduce],
     ['Show FPS',data.fps?'On':'Off',()=>data.fps=!data.fps]
   ]
+  if(data.quality==='Ultra'&&!world?.renderer.software){
+    rows.push(['Supersampling',data.adaptiveUltra?'Adaptive':'Fixed',()=>{
+      data.adaptiveUltra=!data.adaptiveUltra
+      if(paused)world?.setAdaptive?.(data.adaptiveUltra)
+    }])
+  }
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
@@ -445,6 +459,7 @@ function lookAround(now){
   idleFrame=requestAnimationFrame(lookAround)
 }
 function revive(){
+  world.motion?.reset()
   acc=0;beginMeter()
   pace?.resume()
   last=clock.start(world.renderer.completedFrames!=null)
@@ -497,14 +512,17 @@ function paint(){
   if(mode==='race'&&elapsed>hintEnd){
     label('hint',p.v<.1&&!p.departure&&!p.resetTime?'Hold ↑ to accelerate':'')
   }
+  if(mode==='finish')cockpit(p)
+}
+function cockpit(visual){
   const calm=data.reduce?.16:1
-  const bob=(Math.sin(elapsed*77)*.28*(.2+p.rpm/8400)+Math.sin(p.s*1.9)*.54*p.rough+p.travel*9+p.kick*3)*calm
+  const bob=(Math.sin(elapsed*77)*.28*(.2+visual.rpm/8400)+Math.sin(visual.s*1.9)*.54*visual.rough+visual.travel*9+visual.kick*3)*calm
   const light=world.groundLight(p.s+1,p.u)
   p.shade=mix(p.shade,1-light,.41)
   const shade=Math.round((1-p.shade*.42)*24)/24
   brightness=shade
   if(world.renderer.software&&p.lastShade!==shade){$('bike').style.filter=shade===1?'none':'brightness('+shade+')';p.lastShade=shade}
-  pose=steeringPose(p,calm,bob+Math.sin(elapsed*2)*.24*calm)
+  pose=steeringPose(visual,calm,bob+Math.sin(elapsed*2)*.24*calm)
 }
 function recordStep(){
   log?.step()
@@ -535,6 +553,7 @@ function advanceRide(t){
     acc+=dt
     while(acc>=STEP){
       acc-=STEP
+      if(acc<STEP)world.motion?.capture(p)
       const stopped=coastStep(p,STEP)
       recordStep()
       if(data.sound)mixAudio.contact(p)
@@ -552,6 +571,7 @@ function advanceRide(t){
     }
     while(acc>=STEP){
       acc-=STEP
+      if(acc<STEP)world.motion?.capture(p)
       input.jump=hopQueued
       hopQueued=false
       const crossed=step(p,STEP,input)

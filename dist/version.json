@@ -1,1 +1,1 @@
-{"version":"0.10.4","notes":"Ultra now prepares water reflections during loading and renders only the area visible in the water. Performance logs include reflection costs and frame gaps over 25 ms."}
+{"version":"0.10.5","notes":"Smoother bike and camera motion between physics steps, less work for real-time shadows and reflections, and peak frame time beside FPS. Ultra supersampling now adapts under load. Choose Fixed in Settings to lock it."}

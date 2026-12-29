@@ -12,7 +12,7 @@ import {
 // Integrate direct sunlight only through air between the lens and the
 // first visible surface. The shadow map already contains the moving trees,
 // gallery pillars, roof, braces and rider from this same frame.
-export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0){
+export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0,extent){
   const target=new RenderTarget(1,1,{
     type:HalfFloatType,colorSpace:ColorManagement.workingColorSpace,
     minFilter:LinearFilter,magFilter:LinearFilter,generateMipmaps:false,
@@ -38,14 +38,15 @@ export function lightShafts(renderer,camera,atmosphere,sceneDepth,coverage=0){
       // WebGL resolves depth on target switch. WebGPU stores depth per
       // sample. Stop shafts at the nearest occluder to avoid leaking light
       // around roof timbers, treetops and other narrow silhouettes.
+      const depthUV=extent ? min(screenUV.mul(extent.xy),extent.xy.sub(extent.zw)) : screenUV
       let z
       if(coverage>1 && renderer.backend.isWebGPUBackend){
         const depthAt=texture(sceneDepth)
-        const uv=screenUV.mul(depthAt.size()).floor()
+        const uv=depthUV.mul(depthAt.size()).floor()
         const sample=i=>depthAt.load(uv).level(i).x
         const closest=renderer.reversedDepthBuffer?max:min
         z=closest(closest(sample(0),sample(1)),closest(sample(2),sample(3)))
-      }else z=texture(sceneDepth,screenUV).level(0).x
+      }else z=texture(sceneDepth,depthUV).level(0).x
       const clip=vec4(screenUV.x.mul(2).sub(1),screenUV.y.mul(-2).add(1),
         zeroToOne?z:z.mul(2).sub(1),1)
       const point=inverseProjection.mul(clip).toVar()

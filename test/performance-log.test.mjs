@@ -127,3 +127,31 @@ test('asynchronous GPU times stay with the sampled draw and failed probes never 
   assert.equal(fail.read().rows[0].drawMs,3)
   assert.equal(fail.read().report.devices[0].gpuTimer,false)
 })
+
+test('logs separate the presented pose, simulation, submission interval and active viewport',()=>{
+  let t=0,last
+  const scene={backend:'WebGPU',renderer:{},sceneWidth:2880,sceneHeight:1418,
+    draw(p){last=p;t+=p.cost}}
+  const log=performanceLog('test',false,()=>t)
+  log.attach(scene,{width:3840,height:1890})
+  const pose={s:516.5,time:11,section:0},view={s:516.25,time:10.993,cost:12}
+  for(const ms of [0,16.7]){
+    t=ms
+    log.begin('race',ms)
+    log.draw(pose,{quality:'Ultra',adaptiveUltra:true},[],1,view)
+    log.end()
+    view.cost=17
+  }
+  assert.equal(last,view)
+  const {columns,frames}=log.report()
+  const at=(i,key)=>frames[i][columns.indexOf(key)]
+  assert.equal(at(0,'submitIntervalMs'),null)
+  assert.equal(at(1,'submitIntervalMs'),21.7)
+  assert.equal(at(1,'intervalMs'),16.7)
+  assert.equal(at(1,'visualStationM'),516.25)
+  assert.equal(at(1,'stationM'),516.5)
+  assert.equal(at(1,'visualRideTimeS'),10.993)
+  assert.equal(at(1,'sceneWidth'),2880)
+  assert.equal(at(1,'renderWidth'),3840)
+  assert.equal(at(1,'adaptiveUltra'),1)
+})

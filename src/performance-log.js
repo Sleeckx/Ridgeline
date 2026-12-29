@@ -13,7 +13,8 @@ const columns=[
   'yawRad','pitchRad','quality','device','renderWidth','renderHeight','scale','drawCalls','triangles',
   'renderPasses','props','propTriangles','mirrorWidth','mirrorHeight','mirrorUpdated','nearShadowWidth',
   'farShadowWidth','msaaSamples','waterVisible','hdr','resourceMiB','textures','geometries','programs',
-  'heapMiB','sound','assist','reducedMotion','mirrorAreaPct','mirrorDrawMs','mirrorDrawCalls','mirrorTriangles'
+  'heapMiB','sound','assist','reducedMotion','mirrorAreaPct','mirrorDrawMs','mirrorDrawCalls','mirrorTriangles',
+  'sceneWidth','sceneHeight','adaptiveUltra','visualStationM','visualRideTimeS','submitIntervalMs'
 ]
 const c=Object.fromEntries(columns.map((name,i)=>[name,i]))
 const names={phase:phases,camera:cameras,quality:graphicsPresets}
@@ -149,7 +150,7 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
     markers.push({id:row[c.id],elapsedMs:round(now()-start),phase:phases[row[c.phase]],
       rideTimeS:round(row[c.rideTimeS]),stationM:round(s),landmark:placeName(s,row[c.section])})
   }
-  function draw(p,settings,pose,brightness){
+  function draw(p,settings,pose,brightness,display=p){
     const row=current,renderer=world.renderer
     row[c.device]=devices.length-1
     row[c.rideTimeS]=p.time;row[c.stationM]=p.s;row[c.section]=p.section;row[c.offsetM]=p.u
@@ -170,13 +171,18 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
     }
     const before=now()
     row[c.updateMs]=before-started
-    world.draw(p,settings.reduce,false,pose,brightness,row[c.id])
+    row[c.visualStationM]=display.s
+    row[c.visualRideTimeS]=display.time
+    world.draw(display,settings.reduce,false,pose,brightness,row[c.id])
     row[c.drawMs]=now()-before
     if(token!=null){
       inFlight=true
       const origin=device
       const done=result=>{
-        if(Number.isFinite(result?.delta)&&result.delta>=0)row[c.gpuMs]=result.delta
+        if(Number.isFinite(result?.delta)&&result.delta>=0){
+          row[c.gpuMs]=result.delta
+          if(origin===device&&phase&&row[c.segment]===segment)world.sampleGPU?.(result.delta)
+        }
         inFlight=false
       }
       const fail=()=>{origin.gpuTimer=false;inFlight=false}
@@ -203,6 +209,9 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
       }
       row[c.nearShadowWidth]=world.nearShadowWidth;row[c.farShadowWidth]=world.farShadowWidth
       row[c.msaaSamples]=world.samples
+      row[c.sceneWidth]=world.sceneWidth??canvas?.width
+      row[c.sceneHeight]=world.sceneHeight??canvas?.height
+      row[c.adaptiveUltra]=Number(settings.quality==='Ultra'&&settings.adaptiveUltra===true)
     }
     if(count%60===1)row[c.heapMiB]=globalThis.performance?.memory?.usedJSHeapSize/miB
   }
@@ -216,6 +225,14 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
         values.push(key?key[n]??null:Number.isFinite(n)?round(n):null)
       }
       if(row[c.intervalMs]>0)values[c.fps]=round(1000/row[c.intervalMs])
+      if(!devices[row[c.device]]?.worker&&i>0){
+        const prev=rowAt(i-1)
+        if(prev[c.segment]===row[c.segment]){
+          const end=r=>r[c.elapsedMs]+r[c.cpuMs]
+          const delta=end(row)-end(prev)
+          if(Number.isFinite(delta))values[c.submitIntervalMs]=round(delta)
+        }
+      }
       rows.push(values)
     }
     return {
@@ -228,6 +245,8 @@ export function performanceLog(version,practice=false,now=()=>performance.now())
         'intervalMs measures consecutive animation callbacks or completed worker frames. It does not measure physical display refreshes. First frames after breaks and unconfirmed worker draws have null intervals.',
         'cpuMs is main-thread work, updateMs precedes the draw, drawMs measures the synchronous draw or worker submission. workerDelayMs includes queueing, rasterization and message delivery.',
         'gpuMs samples asynchronous GPU timestamps where supported. Null means not sampled or unavailable. resourceMiB counts renderer-tracked resources, not total VRAM.',
+        'visualStationM and visualRideTimeS describe the pose sent to the renderer. submitIntervalMs measures spacing between main-thread frame submissions. It does not measure screen presentation.',
+        'sceneWidth and sceneHeight are the active scene viewport before the final anti-aliasing pass. renderWidth and renderHeight are the full output buffer.',
         'mirrorAreaPct is the percent of the full water target inside the capture rectangle. mirrorDrawMs, mirrorDrawCalls and mirrorTriangles are the synchronous render and submissions during that capture, including any nested shadow work. They are part of the frame totals.',
         'Render counts include extra passes. Mirror dimensions can reflect a reused target. Markers refer to the most recent frame when M was pressed.'
       ],columns,frames:rows

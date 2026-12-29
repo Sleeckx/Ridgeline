@@ -22,6 +22,8 @@ import {racePrint,raceFlag} from '../course-flags.js'
 import {alpineDetail} from '../alpine-detail.js'
 import {rescueHelicopter} from '../rescue.js'
 import {bridgeDetail} from '../bridge-detail.js'
+import {ultraBudget,sceneViewport} from '../ultra-budget.js'
+import {mirrorInstances} from '../mirror-instances.js'
 import {focusWater} from '../mirror-window.js'
 import {mirrorSize,clipMirror} from '../pc-graphics.js'
 import {presentation as Dc} from '../presentation.js'
@@ -993,7 +995,7 @@ function x0(t, e, o) {
   let n = e.elements, s = o.center, r = o.half, a = n[12] + n[0] * s.x + n[8] * s.z - t.center.x, f = n[13] + n[5] * s.y - t.center.y, u = n[14] + n[2] * s.x + n[10] * s.z - t.center.z;
   return $i(t.across, t.camera.right, n, r, a, f, u) && $i(t.upright, t.camera.top, n, r, a, f, u);
 }
-function oc(t, e, o) {
+export function oc(t, e, o) {
   let n = [], s = new no(), r = new xo(), a = new Bt(), f = new so(), u = 0, h = 0, c = new ei(), i = new yt(), m = Qi(), g = y0(o);
   function d(M, k) {
     c.set(M.position, M.userData.subject), c.closestPointToPoint(k.sphere.center, true, i);
@@ -1037,6 +1039,8 @@ function oc(t, e, o) {
   let p = b((M, k) => Oi(M, k, o), o ? 512 : 2048), x = b(Zi, o ? 512 : 1024);
   // Share each visible profile's vertices and material. Keep separate
   // instance buffers because the sun also sees objects outside the view.
+  const shadowBatches = [];
+  let nearCamera;
   function casters(family) {
     if (o) return [];
     return family.map(variant => variant.map(profile => profile.map(mesh => {
@@ -1049,7 +1053,16 @@ function oc(t, e, o) {
       }};
       caster.layers.set(2);
       caster.castShadow = true;
-      return caster;
+      // Upload the union once. The near camera draws a prefix of that
+      // buffer, regardless of which shadow pass Three renders first.
+      const batch = {caster, near:0, total:0, queued:0,
+        props:new Array(instanceMatrix.count), fades:new Float32Array(instanceMatrix.count)};
+      caster.onBeforeShadow = (renderer, object, view, shadowCamera) => {
+        caster.count = shadowCamera === nearCamera ? batch.near : batch.total;
+      };
+      caster.onAfterShadow = () => { caster.count = batch.total; };
+      shadowBatches.push(batch);
+      return batch;
     })));
   }
   const T = casters(p), v = casters(x);
@@ -1057,6 +1070,7 @@ function oc(t, e, o) {
   t.add(s), s.userData.stands = true;
   function S(M, k, R, N = 0, A = 0, I = 0, V = null) {
     const casterRange = R === "Ultra" ? 336 : 135;
+    nearCamera = V?.camera;
     k.updateMatrixWorld(), a.multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse), r.setFromProjectionMatrix(a, k.coordinateSystem);
     let E = g(u, N, I, R), B = R === "Ultra" ? o ? 0.6 : 1.64 : o ? mt(0.46, 0.31, I) : R === "Speed" ? 0.64 : R === "High" ? 1.13 : mt(0.83, 0.62, I), Q = R === "Ultra" ? o ? 175 : 482 : o ? 142 : R === "Speed" ? 194 : R === "High" ? 345 : 230, j = Q * 1.36, H = (R === "Ultra" && !o ? 842 : o ? mt(392, 254, I) : mt(610, 452, I)) * (1 - E * 0.21), L = H * 1.28, J = (mt(Math.sqrt(R === "Ultra" && !o ? 188e4 : 84e4), o ? 204 : 550, I) * (1 - E * 0.32)) ** 2;
     m.update(k, a, N, j);
@@ -1086,16 +1100,30 @@ function oc(t, e, o) {
         const hidden = !r.intersectsSphere(F) || W && ut(D) || k.userData.subject && z < subjectRange + tt && d(k, D) || z > 32 && m.hidden(D);
         if (hidden && !casts) continue;
         let U = B * tt / Js(1, z) * (1 - E * P(8, 51, z) * 0.41), { density: O, lod: nt } = W ? { lod: D.profile, density: 1 - P(0.76, 1, Js(z, C / 1.36) / ot) } : Ki(U);
-        if (casts) for (let at of (W ? T : v)[Y][nt]) {
-          const bounds = at.userData.bounds;
-          if (at.count < at.instanceMatrix.count && (x0(V, et, bounds) || V.outer && x0(V.outer, et, bounds))) {
-            l(at, et, ct, W, O, D.wet);
+        if (casts) for (const batch of (W ? T : v)[Y][nt]) {
+          const at = batch.caster, bounds = at.userData.bounds;
+          if (at.count + batch.queued >= at.instanceMatrix.count) continue;
+          if (x0(V, et, bounds)) l(at, et, ct, W, O, D.wet);
+          else if (V.outer && x0(V.outer, et, bounds)) {
+            batch.props[batch.queued] = D;
+            batch.fades[batch.queued++] = O;
           }
         }
         if (hidden) continue;
         for (let at of (W ? p : x)[Y][nt]) at.count >= at.instanceMatrix.count || l(at, et, ct, W, O, D.wet);
         h++;
       }
+    }
+    for (const batch of shadowBatches) {
+      const at = batch.caster;
+      batch.near = at.count;
+      for (let index=0; index<batch.queued; index++) {
+        const prop = batch.props[index];
+        l(at, prop.matrix, prop.tint, prop.tree, batch.fades[index], prop.wet);
+        batch.props[index] = null;
+      }
+      batch.total = at.count;
+      batch.queued = 0;
     }
     for (let X of n) {
       if (X.visible = X.count > 0, !X.visible) continue;
@@ -1744,9 +1772,12 @@ function Ic(t) {
     return s = c ? h : s + (h - s) * (1 - Math.exp(-i * (h > s ? 1.77 : 3.71))), n = a, o = f, s;
   };
 }
-function G0(t, e, scattering) {
+function G0(t, e, scattering, extent) {
   return wt(() => {
-    let o = ft(1).div(oi), n = (w) => bt(t, Mr.add(w.mul(o))).level(0).rgb.toVar(), s = bt(t, Mr).level(0).rgb.toVar(), r = n(ft(-1, 0)), a = n(ft(1, 0)), f = n(ft(0, -1)), u = n(ft(0, 1)), h = (w) => {
+    // Keep every AA tap inside the active viewport, even at the last
+    // half texel. The light shafts are resolved across the full display.
+    const center=Mr.mul(extent.xy), last=extent.xy.sub(extent.zw)
+    let o = ft(1).div(oi), n = (w) => bt(t, wo(center.add(w.mul(o)),last)).level(0).rgb.toVar(), s = bt(t, wo(center,last)).level(0).rgb.toVar(), r = n(ft(-1, 0)), a = n(ft(1, 0)), f = n(ft(0, -1)), u = n(ft(0, 1)), h = (w) => {
       let T = w.sub(s);
       return zt(T, T);
     }, c = h(r), i = h(a), m = h(f), g = h(u), d = xt(c, i), y = xt(m, g), l = xt(d, y), b = xt(xt(r, a), xt(f, u)).max(s), p = xt(b.x, xt(b.y, b.z)).mul(0.152).add(0.014), x = s.toVar();
@@ -1770,20 +1801,23 @@ function Vc(t, e, o, n, atmosphere,quality) {
   const samples=quality==="Ultra"?4:0;
   let s = new Ss(1, 1, { samples, type: on, colorSpace: ks.workingColorSpace, minFilter: No, magFilter: No, generateMipmaps: false }), r = io(3);
   s.depthTexture=new DepthTexture(1,1);
-  const rays=lightShafts(t,o,atmosphere,s.depthTexture,samples);
-  const a=new ii(t,G0(s.texture,r,rays.texture));
-  function f() {
-    s.setSize(n.width, n.height), t.setRenderTarget(s);
+  const extent=io(new zs(1,1,.5,.5));
+  const rays=lightShafts(t,o,atmosphere,s.depthTexture,samples,extent);
+  const a=new ii(t,G0(s.texture,r,rays.texture,extent));
+  function f(scale=1) {
+    s.setSize(n.width,n.height);
+    sceneViewport(s,scale,extent.value);
+    t.setRenderTarget(s);
   }
-  return { samples,dispose(){rays.dispose();s.dispose();a.dispose?.();},async compile() {
+  return { samples,get viewport(){return s.viewport},dispose(){rays.dispose();s.dispose();a.dispose?.();},async compile() {
     f();
     try {
       await t.compileAsync(e, o);
     } finally {
       t.setRenderTarget(null);
     }
-  }, draw(u, h, frame) {
-    r.value = u === "Ultra" ? 9 : u === "High" || u === "Auto" && h < 0.28 ? 6 : u === "Speed" || h > 0.81 ? 1 : 3, f();
+  }, draw(u, h, frame, scale) {
+    r.value = u === "Ultra" ? 9 : u === "High" || u === "Auto" && h < 0.28 ? 6 : u === "Speed" || h > 0.81 ? 1 : 3, f(scale);
     try {
       t.render(e, o);
     } finally {
@@ -2365,7 +2399,7 @@ export function waterMirrors(t, e, o, n, s) {
     let Y = i.mul(Pt(A, 1)), C = Y.xy.div(xt(0.01, Y.w)).mul(ft(0.5, -0.5)).add(0.5).add(V.mul(0.61)), ot = bt(h.texture, C).level(0).rgb, st = It(ft(0.5).sub(C.sub(0.5).abs()).mul(18)), z = q(0.085, S, zt(Pt(A, 1), v).abs()).oneMinus();
     return lt(ct, ot, m.mul(z).mul(st.x).mul(st.y)).mul(g);
   });
-  function N(A, I, V) {
+  function N(A, I, V, instances) {
     if (Math.abs(A.station - x) > 2) {
       let $ = A.ridgeSlopes;
       for (let Z = 0; Z < 192; Z++) a[Z * 4] = Math.max(0, Math.min(255, ($[Z] + 0.2) * 170)), a[Z * 4 + 1] = Math.min(255, Math.max(0, (A.silhouetteRidgeHeights[Z] - 620) * 0.144)), a[Z * 4 + 2] = Math.min(255, A.ridgeDistances[Z] * 0.026), a[Z * 4 + 3] = 255;
@@ -2400,8 +2434,10 @@ export function waterMirrors(t, e, o, n, s) {
     const start=performance.now();
     let X = t.getRenderTarget();
     try {
+      instances?.limit(c);
       t.setRenderTarget(h), t.render(e, c);
     } finally {
+      instances?.restore();
       t.setRenderTarget(X);
     }
     pass.drawMs=performance.now()-start;
@@ -2850,6 +2886,8 @@ async function _4(t, e, o = {}) {
   }
   T.add(...V, I);
   let H = oc(T, N, i.software), L = dc(M, i.software, k, r), J = wc(T, M, i.software, r.timber), rt = ma(T, L, i.software), ut = va(T, L, null, i.software);
+  const reflected=i.software ? null : mirrorInstances(H.group);
+  const budget=ultraBudget();
   rt.group.userData.cockpitWheel=true;
   const drone=filmingDrone(T,i.software ? J.group.children[0].material : L,i.software);
   i.software && (i.prepare(drone.group), i.prepare(J.group), i.prepare(H.group), i.prepare(rt.group), i.prepare(ut.group));
@@ -2913,15 +2951,27 @@ async function _4(t, e, o = {}) {
       const cover=P(1605,1617,z.s)*(1-P(1744,1755,z.s));
       L.userData.horizon.value.set(dt.h+dt.bank*z.u,Number(je(z.s)),cover);
     }
-    H.update(j, v, F, z.s, dt.f, W, Vt), rt.pose(v, z, nt, O, Wt), ut.draw(z, cast, qt, U, helmetCaster), A = S(z, v.position, qt, F), A.helmetCaster=helmetCaster, A.pressure = W, A.basinVisible = B(z.s, v), A.whitewater = Q(z.s, v, !!panoramic), A.exposure = w(z.s, qt, dt.f), A.displayHDR = i.hdr === true, A.cockpit = O ? [0, 0, 0] : nt, A.externalCamera = Wt, A.cameraView = lens ? "drone" : z.tour ? "tour" : z.chase ? "chase" : Wt ? "ridge" : "helmet", z.tour && (A.vista = z.tour.index), At && (A.riderPose = { ...z.body, ...ut.motion }), A.bikeContact = [flight?.x ?? dt.x + dt.c * z.u, flight?.z ?? dt.z + dt.n * z.u, w1(z.heading), zl(z.heading)], A.bikeHeight = z.y, A.tyreTrail = Wc(z, dt, At), A.bootContact = cast ? [ut.motion.bootX, ut.motion.bootZ, P(0.58, 1, ut.motion.support)] : [0, 0, 0], A.contactWeight = 0, A.machineLight = At ? mt(x(z.s, z.u), 1, P(0.05, 3, z.jump)) : at, A.visibleProps = H.visible, A.propTriangles = H.triangles, J.update(v, A), X.update(z, v, A, U, O), i.software || (i.toneMappingExposure = A.exposure, M.update(A, O || z.coast?.progress === 1, W), $(), R.pose(nt, O, at), Wt && (R.panel.visible = false), mirrorUpdated = k.update(A, tt.width, tt.height));
+    H.update(j, v, F, z.s, dt.f, W, Vt), rt.pose(v, z, nt, O, Wt), ut.draw(z, cast, qt, U, helmetCaster), A = S(z, v.position, qt, F), A.helmetCaster=helmetCaster, A.pressure = W, A.basinVisible = B(z.s, v), A.whitewater = Q(z.s, v, !!panoramic), A.exposure = w(z.s, qt, dt.f), A.displayHDR = i.hdr === true, A.cockpit = O ? [0, 0, 0] : nt, A.externalCamera = Wt, A.cameraView = lens ? "drone" : z.tour ? "tour" : z.chase ? "chase" : Wt ? "ridge" : "helmet", z.tour && (A.vista = z.tour.index), At && (A.riderPose = { ...z.body, ...ut.motion }), A.bikeContact = [flight?.x ?? dt.x + dt.c * z.u, flight?.z ?? dt.z + dt.n * z.u, w1(z.heading), zl(z.heading)], A.bikeHeight = z.y, A.tyreTrail = Wc(z, dt, At), A.bootContact = cast ? [ut.motion.bootX, ut.motion.bootZ, P(0.58, 1, ut.motion.support)] : [0, 0, 0], A.contactWeight = 0, A.machineLight = At ? mt(x(z.s, z.u), 1, P(0.05, 3, z.jump)) : at, A.visibleProps = H.visible, A.propTriangles = H.triangles, J.update(v, A), X.update(z, v, A, U, O), i.software || (i.toneMappingExposure = A.exposure, M.update(A, O || z.coast?.progress === 1, W), $(), R.pose(nt, O, at), Wt && (R.panel.visible = false));
     A.station = z.s; A.forest = dt.f;
     A.viewYaw = yaw;
     A.viewPitch = pitch;
-    if(!i.software)k.rider.update(A);
+    if(!i.software){
+      // Every camera sees the same pose. Refresh the scene graph once
+      // before the first capture instead of rewalking it for every pass.
+      T.updateMatrixWorld();
+      mirrorUpdated=k.update(A,tt.width,tt.height,reflected);
+      k.rider.update(A);
+    }
   }
   function st(z, U = false, O = false, nt = Ar(z), at = 1) {
+    const adaptive=!i.software && F==="Ultra" && !O;
+    const start=adaptive ? performance.now() : 0;
     if (!i.software) i.updateFrame();
-    ot(z, U, O, nt, at), tt.commit(), i.software ? i.render(T, v, A, X) : et.draw(F, W, A);
+    ot(z, U, O, nt, at);
+    tt.commit();
+    if(i.software)return i.render(T, v, A, X);
+    et.draw(F,W,A,adaptive ? budget.scale(D,globalThis.devicePixelRatio || 1) : 1);
+    if(adaptive)budget.sample(performance.now()-start);
   }
   if (ct(!i.software && F === "Ultra" ? o.initialScale : undefined), !i.software) {
     let z = Pa(T, k.surfaces), U = Vr();
@@ -2937,12 +2987,16 @@ async function _4(t, e, o = {}) {
       ut.draw(U, false), $();
     }
     T.onBeforeRender = z;
+    T.matrixWorldAutoUpdate=false;
   }
   return { backend: y, draw: st, resize: ct, renderer: i, groundLight: x, lightMap: p, get snapshot() {
     return A;
   }, get scale() {
     return D;
   }, get samples(){return et?.samples},
+  setAdaptive:budget.configure,sampleGPU:budget.sampleGPU,
+  get sceneWidth(){return et?.viewport.width},
+  get sceneHeight(){return et?.viewport.height},
   get nearShadowWidth(){return M?.sunMask.shadow.intensity ? M.sunMask.shadow.mapSize.x : 0},
   get farShadowWidth(){return M?.distantMask.shadow.intensity ? M.distantMask.shadow.mapSize.x : 0},
   get mirrorUpdated(){return mirrorUpdated},

@@ -86,15 +86,18 @@ export function frameCounter(renderer){
 // Use a single measurement window for the race and the live tour. Count
 // completed worker pictures even when a refresh presents an older frame.
 export function fpsMeter(){
-  let seconds=0,count=0
-  function reset(){seconds=count=0}
-  return {reset,sample(dt,delivered){
+  let seconds=0,count=0,peak=0,peakMs=0,gap=0
+  function reset(){seconds=count=peak=peakMs=gap=0}
+  return {reset,get peakMs(){return peakMs},sample(dt,delivered){
     if(!Number.isFinite(dt)||dt<0||dt>3){reset();return}
     if(!dt)return
+    gap+=dt
+    if(delivered>0){peak=Math.max(peak,gap);gap=0}
     seconds+=dt;count+=delivered
     if(seconds<.65)return
     const fps=Math.round(count/seconds)
-    reset()
+    peakMs=1000*Math.max(peak,gap)
+    seconds=count=peak=0
     return fps
   }}
 }

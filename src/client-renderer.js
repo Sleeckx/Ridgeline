@@ -1,3 +1,4 @@
+import {livePose} from './live-pose.js'
 import {makeWorld,lightAt} from './runtime/index.js'
 const workerModule=()=>new URL(document.querySelector('script[data-worker]').dataset.worker,document.baseURI)
 
@@ -98,6 +99,11 @@ export function threadedScene(worker,target,onFailure,nextPaint=fn=>requestAnima
   })
 }
 export async function openWorld(target,onStatus,options,onFailure){
+  const scene=await createWorld(target,onStatus,options,onFailure)
+  scene.motion=livePose()
+  return scene
+}
+async function createWorld(target,onStatus,options,onFailure){
   const workerURL=typeof Worker!=='undefined'&&!options.mainThread?workerModule():null
   const replace=()=>{
     const spare=target.cloneNode(false)

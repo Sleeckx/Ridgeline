@@ -637,8 +637,16 @@ function Kk(o,e,t,s,initialQuality){
   }
   const nearBlend=footprint(shadow),farBlend=footprint(outer)
   const daylight=E(()=>{
-    const horizon=ue(C(1),distantMask,farBlend)
-    return ue(horizon,sunMask,nearBlend)
+    // Sample both soft filters only in the overlap. In the interior of
+    // either cascade the other map contributes exactly zero.
+    const light=C(1).toVar()
+    Ce(nearBlend.lessThan(1).and(farBlend.greaterThan(0)),()=>{
+      light.assign(ue(C(1),distantMask,farBlend))
+    })
+    Ce(nearBlend.greaterThan(0),()=>{
+      light.assign(ue(light,sunMask,nearBlend))
+    })
+    return light
   })()
   shadow.shadowNode=daylight
   const shadowNodes={Fn:E,vec2:j,uniform:W,texture:le}
