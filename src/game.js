@@ -13,6 +13,7 @@ import {release,handleReleases} from './update.js'
 import {keepScreenAwake} from './awake.js'
 import {paceControl,frameCounter,fpsMeter} from './pace.js'
 import {rideClock} from './ride-clock.js'
+import {performanceLog} from './performance-log.js'
 const $=id=>document.getElementById(id)
 const awake=keepScreenAwake(window,held=>{
   const status=$('screenState')
@@ -31,7 +32,7 @@ const save=()=>{try{localStorage.setItem(storage,JSON.stringify(data))}catch{}}
 const mixAudio=new Mix()
 let p=reset(),mode='home',last,world,worldTask,rendererName='Preparing',acc=0
 const clock=rideClock(loop)
-let film=null,filmTime=0
+let film=null,filmTime=0,log
 let pose=[0,0,0],brightness=1,idleFrame=0
 let personal,lookTime=0
 const canLook=()=>mode==='count'||mode==='race'||mode==='coast'||mode==='finish'
@@ -99,7 +100,7 @@ function change(value){
   $('load').hidden=mode!=='loading'
   $('modal').hidden=!['pause','settings','error','configure','install','installing'].includes(mode)
   $('fps').hidden=!((live||mode==='tour')&&data.fps)
-  if(!live){clock.stop();keys.clear();hopQueued=false}
+  if(!live){clock.stop();keys.clear();hopQueued=false;log?.suspend()}
   fitBike($('bike'),$('game'),value==='home'||value==='settings')
   updateButtons()
   mixAudio.drive(mode,p,data.sound)
@@ -140,7 +141,8 @@ function render(){
     $('cameraBtn').setAttribute('aria-label',external?'Switch to helmet view':'Switch to chase view')
     $('world').setAttribute('aria-label',p.tour?'Panoramic track tour of Eagle Pass':external?'Chase view from behind the rider and bike':'Helmet view over the orange motocross handlebars')
   }
-  world.draw(p,data.reduce,menu,pose,brightness)
+  if(shooting&&log?.recording)log.draw(p,data,pose,brightness)
+  else world.draw(p,data.reduce,menu,pose,brightness)
   if(world.renderer.software&&!world.renderer.onframe){
     $('bike').hidden=world.snapshot.externalCamera
     if(!menu)placeBike(world.snapshot.cockpit)
@@ -185,6 +187,8 @@ function recoverRenderer(message){
 function mount(){
   if(!worldTask)worldTask=openWorld($('world'),name=>rendererName=name,{...graphics,quality:data.quality},recoverRenderer).then(w=>{
     world=w;pace=null;rememberedScale=undefined
+    if(log)log.attach(w,$('world'))
+    if(w.renderer.completedFrames!=null)w.renderer.onPerformanceFrame=sample=>log?.workerFrame(sample)
     if(w.renderer.completedFrames!=null)w.renderer.onframe=frame=>{
       $('bike').hidden=frame.externalCamera
       if(!['home','settings'].includes(mode))placeBike(frame.cockpit)
@@ -254,6 +258,13 @@ async function explore(){
   tour.begin(data.reduce)
 }
 $('tourBtn').onclick=explore
+const logButton='<button id="dialogLog" class="saveLog"><svg aria-hidden="true"><use href="#download"/></svg>Save performance log</button>'
+function saveLog(){
+  if(!log?.length)return
+  try{log.download()}
+  catch(error){console.warn('Performance log download failed',error);notify('Could not save the log. Try again before restarting.')}
+}
+$('saveLog').onclick=saveLog
 function options(paused=false){
   const back=paused?pause:home
   change(paused?'configure':'settings')
@@ -272,8 +283,10 @@ function options(paused=false){
   const actions=[['Done',back]]
   if(!release.installed()&&!paused)actions.push(['Install game',install])
   dialog('Settings','MX','Ridgeline',rows.map(([key,v],i)=>'<button class="row" id="row'+i+'"><span>'+key+'</span><b>'+v+'</b></button>').join('')+
-    '<p class="note">Hold ↑ to accelerate and ↓ to brake. Steer with ← and →. Drag to look around and release to face forward. Press Space to jump, C to switch cameras and Esc to pause. '+(data.steeringAssist?'Steering assist helps you follow bends.':'With assist off, releasing the keys holds your heading.')+'</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
+    '<p class="note">Hold ↑ to accelerate and ↓ to brake. Steer with ← and →. Drag to look around and release to face forward. Press Space to jump, C to switch cameras and Esc to pause. Press M to mark a stutter. Save the local performance log before starting another ride. '+(data.steeringAssist?'Steering assist helps you follow bends.':'With assist off, releasing the keys holds your heading.')+'</p><p class="meta">v'+release.version+' · '+rendererName+(release.offline?' · Offline ready':'')+'<span id="screenState">'+(awake.held?' · Screen awake':'')+'</span></p>'+
+    (log?.length?logButton:'')+
     (paused?'':'<button id="checkVersion">'+(release.ready?'Update game':'Check for updates')+'</button>'),actions,back)
+  if(log?.length)$('dialogLog').onclick=saveLog
   if(!paused)$('checkVersion').onclick=()=>{if(release.ready)release.apply();else release.check(true)}
   rows.forEach(([,v,fn],i)=>$('row'+i).onclick=()=>{fn();save();options(paused);$('row'+i).focus({preventScroll:true})})
 }
@@ -283,8 +296,9 @@ async function install(){
 }
 function pause(){
   change('pause')
-  dialog('Paused','Track 01','Eagle Pass','<div class="line">'+NAMES[p.section]+'<b>'+time(p.time)+'</b></div><div class="line">To finish<b>'+Math.ceil(LENGTH-p.s)+' m</b></div>',
+  dialog('Paused','Track 01','Eagle Pass','<div class="line">'+NAMES[p.section]+'<b>'+time(p.time)+'</b></div><div class="line">To finish<b>'+Math.ceil(LENGTH-p.s)+' m</b></div>'+(log?.length?logButton:''),
     [['Resume',resume],['Restart ride',()=>start(p.start)],['Settings',()=>options(true)],['Exit ride',home]],resume)
+  if(log?.length)$('dialogLog').onclick=saveLog
 }
 function resume(){
   if(data.sound)mixAudio.start()
@@ -333,7 +347,8 @@ function drawFilm(){
   if(!show||!world)return
   const frame=film.read(show.time,show.frame)
   $('world').style.opacity=String(film.opacity(show.time))
-  world.draw(frame,data.reduce,false,[0,0,0],1)
+  if(log?.recording)log.draw(frame,data,[0,0,0],1)
+  else world.draw(frame,data.reduce,false,[0,0,0],1)
   if(!show.paused&&data.sound)mixAudio.contact(frame)
   mixAudio.drive('replay',frame,data.sound&&!show.paused)
 }
@@ -345,11 +360,13 @@ function projectFilm(now){
   show.last=now
   show.time+=dt
   if(show.time>=film.duration){endFilm();return}
+  log?.begin('replay',now,true,show.time)
   if(pace&&dt){
     const scale=pace.sample(dt,completed())
     if(scale!==undefined)world.resize(scale,data.quality)
   }
   drawFilm()
+  log?.end()
   idleFrame=requestAnimationFrame(projectFilm)
 }
 function resumeFilm(){
@@ -397,6 +414,7 @@ function playbackKey(e,key){
   }else if(key===' '){
     e.preventDefault()
     showing.paused=!showing.paused
+    log?.suspend()
     drawFilm()
     resumeFilm()
   }
@@ -404,6 +422,7 @@ function playbackKey(e,key){
 
 function stopAtLookout(returning=false){
   $('watchFilm').hidden=!film?.length
+  $('saveLog').hidden=!log?.length
   change('finish')
   lookTime=performance.now()
   pose=[0,0,0]
@@ -434,6 +453,8 @@ async function start(station){
   if(mode==='loading')return
   if(data.sound)mixAudio.start()
   $('bike').style.opacity=''
+  log?.suspend()
+  log=null
   film=raceFilm()
   filmTime=0
   p=Number.isFinite(station)?practiceAt(station):reset();elapsed=0;hintEnd=0;change('loading')
@@ -443,6 +464,8 @@ async function start(station){
     dialog('Ride unavailable','MX','Eagle Pass','<p class="note">Chrome could not load the 3D course. Check your connection and graphics acceleration, then reload.</p>',[['Reload',()=>location.reload()],['Main menu',home]],home)
     return
   }
+  log=performanceLog(release.version,!!p.practice)
+  log.attach(w,$('world'))
   if(document.hidden){pause();return}
   rideQuality()
   pose=[0,0,0];brightness=1
@@ -484,14 +507,19 @@ function paint(){
   pose=steeringPose(p,calm,bob+Math.sin(elapsed*2)*.24*calm)
 }
 function recordStep(){
+  log?.step()
   filmTime+=STEP
   p.filmTime=filmTime
   film.record(p,STEP)
 }
-function loop(t){
+function loop(t,animation=true){
   if(!['race','count','coast'].includes(mode))return
   // Ignore coincident or stale timestamps without skipping fast refreshes.
   if(t<=last)return
+  log?.begin(mode,t,animation)
+  try{advanceRide(t)}finally{log?.end()}
+}
+function advanceRide(t){
   const realDt=(t-last)/1000
   const dt=clamp(realDt,0,.48)
   last=t;elapsed+=dt
@@ -560,6 +588,11 @@ addEventListener('keydown',e=>{
     return
   }
   if(e.repeat)return
+  if(e.code==='KeyM'&&log?.length&&['race','count','coast','replay'].includes(mode)){
+    log.mark()
+    if(mode!=='replay')notify('Marked in performance log')
+    return
+  }
   if(mode==='replay'){playbackKey(e,key);return}
   if(mode==='tour'){tour.key(e);return}
   if(e.code==='KeyC'){switchCamera();return}
@@ -573,6 +606,7 @@ addEventListener('keyup',e=>keys.delete(keyName(e)))
 addEventListener('blur',()=>{keys.clear();hopQueued=false;look.release()})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
+    log?.suspend()
     look.release()
     clock.stop()
     if(mode==='race'||mode==='count')pause()
@@ -591,6 +625,7 @@ function resizeViewport(){
   fitBike($('bike'),$('game'),mode==='home'||mode==='settings')
   if(!world)return
   world.resize()
+  if(canLook()||mode==='replay')log?.viewport()
   // The animation loop already has the next frame scheduled during play.
   if(mode!=='count'&&mode!=='race'&&mode!=='coast')render()
 }

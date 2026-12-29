@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="release" content="0.10.2">
-<link rel="modulepreload" href="./app/game-3S4U5YHN.js">
+<meta name="release" content="0.10.3">
+<link rel="modulepreload" href="./app/game-7JUBKDXE.js">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a1119">
@@ -308,6 +308,18 @@ kbd.spaceKey{font:800 .95em/1 Barlow,sans-serif;height:1.88em;padding:0 .55em}
 #game[data-mode=replay]>:not(#world){display:none!important}
 #game[data-mode=replay] #world{display:block;cursor:none;pointer-events:auto}
 
+/* Diagnostics stay outside the riding HUD and the full-screen replay. */
+#summary .run{flex-wrap:wrap;gap:4px 12px}
+.rideTools{display:flex;align-items:center;gap:clamp(8px,2cqw,20px)}
+.saveLog{gap:.5em;min-height:44px;font-weight:800;font-size:clamp(14px,2.1cqh,17px);color:#e5edf6}
+.saveLog svg{color:#ff8946;width:1.16em;height:1.16em}
+.saveLog:hover,.saveLog:focus-visible{color:#ff985d}
+#dialogLog{margin:1cqh 0 0}
+@container (width < 560px){
+ .rideTools{width:100%;justify-content:space-between}
+ #viewSplits{min-height:36px}
+}
+
 </style>
 </head>
 <body>
@@ -406,7 +418,11 @@ kbd.spaceKey{font:800 .95em/1 Barlow,sans-serif;height:1.88em;padding:0 .55em}
    <button id="hideStats" class="round" aria-label="Hide results"><svg><use href="#close"/></svg></button>
    <div id="summary">
      <div class="overline"><strong id="personal">FINISH</strong><span>EAGLE PASS</span></div>
-     <div class="run"><h2 id="rideTime"></h2><button id="viewSplits">Splits</button></div>
+     <div class="run"><h2 id="rideTime"></h2>
+       <div class="rideTools">
+         <button id="saveLog" class="saveLog" hidden><svg aria-hidden="true"><use href="#download"/></svg>Save performance log</button>
+         <button id="viewSplits">Splits</button>
+       </div></div>
      <div id="metrics"></div>
      <div id="splits" hidden></div>
      <button id="watchFilm" class="secondary" title="Space to pause · Esc or click to exit"><svg><use href="#play"/></svg>Watch drone footage</button>
@@ -428,6 +444,6 @@ kbd.spaceKey{font:800 .95em/1 Barlow,sans-serif;height:1.88em;padding:0 .55em}
  <output id="fps" aria-live="off" aria-label="Frames per second" hidden></output>
  <div id="message" role="status" hidden></div>
 </main>
-<script type="module" src="./app/bootstrap-MQXAQ5NO.js" data-game="./app/game-3S4U5YHN.js" data-worker="./app/render-worker-HUCO44HX.js"></script>
+<script type="module" src="./app/bootstrap-MQXAQ5NO.js" data-game="./app/game-7JUBKDXE.js" data-worker="./app/render-worker-DJ3J6L3D.js"></script>
 </body>
 </html>

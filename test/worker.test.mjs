@@ -24,6 +24,37 @@ test('a late renderer draws the latest ride pose, carries resizes and counts com
   assert.equal(scene.snapshot.station,10)
 })
 
+test('worker timing follows completed frame IDs even when queued poses are replaced',async()=>{
+  const sent=[],frames=[],samples=[]
+  const worker={postMessage:data=>sent.push(structuredClone(data))}
+  const ready=threadedScene(worker,{clientWidth:1920,clientHeight:1080},assert.fail)
+  worker.onmessage({data:{type:'ready',snapshot:{},light:new Uint8Array()}})
+  const scene=await ready
+  scene.renderer.onframe=snapshot=>frames.push(snapshot)
+  scene.renderer.onPerformanceFrame=sample=>samples.push(sample)
+  const draw=(s,id)=>scene.draw({s},false,false,[0,0,0],.82,id)
+  const finish=(i,drawMs,width,height)=>{
+    const {id,p}=sent[i]
+    worker.onmessage({data:{type:'frame',id,drawMs,width,height,snapshot:{station:p.s}}})
+  }
+  draw(10,0)
+  draw(20,1)
+  scene.resize(.5,'Speed')
+  draw(30,2)
+  assert.equal(samples.length,0)
+  finish(0,21,1080,607)
+  draw(40)
+  finish(1,12,960,540)
+  finish(2,11,960,540)
+  assert.deepEqual(sent.map(r=>r.id),[0,2,undefined])
+  assert.deepEqual(frames,[{station:10},{station:30},{station:40}])
+  assert.deepEqual(samples,[
+    {id:0,drawMs:21,width:1080,height:607,snapshot:frames[0]},
+    {id:2,drawMs:12,width:960,height:540,snapshot:frames[1]},
+    {id:undefined,drawMs:11,width:960,height:540,snapshot:frames[2]}
+  ])
+})
+
 test('camera switches wait for cockpit removal and use the newest pose',async()=>{
   const paints=[],sent=[]
   const worker={postMessage:data=>sent.push(structuredClone(data))}

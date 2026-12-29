@@ -2775,7 +2775,7 @@ async function _4(t, e, o = {}) {
   v.rotation.order = "YXZ";
   let S = mi(d);
   Object.assign(r, Al());
-  let M, k, R, N, A;
+  let M, k, R, N, A, mirrorUpdated;
   if (i.software) N = Rl(r);
   else {
     // Advance the graphics clock with the game. A mirror, the main view
@@ -2870,7 +2870,7 @@ async function _4(t, e, o = {}) {
       const cover=P(1605,1617,z.s)*(1-P(1744,1755,z.s));
       L.userData.horizon.value.set(dt.h+dt.bank*z.u,Number(je(z.s)),cover);
     }
-    H.update(j, v, F, z.s, dt.f, W, Vt), rt.pose(v, z, nt, O, Wt), ut.draw(z, cast, qt, U, helmetCaster), A = S(z, v.position, qt, F), A.helmetCaster=helmetCaster, A.pressure = W, A.basinVisible = B(z.s, v), A.whitewater = Q(z.s, v, !!panoramic), A.exposure = w(z.s, qt, dt.f), A.displayHDR = i.hdr === true, A.cockpit = O ? [0, 0, 0] : nt, A.externalCamera = Wt, A.cameraView = lens ? "drone" : z.tour ? "tour" : z.chase ? "chase" : Wt ? "ridge" : "helmet", z.tour && (A.vista = z.tour.index), At && (A.riderPose = { ...z.body, ...ut.motion }), A.bikeContact = [flight?.x ?? dt.x + dt.c * z.u, flight?.z ?? dt.z + dt.n * z.u, w1(z.heading), zl(z.heading)], A.bikeHeight = z.y, A.tyreTrail = Wc(z, dt, At), A.bootContact = cast ? [ut.motion.bootX, ut.motion.bootZ, P(0.58, 1, ut.motion.support)] : [0, 0, 0], A.contactWeight = 0, A.machineLight = At ? mt(x(z.s, z.u), 1, P(0.05, 3, z.jump)) : at, A.visibleProps = H.visible, A.propTriangles = H.triangles, J.update(v, A), X.update(z, v, A, U, O), i.software || (i.toneMappingExposure = A.exposure, M.update(A, O || z.coast?.progress === 1, W), $(), R.pose(nt, O, at), Wt && (R.panel.visible = false), k.update(A, tt.width, tt.height));
+    H.update(j, v, F, z.s, dt.f, W, Vt), rt.pose(v, z, nt, O, Wt), ut.draw(z, cast, qt, U, helmetCaster), A = S(z, v.position, qt, F), A.helmetCaster=helmetCaster, A.pressure = W, A.basinVisible = B(z.s, v), A.whitewater = Q(z.s, v, !!panoramic), A.exposure = w(z.s, qt, dt.f), A.displayHDR = i.hdr === true, A.cockpit = O ? [0, 0, 0] : nt, A.externalCamera = Wt, A.cameraView = lens ? "drone" : z.tour ? "tour" : z.chase ? "chase" : Wt ? "ridge" : "helmet", z.tour && (A.vista = z.tour.index), At && (A.riderPose = { ...z.body, ...ut.motion }), A.bikeContact = [flight?.x ?? dt.x + dt.c * z.u, flight?.z ?? dt.z + dt.n * z.u, w1(z.heading), zl(z.heading)], A.bikeHeight = z.y, A.tyreTrail = Wc(z, dt, At), A.bootContact = cast ? [ut.motion.bootX, ut.motion.bootZ, P(0.58, 1, ut.motion.support)] : [0, 0, 0], A.contactWeight = 0, A.machineLight = At ? mt(x(z.s, z.u), 1, P(0.05, 3, z.jump)) : at, A.visibleProps = H.visible, A.propTriangles = H.triangles, J.update(v, A), X.update(z, v, A, U, O), i.software || (i.toneMappingExposure = A.exposure, M.update(A, O || z.coast?.progress === 1, W), $(), R.pose(nt, O, at), Wt && (R.panel.visible = false), mirrorUpdated = k.update(A, tt.width, tt.height));
     A.station = z.s; A.forest = dt.f;
     A.viewYaw = yaw;
     A.viewPitch = pitch;
@@ -2896,7 +2896,11 @@ async function _4(t, e, o = {}) {
     return A;
   }, get scale() {
     return D;
-  }, get mirror() {
+  }, get samples(){return et?.samples},
+  get nearShadowWidth(){return M?.sunMask.shadow.intensity ? M.sunMask.shadow.mapSize.x : 0},
+  get farShadowWidth(){return M?.distantMask.shadow.intensity ? M.distantMask.shadow.mapSize.x : 0},
+  get mirrorUpdated(){return mirrorUpdated},
+  get mirror() {
     return k?.target;
   } };
 }

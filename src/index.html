@@ -108,7 +108,11 @@
    <button id="hideStats" class="round" aria-label="Hide results"><svg><use href="#close"/></svg></button>
    <div id="summary">
      <div class="overline"><strong id="personal">FINISH</strong><span>EAGLE PASS</span></div>
-     <div class="run"><h2 id="rideTime"></h2><button id="viewSplits">Splits</button></div>
+     <div class="run"><h2 id="rideTime"></h2>
+       <div class="rideTools">
+         <button id="saveLog" class="saveLog" hidden><svg aria-hidden="true"><use href="#download"/></svg>Save performance log</button>
+         <button id="viewSplits">Splits</button>
+       </div></div>
      <div id="metrics"></div>
      <div id="splits" hidden></div>
      <button id="watchFilm" class="secondary" title="Space to pause · Esc or click to exit"><svg><use href="#play"/></svg>Watch drone footage</button>

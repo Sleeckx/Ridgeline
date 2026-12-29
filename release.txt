@@ -1,1 +1,1 @@
-0.10.2 Drone footage now plays at the original riding speed throughout the run.
+0.10.3 Save a performance log from Pause or results. Press M to mark a stutter while riding or watching drone footage.

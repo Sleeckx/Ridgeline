@@ -2,8 +2,9 @@ import {makeWorld,cloudVolume,sendTrack} from './runtime/index.js'
 import {reset} from './physics.js'
 
 const viewport={width:1,height:1}
-let scene
+let scene,surface
 async function start({canvas,base,quality,width,height}){
+  surface=canvas
   Object.assign(viewport,{width,height})
   const url=path=>new URL(path,base)
   const load=async path=>{
@@ -40,6 +41,8 @@ self.onmessage=async({data})=>{
       scene.resize(scale,tier)
     }
     scene.draw(data.p,data.steady,data.home,data.bike)
-    self.postMessage({type:'frame',snapshot:scene.snapshot,drawMs:performance.now()-started})
+    // The rasterizer can reduce the backing buffer below the requested viewport.
+    self.postMessage({type:'frame',id:data.id,snapshot:scene.snapshot,drawMs:performance.now()-started,
+      width:surface.width,height:surface.height})
   }catch(e){self.postMessage({type:'error',message:e.message})}
 }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync as read} from 'node:fs'
 import {runInNewContext} from 'node:vm'
+import {resolveObjectURL} from 'node:buffer'
 import {build} from 'esbuild'
 
 // Run actual menu handlers, storage, countdown and physics in a small DOM.
@@ -42,7 +43,7 @@ function launch(program,html,storage,worker=false){
       if(!events.has(type))events.set(type,[])
       events.get(type).push(fn)
     }}
-  const env={console,URL,URLSearchParams,document,navigator:{},devicePixelRatio:3,
+  const env={console,URL,URLSearchParams,Blob,document,navigator:{},devicePixelRatio:3,
     addEventListener(type,fn){
       if(!events.has(type))events.set(type,[])
       events.get(type).push(fn)
@@ -393,4 +394,54 @@ test('fullscreen follows the replay gesture and pauses in background and restore
   assert.equal(ui.game.dataset.mode,'replay')
   down('Escape')
   assert.equal(ui.game.dataset.mode,'finish')
+})
+
+test('pause and finish download the same local ride, including manual marks and a separate replay',async()=>{
+  const {ui,down,tick,document}=await ride()
+  const create=document.createElement,files=[]
+  document.body={append(){}}
+  document.createElement=tag=>tag!=='a'?create(tag):{
+    click(){
+      const file=resolveObjectURL(this.href)
+      URL.revokeObjectURL(this.href)
+      files.push({file,name:this.download})
+    },remove(){}
+  }
+  down('ArrowUp')
+  const p=tick(244)
+  tick(1,5)
+  down('KeyM')
+  down('Escape')
+  assert.equal(files.length,0)
+  ui.dialogLog.click()
+  assert.match(files[0].name,/^ridgeline-mx-pc-.*\.json$/)
+  const during=JSON.parse(await files[0].file.text())
+  assert.equal(during.summary.race.maxMs,200)
+  assert.equal(during.markers.length,1)
+  assert.equal(during.summary.race.worstFrames[0].id,during.markers[0].id)
+  tick(10,1)
+  ui.buttons.firstChild.click()
+  tick(90)
+  Object.assign(p,{s:2399.99,v:20,section:2})
+  tick(450)
+  assert.equal(ui.saveLog.hidden,false)
+  ui.watchFilm.click()
+  tick(30)
+  down('KeyM')
+  down('Escape')
+  ui.saveLog.click()
+  const after=JSON.parse(await files[1].file.text())
+  assert.equal(after.summary.race.maxMs,200)
+  assert.ok(after.summary.coast.samples>0)
+  assert.ok(after.summary.replay.samples>0)
+  assert.equal(after.markers.length,2)
+  assert.equal(after.markers[0].id,during.markers[0].id)
+  assert.ok(after.frames.length>during.frames.length)
+  await ui.again.click()
+  tick(200)
+  down('Escape')
+  ui.dialogLog.click()
+  const next=JSON.parse(await files[2].file.text())
+  assert.equal(next.markers.length,0)
+  assert.equal(next.summary.replay.samples,0)
 })

@@ -39,8 +39,9 @@ export function threadedScene(worker,target,onFailure,nextPaint=fn=>requestAnima
     worker.postMessage({...pending,size:resizePending})
     pending=null;resizePending=null
   }
-  function draw(p,steady,home,bike){
-    const request={type:'draw',p,steady,home,bike}
+  function draw(p,steady,home,bike,_brightness,id){
+    // Keep the ID on the pose that survives coalescing, including camera cuts.
+    const request={type:'draw',p,steady,home,bike,id}
     const chase=!!(p.chase||p.departure&&p.edgeView!==false)
     if(chase&&!external){
       // The worker presents its canvas independently of the HTML cockpit.
@@ -89,6 +90,9 @@ export function threadedScene(worker,target,onFailure,nextPaint=fn=>requestAnima
         renderer.drawMs+=data.drawMs||0
         renderer.onframe?.(frame)
         busy=false;submit()
+        renderer.onPerformanceFrame?.({
+          id:data.id,drawMs:data.drawMs,width:data.width,height:data.height,snapshot:data.snapshot
+        })
       }
     }
   })

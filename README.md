@@ -16,9 +16,16 @@ The `pc` branch contains the desktop game, its assets and the static build deplo
 | Jump | Space |
 | Switch between helmet and chase views | C or the camera button on the main menu |
 | Look around | Drag the mouse, then release to face forward |
+| Mark a stutter during a ride or drone replay | M |
 | Pause the ride | Escape |
 | Pause or resume drone footage | Space |
 | Return to results from the replay | Escape or Enter |
+
+## Finding frame drops
+
+The game records each ride locally, including practice and any drone replays you watch. Press **M** when you notice a hitch. From the pause menu or the results screen, choose **Save performance log** to download a JSON file. You can also save the last ride in Settings until you start a new one or reload. The game never uploads the file.
+
+The report separates countdown, racing, rollout and replay. Each phase has a frame-time summary, the 12 slowest intervals with surrounding frame data, and a breakdown by 50 m of track. To inspect the raw frames, use the column names in `columns` to read each array in `frames`. The timing between animation callbacks or completed worker frames helps locate hitches. GPU time is sampled only when the graphics backend exposes timestamp queries.
 
 ## Run locally
 
